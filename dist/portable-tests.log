@@ -1,0 +1,13 @@
+== ring geometry (optimized) ==
+ring geometry: checks=3056 failures=0
+== ring geometry (UBSan) ==
+ring geometry: checks=3056 failures=0
+== clip model (optimized) ==
+clip model: checks=2056 failures=0
+== clip model (UBSan) ==
+clip model: checks=2056 failures=0
+== preferences contract ==
+SKIP: /Users/runner/work/JiboQuick/JiboQuick/layout/Library/PreferenceBundles/JiboQuickPrefs.bundle/Root.plist not generated yet (run generate_metadata.py first)
+== live contract ==
+live contract: checks=60 failures=1
+  FAIL: concealed-type filter must run BEFORE reading pasteboard.string, otherwise the sensitive content is already read and shown in the prompt
