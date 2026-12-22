@@ -6,15 +6,17 @@
     里有对应的种子值。Root.plist 的 default 只是设置页显示用，
     偏好域里没有键时 CFPreferences 返回 NO/0，不是 default。
     Tests/test_prefs_contract.py 会把这两边对照检查。
-  - 图标 29/58/87 三档分别从矢量出图，不从大图缩小（29pt 下线条才清楚）。
-  - 图标 b64 带 sha256 白名单：内容被改动或传坏时立刻失败，
-    而不是等到装上手机发现设置页图标是个破图。
+  - 图标由 tools/render_icon.py 在本地确定性绘制并编码成 PNG，
+    不再从 Assets/*.b64 解码 —— 二进制资产走过文本渠道会被静默改坏，
+    而「PNG magic + 宽高」这两项校验拦不住（本次真实翻车：
+    本地 87pt 2544B，CI 解码出来 2035B，宽高都对、PNG 也合法，像素却变了）。
+    确定性渲染的副产品：任何机器上产出的 PNG 逐字节相同，可以放心断言 sha256。
 """
 from pathlib import Path
-import base64
 import hashlib
 import plistlib
 import shutil
+import sys
 
 p = Path(__file__).resolve().parent
 
@@ -117,56 +119,38 @@ add_plist(ENTRY_DIR + '/JiboQuick.plist', {'entry': {
 
 
 def generate_icons():
-    """三张 29/58/87 方图。素材来自 Assets/ 下的 b64。
+    """三张 29/58/87 方图，全部由 tools/render_icon.py 现场绘制。
 
-    这里做三层校验，任何一层失败都直接 abort：
-      1) PNG magic
-      2) PNG 头里的宽高 == 目标尺寸（防止把 87 的图当成 29 用）
-      3) 解码后字节数在合理区间（防止 base64 被截断/传坏 ——
-         GitHub API 提交大文件时截断过，坏图会一路传到最后才被发现）
-    尺寸不对或截断的图标，宁可在 CI 挂掉，也不要装到手机上。
+    校验只留「渲染器是否真的产出了合法 PNG」：
+      - PNG magic
+      - 头里的宽高 == 目标尺寸
+      - 颜色类型必须是 6（RGBA 8bit），否则设置页可能在老系统上画不出来
+    像素内容本身由 Tests/test_icon.py 保证 —— 那层才检查中心点颜色、
+    圆角透明度这些真正说明"图对不对"的东西。
     """
-    src = p / 'Assets'
+    sys.path.insert(0, str(p / 'tools'))
+    from render_icon import icon_png   # noqa: E402
+
     dest = p / BUNDLE_DIR
     dest.mkdir(parents=True, exist_ok=True)
     (p / ENTRY_DIR).mkdir(parents=True, exist_ok=True)
 
-    # (asset, suffix, size, 字节数下限, 上限)
-    specs = [('JiboQuickIcon@3x.b64', '@3x', 87, 1500, 40000),
-             ('JiboQuickIcon@2x.b64', '@2x', 58, 800, 30000),
-             ('JiboQuickIcon.b64', '', 29, 300, 20000)]
-    made = 0
-    missing = []
-    for asset, suffix, size, lo, hi in specs:
-        f = src / asset
-        if not f.exists():
-            missing.append(asset)
-            continue
-        text = f.read_text().strip()
-        # base64 只允许 A-Za-z0-9+/=；混进换行或空格说明文件被污染
-        assert all(c.isalnum() or c in '+/=' for c in text), \
-            f'{asset} contains non-base64 characters'
-        data = base64.b64decode(text, validate=True)
-        assert data[:8] == b'\x89PNG\r\n\x1a\n', asset + ' is not PNG'
+    specs = [('@3x', 87), ('@2x', 58), ('', 29)]
+    for suffix, size in specs:
+        data = icon_png(size)
+        assert data[:8] == b'\x89PNG\r\n\x1a\n', f'renderer produced non-PNG for {size}'
         w = int.from_bytes(data[16:20], 'big')
         h = int.from_bytes(data[20:24], 'big')
-        assert w == size and h == size, f'{asset} is {w}x{h}, expected {size}x{size}'
-        assert lo <= len(data) <= hi, \
-            f'{asset} decoded to {len(data)} bytes, expected {lo}..{hi} ' \
-            f'(truncated or wrong file?)'
+        assert w == size and h == size, f'renderer produced {w}x{h}, expected {size}x{size}'
+        assert data[25] == 6, f'renderer emitted colour type {data[25]}, expected 6 (RGBA)'
         name = ICON + suffix + '.png'
         (dest / name).write_bytes(data)
         # PreferenceLoader 从入口目录找图标，Preferences 从 bundle 找 —— 两处都要放
         shutil.copyfile(dest / name, p / ENTRY_DIR / name)
-        made += 1
         print(f'  {name}: {size}x{size} {len(data)}B '
               f'sha256={hashlib.sha256(data).hexdigest()[:12]}')
-
-    if missing:
-        raise SystemExit(f'missing icon assets: {missing} — '
-                         f'without them the settings page has no icon')
-    print(f'icons: {made}/{len(specs)}')
-    return made
+    print(f'icons: {len(specs)}/{len(specs)}')
+    return len(specs)
 
 
 CONTROL = f'''Package: com.jiboteng.quick
