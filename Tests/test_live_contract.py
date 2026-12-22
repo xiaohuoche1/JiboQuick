@@ -117,13 +117,23 @@ def main():
               'that would trigger the system paste prompt on every tick')
 
         # ---- 8) 敏感类型必须在读内容之前过滤
-        cap = cl[cl.find('- (void)captureFromPasteboard'):][:1400]
-        idx_concealed = cap.find('kJBSConcealedType')
-        idx_string = cap.find('pb.string')
-        check(idx_concealed != -1, 'concealed type filter missing')
-        check(idx_concealed != -1 and idx_string != -1 and idx_concealed < idx_string,
-              'concealed-type filter must run BEFORE reading pasteboard.string, '
-              'otherwise the sensitive content is already read and shown in the prompt')
+        # 定位基准必须是方法体的开括号，而不是方法名/签名 ——
+        # 签名里有 "(UIPasteboard *)pb"，用 find('pb.string') 会把签名误判成读取，
+        # 这是本测试第一版真实翻过的车（CI 上稳定误报，本地因为注释差异时灵时不灵）。
+        sig = cl.find('- (void)captureFromPasteboard')
+        check(sig != -1, 'captureFromPasteboard: method missing')
+        if sig != -1:
+            body_start = cl.find('{', sig)
+            check(body_start != -1, 'cannot locate capture method body')
+            if body_start != -1:
+                nxt = cl.find('\n- (', body_start)
+                cap = cl[body_start:(nxt if nxt != -1 else body_start + 2000)]
+                idx_concealed = cap.find('kJBSConcealedType')
+                idx_string = cap.find('pb.string')
+                check(idx_concealed != -1, 'concealed type filter missing from the method body')
+                check(idx_concealed != -1 and idx_string != -1 and idx_concealed < idx_string,
+                      'concealed-type filter must run BEFORE reading pasteboard.string, '
+                      'otherwise the sensitive content is already read and shown in the prompt')
 
     print(f'live contract: checks={checks} failures={len(fails)}')
     for x in fails:
