@@ -1,0 +1,437 @@
+#import "JBSQuickController.h"
+#import "JBSRingView.h"
+#import "JBSActions.h"
+#import "JBSClipStore.h"
+#import "../Core/JBSRingGeometry.h"
+#import "../Core/JBSEdgeHandle.h"   /* JBSEdgeLength/JBSEdgeCenter 复用 JiboSplit 的夹取策略 */
+
+/* 手柄窗口：必须自带 scene，且窗口内的 hitTest 只对短柄本身返回 YES，
+ * 其余区域一律穿透回桌面 —— 否则会吞掉桌面滚动/系统边缘手势。 */
+@interface JBSHandleWindow : UIWindow
+@property(nonatomic, weak) UIView *hotView;
+@end
+
+@implementation JBSHandleWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *v = [super hitTest:point withEvent:event];
+    if (!v) return nil;
+    if (v == self || v == self.rootViewController.view) return nil;   /* 背景穿透 */
+    if (self.hotView && ([v isDescendantOfView:self.hotView] || v == self.hotView)) return v;
+    return nil;
+}
+@end
+
+@interface JBSQuickController () <UIGestureRecognizerDelegate>
+@property(nonatomic, strong, nullable) JBSHandleWindow *handleWindow;
+@property(nonatomic, strong, nullable) UIView *hotView;      /* 热区（比视觉短柄大） */
+@property(nonatomic, strong, nullable) UIView *handleBar;    /* 视觉短柄 */
+@property(nonatomic, strong, nullable) UIWindow *ringWindow;
+@property(nonatomic, strong, nullable) JBSRingView *ring;
+@property(nonatomic) CGSize lastScreenSize;
+@property(nonatomic) BOOL installed;
+@property(nonatomic) BOOL dragging;
+@property(nonatomic) CGFloat handleCenterY;
+@property(nonatomic) BOOL centerLoaded;
+@property(nonatomic) CGFloat dragStartY;
+@property(nonatomic) BOOL dragStartLoaded;
+@property(nonatomic) NSInteger lastChangeCountSeen;
+@end
+
+@implementation JBSQuickController
+
++ (instancetype)shared {
+    static JBSQuickController *c = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [JBSQuickController new]; });
+    return c;
+}
+
+- (BOOL)ringVisible { return self.ring != nil; }
+
+#pragma mark - 安装
+
+- (void)install {
+    if (self.installed) return;
+    self.installed = YES;
+    JBSQuickSeedDefaults();          /* 先播种，再读偏好 —— 顺序不能反 */
+    self.centerLoaded = NO;
+
+    /* 剪贴板监控只在这里启动一次（内部有 started 守卫） */
+    [JBSClipStore.shared startMonitoring];
+
+    [self refreshHandle];
+
+    /* 场景变化/屏幕尺寸变化都要重排。用通知而不是轮询：
+     * 旋转、分屏、外接显示器都会走这些通知。 */
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(sceneChanged:)
+               name:UISceneDidActivateNotification object:nil];
+    [nc addObserver:self selector:@selector(sceneChanged:)
+               name:UISceneDidDisconnectNotification object:nil];
+    [nc addObserver:self selector:@selector(sceneChanged:)
+               name:UIWindowSceneGeometryPreferencesWillChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(appChanged:)
+               name:UIApplicationDidBecomeActiveNotification object:nil];
+    [nc addObserver:self selector:@selector(appChanged:)
+               name:UIApplicationWillResignActiveNotification object:nil];
+    JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
+}
+
+- (void)reloadPreferences {
+    if (!JBSQuickPrefBool(@"Enabled", YES)) {
+        [self teardownHandle];
+        return;
+    }
+    [self refreshHandle];
+}
+
+#pragma mark - 场景
+
+- (nullable UIWindowScene *)frontScene {
+    UIWindowScene *fallback = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        UIWindowScene *ws = (UIWindowScene *)s;
+        if (ws.activationState == UISceneActivationStateForegroundActive) return ws;
+        if (!fallback && ws.activationState == UISceneActivationStateForegroundInactive) fallback = ws;
+    }
+    return fallback;
+}
+
+- (void)sceneChanged:(NSNotification *)n {
+    /* scene 变了：环和短柄窗口都要重建（旧窗口的 windowScene 是粘住的） */
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self dismissRing];
+        [self teardownHandle];
+        [self refreshHandle];
+    });
+}
+
+- (void)appChanged:(NSNotification *)n {
+    /* 前台应用变化时更新短柄可见性。不做重建，只改 hidden，
+     * 否则每次切应用都重建窗口会闪。 */
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self updateHandleVisibility];
+    });
+}
+
+/* 短柄只在"桌面可见"时显示。判断方式：前台 scene 的窗口里有没有桌面窗口。
+ * 不要用 SBApplicationController 私有接口 —— 那要额外的 entitlement。 */
+- (BOOL)homeVisible {
+    UIWindowScene *scene = [self frontScene];
+    if (!scene) return NO;
+    for (UIWindow *w in scene.windows) {
+        NSString *name = NSStringFromClass(w.class);
+        if ([name containsString:@"HomeScreen"] || [name containsString:@"Icon"])
+            return !w.hidden && w.alpha > 0.01;
+    }
+    return NO;
+}
+
+- (void)updateHandleVisibility {
+    if (!self.handleWindow) return;
+    BOOL shouldShow = JBSQuickPrefBool(@"Enabled", YES);
+    /* 环打开时必须让短柄保持可见，否则环失去了锚点参照 */
+    if (self.ring) shouldShow = YES;
+    self.handleWindow.hidden = !shouldShow;
+    if (shouldShow) [self layoutHandle];
+}
+
+#pragma mark - 短柄
+
+- (void)refreshHandle {
+    if (!JBSQuickPrefBool(@"Enabled", YES)) { [self teardownHandle]; return; }
+    UIWindowScene *scene = [self frontScene];
+    if (!scene) {
+        JBSQuickLog(@"短柄：没有可用 scene，跳过");
+        return;
+    }
+
+    CGRect bounds = scene.coordinateSpace.bounds;
+    CGSize screen = bounds.size;
+    BOOL sizeChanged = JBSRingNeedsRelayout(self.lastScreenSize.width, self.lastScreenSize.height,
+                                            screen.width, screen.height);
+    self.lastScreenSize = screen;
+
+    /* 窗口必须重建的情况：没有窗口、scene 变了、屏幕尺寸变了 */
+    BOOL needRebuild = (!self.handleWindow
+                        || self.handleWindow.windowScene != scene
+                        || sizeChanged);
+    if (needRebuild) {
+        [self teardownHandle];           /* 先拆干净再建，不要"改"旧窗口 */
+
+        JBSHandleWindow *w = [[JBSHandleWindow alloc] initWithWindowScene:scene];
+        w.windowLevel = UIWindowLevelNormal + 100.0;
+        w.backgroundColor = UIColor.clearColor;
+        w.hidden = NO;
+        UIViewController *vc = [UIViewController new];
+        vc.view.backgroundColor = UIColor.clearColor;
+        w.rootViewController = vc;
+
+        UIView *hot = [[UIView alloc] initWithFrame:CGRectZero];
+        hot.backgroundColor = UIColor.clearColor;
+
+        UIView *bar = [[UIView alloc] initWithFrame:CGRectZero];
+        bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        bar.layer.borderWidth = 0.5;
+        bar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.30].CGColor;
+        bar.userInteractionEnabled = NO;   /* 触摸交给 hot */
+        [hot addSubview:bar];
+
+        /* 视觉上的白色竖条：和 JiboSplit 的短柄同一套语言，用户不用重新学 */
+        UIView *inner = [[UIView alloc] initWithFrame:CGRectZero];
+        inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.90];
+        inner.layer.cornerRadius = 1.5;
+        inner.tag = 801;
+        inner.userInteractionEnabled = NO;
+        [bar addSubview:inner];
+
+        [vc.view addSubview:hot];
+        w.hotView = hot;
+
+        self.handleWindow = w;
+        self.hotView = hot;
+        self.handleBar = bar;
+
+        if (!self.centerLoaded) {
+            /* 优先用上次拖出来的位置；没有就用 46% 高度 */
+            id saved = (__bridge_transfer id)CFPreferencesCopyAppValue(
+                CFSTR("HandleCenterY"), CFSTR("com.jiboteng.quick"));
+            if ([saved isKindOfClass:NSNumber.class]) {
+                CGFloat y = [saved doubleValue];
+                if (y > 60.0 && y < screen.height - 60.0) self.handleCenterY = y;
+                else self.handleCenterY = screen.height * 0.46;
+            } else {
+                self.handleCenterY = screen.height * 0.46;
+            }
+            self.centerLoaded = YES;
+        }
+
+        /* 手势：点按 = 开环；纵向拖动 = 调高度；长按 = 换边 */
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                            action:@selector(handleTapped:)];
+        tap.delegate = self;
+        tap.cancelsTouchesInView = NO;
+        [hot addGestureRecognizer:tap];
+
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                                            action:@selector(handlePanned:)];
+        pan.delegate = self;
+        pan.cancelsTouchesInView = NO;
+        [hot addGestureRecognizer:pan];
+
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                                                        action:@selector(handleLongPressed:)];
+        lp.minimumPressDuration = 0.42;
+        lp.delegate = self;
+        [hot addGestureRecognizer:lp];
+
+        JBSQuickLog(@"短柄：窗口已建 层=%.0f 尺寸=%.0fx%.0f",
+                    w.windowLevel, screen.width, screen.height);
+    }
+    [self layoutHandle];
+    [self updateHandleVisibility];
+}
+
+- (void)teardownHandle {
+    [self.ring removeFromSuperview];
+    self.ring = nil;
+    self.ringWindow.hidden = YES;
+    self.ringWindow = nil;
+    [self.hotView removeFromSuperview];
+    self.hotView = nil;
+    self.handleBar = nil;
+    self.handleWindow.hidden = YES;
+    self.handleWindow = nil;
+}
+
+- (void)layoutHandle {
+    UIWindow *w = self.handleWindow;
+    if (!w || !w.windowScene) return;
+    CGRect screen = w.windowScene.coordinateSpace.bounds;
+    UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
+
+    BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+    CGFloat len = JBSQuickPrefDouble(@"HandleLength", 140.0);
+    len = JBSEdgeLength(len);                     /* 复用 JiboSplit 的夹取策略 */
+
+    CGFloat scale = MIN(screen.size.width, screen.size.height) / 844.0;
+    scale = MAX(0.90, MIN(1.25, scale));
+
+    CGFloat hotW = 52.0 * scale;
+    CGFloat hotH = len * scale;
+    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
+                               safe.top, safe.bottom, hotH);
+    /* 夹取后回写：用户拖到边界、之后屏幕变小时仍然有效 */
+    self.handleCenterY = cy;
+
+    CGFloat edgeX = right ? screen.size.width - hotW : 0.0;
+    if (self.dragging) {
+        /* 拖动时把窗口拉成整条边缘：手指纵向滑出短柄范围也还在窗口里，
+         * 不会半路丢触摸（这是长柄拖动的经典坑）。 */
+        w.frame = CGRectMake(edgeX, 0, hotW, screen.size.height);
+        self.hotView.frame = CGRectMake(0, cy - hotH * 0.5, hotW, hotH);
+    } else {
+        w.frame = CGRectMake(edgeX, cy - hotH * 0.5, hotW, hotH);
+        self.hotView.frame = CGRectMake(0, 0, hotW, hotH);
+    }
+
+    CGFloat barW = 7.0 * scale;
+    CGFloat barH = MIN(64.0, len * 0.46) * scale;
+    self.handleBar.frame = CGRectMake(right ? hotW - barW - 3.0 : 3.0,
+                                      (hotH - barH) * 0.5, barW, barH);
+    self.handleBar.layer.cornerRadius = barW * 0.5;
+    UIView *inner = [self.handleBar viewWithTag:801];
+    if (inner) inner.frame = CGRectMake((barW - 3.0) * 0.5, 9.0 * scale,
+                                        3.0, MAX(8.0, barH - 18.0 * scale));
+}
+
+#pragma mark - 手势
+
+- (void)handleTapped:(UITapGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    [self presentRingFromHandle];
+}
+
+- (void)handlePanned:(UIPanGestureRecognizer *)g {
+    CGPoint t = [g translationInView:self.handleWindow];
+    CGRect screen = self.handleWindow.windowScene.coordinateSpace.bounds;
+    UIEdgeInsets safe = self.handleWindow.rootViewController.view.safeAreaInsets;
+    CGFloat hotH = self.hotView.bounds.size.height;
+
+    if (g.state == UIGestureRecognizerStateBegan) {
+        self.dragging = YES;
+        self.dragStartLoaded = NO;
+        [self layoutHandle];
+        return;
+    }
+    if (g.state == UIGestureRecognizerStateChanged) {
+        /* 只在明显纵向移动时才当"调位置"，否则留给别的动作 */
+        if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 4.0) {
+            /* 用拖动起点 + 总位移，而不是每次累加 delta：
+             * 累加会因为夹取截断而漂移，手一松短柄就跑到别的地方。 */
+            if (!self.dragStartLoaded) {
+                self.dragStartY = self.handleCenterY;
+                self.dragStartLoaded = YES;
+            }
+            self.handleCenterY = JBSEdgeCenter(self.dragStartY + t.y, screen.size.height,
+                                               safe.top, safe.bottom, hotH);
+            [self layoutHandle];
+        }
+        return;
+    }
+    if (g.state == UIGestureRecognizerStateEnded) {
+        self.dragging = NO;
+        self.dragStartLoaded = NO;
+        [self layoutHandle];
+        JBSQuickSetPref(@"HandleCenterY", @((double)self.handleCenterY));
+    } else if (g.state == UIGestureRecognizerStateCancelled ||
+               g.state == UIGestureRecognizerStateFailed) {
+        self.dragging = NO;
+        self.dragStartLoaded = NO;
+        [self layoutHandle];
+    }
+}
+
+- (void)handleLongPressed:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    /* 长按换边 —— 和 JiboSplit 一致，用户已有肌肉记忆 */
+    BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+    JBSQuickSetPref(@"HandleEdgeRight", @(!right));
+    UIImpactFeedbackGenerator *fb =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [fb impactOccurred];
+    [self layoutHandle];
+    JBSQuickLog(@"短柄：换到%@边缘", !right ? @"右" : @"左");
+}
+
+#pragma mark - 环
+
+- (void)presentRingFromHandle {
+    if (self.ring) { [self dismissRing]; return; }
+    UIWindowScene *scene = [self frontScene];
+    if (!scene) { JBSQuickLog(@"环：没有前台 scene"); return; }
+
+    CGRect screen = scene.coordinateSpace.bounds;
+    UIEdgeInsets safe = self.handleWindow.rootViewController.view.safeAreaInsets;
+
+    BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+    CGFloat hotW = self.hotView.bounds.size.width ?: 52.0;
+    /* 环心安在短柄中心 —— 环从手柄"长出来"，视觉上就是手柄张开 */
+    CGPoint anchor = CGPointMake(right ? screen.size.width - hotW * 0.5 : hotW * 0.5,
+                                self.handleCenterY);
+
+    NSArray<JBSQuickAction *> *actions = JBSDefaultQuickActions();
+    if (actions.count == 0) {
+        JBSQuickLog(@"环：没有启用任何动作");
+        return;
+    }
+
+    JBSRingView *ring = [[JBSRingView alloc] initWithAnchor:anchor
+                                                 edgeRight:right
+                                                safeInsets:safe
+                                                     items:actions];
+    ring.tapSelectEnabled = YES;
+    __weak typeof(self) weak = self;
+
+    ring.onItemSelected = ^(JBSQuickAction *a) {
+        typeof(self) s = weak;
+        if (!s) return;
+        [s dismissRingCompletion:^{
+            if (!JBSRunQuickAction(a)) {
+                JBSQuickLog(@"环：动作 %@ 执行失败（没有应用能处理）", a.identifier);
+            }
+        }];
+    };
+    ring.onCancel = ^{
+        typeof(self) s = weak;
+        [s dismissRing];
+    };
+
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    /* 比短柄高，比系统 alert 低 —— 这样"允许粘贴"这类系统提示会盖在环上面 */
+    w.windowLevel = UIWindowLevelNormal + 200.0;
+    w.backgroundColor = UIColor.clearColor;
+    UIViewController *vc = [UIViewController new];
+    vc.view.backgroundColor = UIColor.clearColor;
+    w.rootViewController = vc;
+    ring.frame = screen;
+    [vc.view addSubview:ring];
+    w.hidden = NO;
+
+    self.ringWindow = w;
+    self.ring = ring;
+
+    /* 展开动画：0→1 一次性播完。点按式没有"拖出"过程，
+     * 所以直接给满进度，靠 ease 的过冲来表现"弹出"。 */
+    ring.alpha = 0.0;
+    [UIView animateWithDuration:0.001 animations:^{ ring.alpha = 1.0; } completion:^(BOOL f) {
+        [ring revealWithProgress:1.0];
+    }];
+    UIImpactFeedbackGenerator *fb =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [fb impactOccurred];
+    JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
+                (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");
+}
+
+- (void)dismissRing {
+    [self dismissRingCompletion:nil];
+}
+
+- (void)dismissRingCompletion:(void (^)(void))completion {
+    JBSRingView *ring = self.ring;
+    UIWindow *w = self.ringWindow;
+    self.ring = nil;
+    self.ringWindow = nil;
+    if (!ring) {
+        if (completion) completion();
+        return;
+    }
+    [ring dismissWithSelection:YES completion:^{
+        w.hidden = YES;
+        if (completion) completion();
+    }];
+}
+
+@end
