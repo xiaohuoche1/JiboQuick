@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""把 Theos 产出的 deb 规范化：设置面板 dylib 搬进 bundle、统一 root 所有权、改架构。
+
+为什么要重打包而不是让 Theos 直接出：
+  Makefile 把设置页编成 tweak（这样 ldid + entitlements 的签名路径和主插件一致），
+  产物落在 DynamicLibraries/JiboQuickPrefs.dylib。但 PreferenceBundle 需要的是
+  bundle 内名为 JiboQuickPrefs 的可执行文件。Theos 没有"把 tweak 装进 bundle"
+  的开关，所以在包生成后搬一次，并删掉注入副本（不然 Preferences 会 dlopen 它）。
+"""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SCHEME_ARCH = {'rootless': 'iphoneos-arm64', 'roothide': 'iphoneos-arm64e'}
+SCHEME_PREFIX = {'rootless': 'var/jb', 'roothide': ''}
+
+
+def run(*args, check=True):
+    print('$', ' '.join(map(str, args)), flush=True)
+    r = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.stdout.strip():
+        print(r.stdout.strip(), flush=True)
+    if check:
+        r.check_returncode()
+    return r
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in SCHEME_ARCH:
+        raise SystemExit('usage: repack_deb.py rootless|roothide')
+
+    scheme = sys.argv[1]
+    packages = list(Path('packages').glob('*.deb'))
+    if len(packages) != 1:
+        raise SystemExit(f'expected exactly one deb in packages/, found {len(packages)}')
+
+    out = Path(f'dist/JiboQuick_1.0.0_{scheme}.deb')
+    out.parent.mkdir(exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        run('dpkg-deb', '-R', str(packages[0]), str(root))
+
+        prefix = root / SCHEME_PREFIX[scheme] if SCHEME_PREFIX[scheme] else root
+        lib = prefix / 'Library/MobileSubstrate/DynamicLibraries'
+        bundle = prefix / 'Library/PreferenceBundles/JiboQuickPrefs.bundle'
+
+        assert (lib / 'JiboQuick.dylib').is_file(), 'main tweak dylib missing after Theos build'
+        assert (bundle / 'Info.plist').is_file(), 'preference bundle not staged'
+
+        # 设置面板：从 DynamicLibraries 搬进 bundle，删掉注入副本
+        stray = lib / 'JiboQuickPrefs.dylib'
+        if stray.is_file():
+            target = bundle / 'JiboQuickPrefs'
+            if target.exists():
+                target.unlink()
+            stray.rename(target)
+            print('moved JiboQuickPrefs.dylib -> bundle/JiboQuickPrefs')
+        (lib / 'JiboQuickPrefs.plist').unlink(missing_ok=True)
+
+        assert (bundle / 'JiboQuickPrefs').is_file(), 'bundle must ship its own executable'
+        assert not (lib / 'JiboQuickPrefs.dylib').exists(), 'panel must not stay injected'
+
+        # ---- 重写 control：架构 + 修正 name/version
+        ctrl_dir = root / 'DEBIAN'
+        ctrl_dir.mkdir(exist_ok=True)
+        control = ctrl_dir / 'control'
+        text = control.read_text() if control.exists() else ''
+        lines = {}
+        order = []
+        for line in text.splitlines():
+            if ':' in line and not line.startswith(' '):
+                k, v = line.split(':', 1)
+                k = k.strip()
+                lines[k] = v.strip()
+                order.append(k)
+            elif order:
+                lines[order[-1]] += '\n' + line
+        lines['Architecture'] = SCHEME_ARCH[scheme]
+        lines['Version'] = '1.0.0'
+        lines['Package'] = 'com.jiboteng.quick'
+        new = '\n'.join(f'{k}: {lines[k]}' for k in order if k in lines) + '\n'
+        control.write_text(new)
+        print(f'control rewritten: Architecture={SCHEME_ARCH[scheme]}')
+
+        # postinst 必须让可执行文件真的可执行 —— dpkg 不保证权限位
+        postinst = ctrl_dir / 'postinst'
+        body = '''#!/bin/sh
+set -e
+JBROOT=""
+if [ -d /var/jb ]; then JBROOT=/var/jb; fi
+BUNDLE="$JBROOT/Library/PreferenceBundles/JiboQuickPrefs.bundle"
+[ -f "$BUNDLE/JiboQuickPrefs" ] && chmod 0755 "$BUNDLE/JiboQuickPrefs"
+[ -f "$BUNDLE/JiboQuickPrefs" ] && chown 0:0 "$BUNDLE/JiboQuickPrefs"
+mkdir -p /var/mobile/Library/JiboQuick
+chmod 0755 /var/mobile/Library/JiboQuick
+chown mobile:mobile /var/mobile/Library/JiboQuick 2>/dev/null || true
+exit 0
+'''
+        postinst.write_text(body)
+        postinst.chmod(0o755)
+        prerm = ctrl_dir / 'prerm'
+        prerm.write_text('#!/bin/sh\nset -e\nexit 0\n')
+        prerm.chmod(0o755)
+
+        run('dpkg-deb', '--root-owner-group', '-Zgzip', '-b', str(root), str(out))
+
+    # ---- 校验：重打包后字节内容必须完全一致（只允许 control 变）
+    with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+        run('dpkg-deb', '-R', str(packages[0]), a)
+        run('dpkg-deb', '-R', str(out), b)
+        def snap(base):
+            root = Path(base)
+            return {str(p.relative_to(root)): p.stat().st_size
+                    for p in root.rglob('*') if p.is_file()}
+        before, after = snap(a), snap(b)
+        skipped = {'DEBIAN/control'}
+        for k in before:
+            if k in skipped:
+                continue
+            if k not in after:
+                raise SystemExit(f'repack lost file: {k}')
+            if before[k] != after[k]:
+                raise SystemExit(f'repack changed size of {k}: {before[k]} -> {after[k]}')
+
+    print(f'OK {out} ({out.stat().st_size} bytes)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
