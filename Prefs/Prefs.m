@@ -1,0 +1,441 @@
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#include <dlfcn.h>
+#import "PSListController.h"
+#import "../Sources/JBSClipStore.h"
+#import "../Sources/JBSQuick.h"
+
+/* 设置页。
+ * 沿用 JiboSplit 已验证的形态：真正的 PreferenceBundle 可执行文件
+ * （ldid + entitlements 签名），不在 DynamicLibraries 里留注入副本。
+ *
+ * 两个必须自己画的控件（系统 specifier 在这套 Preferences 里不工作）：
+ *   1) 滑块：PSSliderCell 在 iOS 15+ 不响应拖动
+ *   2) 单选：PSRadioGroupSpecifier 只画标题、不画选项
+ * 所以都用自绘 cell + 直接写偏好域。
+ */
+
+static NSString *const kDomain = @"com.jiboteng.quick";
+
+static NSString *JBSSegmentDomain(id specifier) {
+    NSString *d = [specifier propertyForKey:@"defaults"];
+    return d.length ? d : kDomain;
+}
+
+static void JBSPostChanged(void) {
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         CFSTR("com.jiboteng.quick/preferences"),
+                                         NULL, NULL, true);
+}
+
+#pragma mark - 自绘分段控件
+
+@interface JBSSegmentCell : PSTableCell
+@end
+
+@implementation JBSSegmentCell {
+    UISegmentedControl *_seg;
+    NSArray<NSNumber *> *_values;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style
+              reuseIdentifier:(NSString *)reuseIdentifier
+                    specifier:(id)specifier {
+    if ((self = [super initWithStyle:style reuseIdentifier:reuseIdentifier specifier:specifier])) {
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.textLabel.hidden = YES;
+        self.detailTextLabel.hidden = YES;
+        _seg = [[UISegmentedControl alloc] initWithItems:@[]];
+        _seg.apportionsSegmentWidthsByContent = NO;
+        _seg.selectedSegmentIndex = UISegmentedControlNoSegment;
+        if (@available(iOS 13.0, *)) _seg.selectedSegmentTintColor = UIColor.systemBlueColor;
+        [_seg addTarget:self action:@selector(segmentChanged:)
+       forControlEvents:UIControlEventValueChanged];
+        [self.contentView addSubview:_seg];
+        [self refreshCellContentsWithSpecifier:specifier];
+    }
+    return self;
+}
+
+- (void)refreshCellContentsWithSpecifier:(id)specifier {
+    [super refreshCellContentsWithSpecifier:specifier];
+    NSArray *titles = [specifier propertyForKey:@"segmentTitles"];
+    NSArray *values = [specifier propertyForKey:@"segmentValues"];
+    _values = nil;
+    if ([values isKindOfClass:NSArray.class] && values.count) {
+        NSMutableArray<NSNumber *> *nums = [NSMutableArray array];
+        for (id v in values) [nums addObject:@([v integerValue])];
+        _values = nums;
+    }
+    if ([titles isKindOfClass:NSArray.class] && titles.count) {
+        [_seg removeAllSegments];
+        for (NSInteger i = (NSInteger)titles.count - 1; i >= 0; i--) {
+            NSString *t = titles[(NSUInteger)i];
+            [_seg insertSegmentWithTitle:([t isKindOfClass:NSString.class] ? t : @"")
+                                 atIndex:0 animated:NO];
+        }
+    }
+    NSString *key = [specifier propertyForKey:@"key"];
+    NSInteger current = [specifier propertyForKey:@"default"]
+        ? [[specifier propertyForKey:@"default"] integerValue] : 0;
+    if (key.length) {
+        id saved = (__bridge_transfer id)CFPreferencesCopyAppValue(
+            (__bridge CFStringRef)key, (__bridge CFStringRef)JBSSegmentDomain(specifier));
+        if (saved) current = [saved integerValue];
+    }
+    NSInteger idx = _values ? (NSInteger)[_values indexOfObject:@(current)] : current;
+    if (idx >= 0 && idx < (NSInteger)_seg.numberOfSegments) _seg.selectedSegmentIndex = idx;
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
+    if (w < 60 || h < 24) return;
+    _seg.frame = CGRectMake(16, floor((h - 32) / 2), w - 32, 32);
+}
+
+- (void)segmentChanged:(UISegmentedControl *)seg {
+    id specifier = self.specifier;
+    NSString *key = [specifier propertyForKey:@"key"];
+    if (!key.length || !_values) return;
+    NSInteger idx = seg.selectedSegmentIndex;
+    if (idx < 0 || idx >= (NSInteger)_values.count) return;
+    NSInteger value = [_values[(NSUInteger)idx] integerValue];
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)@(value),
+                             (__bridge CFStringRef)JBSSegmentDomain(specifier));
+    JBSPostChanged();
+}
+@end
+
+#pragma mark - 自绘滑块
+
+@interface JBSSliderCell : PSTableCell
+@end
+
+@implementation JBSSliderCell {
+    UISlider *_slider;
+    UILabel *_valueLabel;
+    CGFloat _min, _max;
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style
+              reuseIdentifier:(NSString *)reuseIdentifier
+                    specifier:(id)specifier {
+    if ((self = [super initWithStyle:style reuseIdentifier:reuseIdentifier specifier:specifier])) {
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        self.textLabel.hidden = YES;
+        self.detailTextLabel.hidden = YES;
+        _slider = [[UISlider alloc] initWithFrame:CGRectZero];
+        [_slider addTarget:self action:@selector(sliderChanged:)
+          forControlEvents:UIControlEventValueChanged];
+        [_slider addTarget:self action:@selector(sliderReleased:)
+          forControlEvents:UIControlEventTouchUpInside];
+        [_slider addTarget:self action:@selector(sliderReleased:)
+          forControlEvents:UIControlEventTouchUpOutside];
+        [self.contentView addSubview:_slider];
+        _valueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
+        _valueLabel.textColor = UIColor.secondaryLabelColor;
+        _valueLabel.textAlignment = NSTextAlignmentRight;
+        [self.contentView addSubview:_valueLabel];
+        [self refreshCellContentsWithSpecifier:specifier];
+    }
+    return self;
+}
+
+- (void)refreshCellContentsWithSpecifier:(id)specifier {
+    [super refreshCellContentsWithSpecifier:specifier];
+    _min = [[specifier propertyForKey:@"min"] doubleValue];
+    _max = [[specifier propertyForKey:@"max"] doubleValue];
+    if (_max <= _min) { _min = 60; _max = 220; }
+    _slider.minimumValue = _min;
+    _slider.maximumValue = _max;
+    CGFloat current = [[specifier propertyForKey:@"default"] doubleValue];
+    if (current <= 0) current = 140;
+    NSString *key = [specifier propertyForKey:@"key"];
+    if (key.length) {
+        id saved = (__bridge_transfer id)CFPreferencesCopyAppValue(
+            (__bridge CFStringRef)key, (__bridge CFStringRef)JBSSegmentDomain(specifier));
+        if ([saved respondsToSelector:@selector(doubleValue)]) current = [saved doubleValue];
+    }
+    if (current < _min) current = _min;
+    if (current > _max) current = _max;
+    _slider.value = current;
+    _valueLabel.text = [NSString stringWithFormat:@"%.0f", current];
+    [self setNeedsLayout];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
+    if (w < 100 || h < 24) return;
+    _valueLabel.frame = CGRectMake(w - 60, floor((h - 18) / 2), 44, 18);
+    _slider.frame = CGRectMake(16, floor((h - 31) / 2), w - 16 - 60 - 12, 31);
+}
+
+/* 拖动过程中不要存偏好（每次写都会发 Darwin 通知，SpringBoard 会重排 10 次）。
+ * 这里只更新数字，松手时（TouchUp）才真正写。 */
+- (void)sliderChanged:(UISlider *)s {
+    _valueLabel.text = [NSString stringWithFormat:@"%.0f", s.value];
+}
+
+- (void)sliderReleased:(UISlider *)s {
+    [self commit];
+}
+
+- (void)commit {
+    id specifier = self.specifier;
+    NSString *key = [specifier propertyForKey:@"key"];
+    if (!key.length) return;
+    NSInteger rounded = (NSInteger)lroundf(_slider.value);
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)@(rounded),
+                             (__bridge CFStringRef)JBSSegmentDomain(specifier));
+    JBSPostChanged();
+}
+@end
+
+#pragma mark - 设置页主体
+
+static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr */
+
+@interface JBSQuickPrefsController : PSListController {
+    /* PSListController 在系统的 Preferences framework 里，我们只做了编译期声明，
+     * 没有 ivar —— 所以 _specifiers 必须自己声明。
+     * 系统基类里确实有这个 ivar，名字对得上，但类型标注成 NSArray 只用于编译。 */
+    NSArray *_specifiers;
+}
+@end
+
+static NSBundle *panelBundle(void) {
+    if (panel && [panel pathForResource:@"Root" ofType:@"plist"]) return panel;
+    /* <jbroot>/Library/MobileSubstrate/DynamicLibraries/JiboQuickPrefs.dylib
+     *   → <jbroot>/Library/PreferenceBundles/JiboQuickPrefs.bundle
+     * rootless 下 jbroot 是 /var/jb，roothide 下是 /。用 dladdr 推导，
+     * 两种方案都不用写死路径。 */
+    Dl_info info;
+    if (dladdr((void *)&panelBundle, &info) && info.dli_fname) {
+        NSString *dylib = [NSString stringWithUTF8String:info.dli_fname];
+        NSString *library = [[[dylib stringByDeletingLastPathComponent]
+                              stringByDeletingLastPathComponent]
+                             stringByDeletingLastPathComponent];
+        NSString *path = [library stringByAppendingPathComponent:@"PreferenceBundles/JiboQuickPrefs.bundle"];
+        NSBundle *found = [NSBundle bundleWithPath:path];
+        if (found) panel = found;
+    }
+    if (!panel) panel = [NSBundle bundleForClass:JBSQuickPrefsController.class];
+    return panel;
+}
+
+static void message(UIViewController *page, NSString *text) {
+    if (page.presentedViewController) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"季伯快捷"
+                                                              message:text
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [page presentViewController:a animated:YES completion:nil];
+}
+
+@implementation JBSQuickPrefsController
+
+- (NSArray *)specifiers {
+    if (!_specifiers) {
+        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        /* Root.plist 用 PSSegmentCell / PSSliderCell 声明，这里把它们映射到自绘类。
+         * 逐个替换 class 比改 plist 稳：plist 里保留标准名字，系统自身也能解析。 */
+        for (id spec in _specifiers) {
+            NSString *cell = [spec propertyForKey:@"cell"];
+            if ([cell isEqualToString:@"PSSegmentCell"])
+                [spec setProperty:@"JBSSegmentCell" forKey:@"cellClass"];
+            else if ([cell isEqualToString:@"PSSliderCell"])
+                [spec setProperty:@"JBSSliderCell" forKey:@"cellClass"];
+        }
+    }
+    return _specifiers;
+}
+
+#pragma mark - 按钮动作
+
+/* PSButtonCell 的 action 是字符串，Preferences 会转成
+ * [target performSelector:NSSelectorFromString(action)]。
+ * 所以方法名必须和 Root.plist 里的 action 完全一致，且在运行时可见。 */
+- (void)clearClipboard:(id)sender {
+    NSInteger n = [JBSClipStore.shared count];
+    if (n == 0) { message(self, @"剪贴板历史已经是空的。"); return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"清空剪贴板历史"
+                                                              message:[NSString stringWithFormat:
+                                    @"将删除 %ld 条记录，无法恢复。固定的条目也会一起删。", (long)n]
+                                                       preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive
+                                       handler:^(UIAlertAction *act) {
+        [JBSClipStore.shared clearAll];
+        message(self, @"已清空。");
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    /* iPad/横屏下 actionSheet 需要 popover 锚点，否则会崩 */
+    a.popoverPresentationController.sourceView = self.view;
+    a.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+                                                           CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)showStats:(id)sender {
+    NSInteger n = [JBSClipStore.shared count];
+    unsigned long long bytes = [JBSClipStore.shared totalBytes];
+    message(self, [NSString stringWithFormat:@"共 %ld 条，占用 %.1f KB。\n上限 200 条 / 2 MB，超出后自动淘汰最老的。",
+                   (long)n, bytes / 1024.0]);
+}
+
+- (void)showLog:(id)sender {
+    NSString *path = @"/var/mobile/Library/JiboQuick/quick.log";
+    NSString *content = [NSString stringWithContentsOfFile:path
+                                                  encoding:NSUTF8StringEncoding error:NULL];
+    if (!content.length) { message(self, @"还没有日志。\n先复制一段文字，或点一下短柄，再回来看。"); return; }
+    /* 只显示最后 40 行：整份日志在手机上没法读 */
+    NSArray<NSString *> *lines = [content componentsSeparatedByString:@"\n"];
+    NSUInteger from = lines.count > 40 ? lines.count - 40 : 0;
+    NSString *tail = [[lines subarrayWithRange:NSMakeRange(from, lines.count - from)]
+                      componentsJoinedByString:@"\n"];
+    UIViewController *vc = [UIViewController new];
+    vc.title = @"运行日志";
+    UITextView *tv = [[UITextView alloc] initWithFrame:vc.view.bounds];
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    tv.editable = NO;
+    tv.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightRegular];
+    tv.text = tail;
+    [vc.view addSubview:tv];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)resetHandlePosition:(id)sender {
+    CFPreferencesSetAppValue(CFSTR("HandleCenterY"), NULL, (__bridge CFStringRef)kDomain);
+    CFPreferencesSetAppValue(CFSTR("HandleEdgeRight"), (__bridge CFPropertyListRef)@YES,
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+    message(self, @"已恢复到右边缘、竖向 46% 的位置。");
+}
+
+- (void)openNow:(id)sender {
+    /* 让 SpringBoard 侧直接展开环，不需要去划短柄 */
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         CFSTR("com.jiboteng.quick/open"), NULL, NULL, true);
+}
+
+#pragma mark - 赞助与帮助
+
+/* 赞助面板：二维码从 bundle 里找，找不到就提示。
+ * 用 panelBundle() 而不是 [NSBundle bundleForClass:] —— rootless/roothide
+ * 下 dylib 实际安装路径和 bundleForClass 猜的路径不一定一致。 */
+- (void)showSponsor:(id)sender {
+    NSBundle *owner = panelBundle();
+    UIImage *image = [UIImage imageNamed:@"SponsorQR.png" inBundle:owner
+              compatibleWithTraitCollection:nil];
+    if (!image) {
+        /* 私有收款码不进仓库，允许放在 bundle 外的本地路径 */
+        NSString *library = [[owner.bundlePath stringByDeletingLastPathComponent]
+                             stringByDeletingLastPathComponent];
+        NSString *path = [library stringByAppendingPathComponent:
+                          @"PreferenceLoader/Preferences/JiboQuick/SponsorQR.png"];
+        image = [UIImage imageWithContentsOfFile:path];
+    }
+    if (!image) {
+        message(self, @"这个包没带收款码图片。\n赞助完全自愿，不影响任何功能。");
+        return;
+    }
+    UIViewController *vc = [UIViewController new];
+    vc.modalPresentationStyle = 2;   /* UIModalPresentationOverFullScreen */
+    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+
+    UIControl *backdrop = [UIControl new];
+    backdrop.frame = vc.view.bounds;
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [backdrop addTarget:self action:@selector(closeSponsorPanel)
+       forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:backdrop];
+
+    UIView *card = [UIView new];
+    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius = 16;
+    card.clipsToBounds = YES;
+    CGFloat cw = MIN(300.0, vc.view.bounds.size.width - 48.0);
+    CGFloat ch = MIN(400.0, vc.view.bounds.size.height - 140.0);
+    card.frame = CGRectMake((vc.view.bounds.size.width - cw) / 2,
+                            (vc.view.bounds.size.height - ch) / 2, cw, ch);
+    card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
+                          | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [vc.view addSubview:card];
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, cw - 32, 24)];
+    title.text = @"赞助一下（喝杯饮料）";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:title];
+
+    UIImageView *qr = [[UIImageView alloc] initWithImage:image];
+    qr.contentMode = 1;   /* ScaleAspectFit */
+    qr.frame = CGRectMake(20, 52, cw - 40, ch - 130);
+    qr.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [card addSubview:qr];
+
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(16, ch - 70, cw - 32, 34)];
+    hint.text = @"微信扫一扫上面的二维码即可，截图后从相册选图也行";
+    hint.font = [UIFont systemFontOfSize:12];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.textAlignment = NSTextAlignmentCenter;
+    hint.numberOfLines = 0;
+    hint.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+    [card addSubview:hint];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(16, ch - 34, cw - 32, 28);
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    close.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
+    [close addTarget:self action:@selector(closeSponsorPanel) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    [self presentViewController:vc animated:YES completion:nil];
+}
+
+- (void)closeSponsorPanel {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)showGuide:(id)sender {
+    message(self, @"① 桌面边缘会有一根短柄（默认右边、竖向 46% 的位置）。\n"
+                  @"② 点一下短柄 = 弹出环形快捷菜单。\n"
+                  @"③ 环里点到哪个就执行哪个；点空白处收起。\n"
+                  @"④ 长按短柄 = 换到另一边。上下拖 = 调位置。\n"
+                  @"⑤ 设置里的开关可以关掉不想要的动作。\n\n"
+                  @"扫码/付款/乘车都走各应用自己的 URL scheme，"
+                  @"对应应用没装就不会有反应，属正常。");
+}
+
+- (void)joinQQGroup:(id)sender {
+    message(self, @"QQ 群：934601686");
+}
+
+#pragma mark - 状态
+
+- (id)readPreferenceValue:(id)specifier {
+    NSString *key = [specifier propertyForKey:@"key"];
+    if (!key.length) return [specifier propertyForKey:@"default"];
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                           (__bridge CFStringRef)kDomain);
+    return v ?: [specifier propertyForKey:@"default"];
+}
+
+- (void)setPreferenceValue:(id)value specifier:(id)specifier {
+    NSString *key = [specifier propertyForKey:@"key"];
+    if (!key.length) return;
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)value,
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+}
+
+@end
