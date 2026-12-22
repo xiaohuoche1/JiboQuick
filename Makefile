@@ -1,0 +1,51 @@
+TARGET = iphone:clang:latest:15.0
+ARCHS = arm64 arm64e
+INSTALL_TARGET_PROCESSES = SpringBoard
+THEOS_PACKAGE_SCHEME ?= rootless
+
+# 发布构建：FINALPACKAGE=1 才出正式包，否则 Theos 会生成 +debug 后缀。
+# 只设 THEOS_PACKAGE_DEBUG=0 不够 —— 这是季音/JiboSplit 都踩过的坑。
+ifeq ($(THEOS_PACKAGE_DEBUG),0)
+FINALPACKAGE = 1
+DEBUG = 0
+endif
+
+include $(THEOS)/makefiles/common.mk
+
+# ---- SpringBoard 侧：短柄 + 环形快捷菜单 + 剪贴板历史 ----
+TWEAK_NAME = JiboQuick
+JiboQuick_FILES = Sources/JBSEntry.m \
+                  Sources/JBSQuickController.m \
+                  Sources/JBSRingView.m \
+                  Sources/JBSActions.m \
+                  Sources/JBSCommon.m \
+                  Sources/JBSClipStore.m \
+                  Sources/JBSClipPanel.m
+
+# sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
+JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore
+JiboQuick_LIBRARIES = sqlite3
+JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions \
+                   -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
+                   -Wno-cast-function-type-mismatch
+JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
+
+# ---- 设置页：真正的 PreferenceBundle 可执行文件 ----
+# 和 JiboSplit 同一套做法：按 tweak 编译，staging 后把 dylib 搬进 bundle
+# 改名成 JiboQuickPrefs，并删掉注入副本 —— 设置包里只有一个自包含的 Mach-O。
+TWEAK_NAME += JiboQuickPrefs
+JiboQuickPrefs_FILES = Prefs/Prefs.m
+JiboQuickPrefs_FRAMEWORKS = Foundation UIKit
+JiboQuickPrefs_CFLAGS = -fobjc-arc -fobjc-exceptions \
+                        -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
+                        -Wno-cast-function-type-mismatch
+JiboQuickPrefs_LDFLAGS = -undefined dynamic_lookup
+JiboQuickPrefs_CODESIGN_FLAGS = -SPrefs/JiboQuickPrefs.entitlements
+
+ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
+JiboQuick_LIBRARIES += roothide
+else ifneq ($(THEOS_PACKAGE_SCHEME),rootless)
+$(error Select rootless or roothide)
+endif
+
+include $(THEOS_MAKE_PATH)/tweak.mk
