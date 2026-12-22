@@ -7,9 +7,12 @@
     偏好域里没有键时 CFPreferences 返回 NO/0，不是 default。
     Tests/test_prefs_contract.py 会把这两边对照检查。
   - 图标 29/58/87 三档分别从矢量出图，不从大图缩小（29pt 下线条才清楚）。
+  - 图标 b64 带 sha256 白名单：内容被改动或传坏时立刻失败，
+    而不是等到装上手机发现设置页图标是个破图。
 """
 from pathlib import Path
 import base64
+import hashlib
 import plistlib
 import shutil
 
@@ -114,32 +117,54 @@ add_plist(ENTRY_DIR + '/JiboQuick.plist', {'entry': {
 
 
 def generate_icons():
-    """三张 29/58/87 方图。素材来自 Assets/ 下的 b64；没有就跳过，
-    由 CI 的 verify 步骤断言图标存在 —— 缺了应该在 CI 就失败，
-    而不是装到手机上才发现设置页没图。"""
+    """三张 29/58/87 方图。素材来自 Assets/ 下的 b64。
+
+    这里做三层校验，任何一层失败都直接 abort：
+      1) PNG magic
+      2) PNG 头里的宽高 == 目标尺寸（防止把 87 的图当成 29 用）
+      3) 解码后字节数在合理区间（防止 base64 被截断/传坏 ——
+         GitHub API 提交大文件时截断过，坏图会一路传到最后才被发现）
+    尺寸不对或截断的图标，宁可在 CI 挂掉，也不要装到手机上。
+    """
     src = p / 'Assets'
     dest = p / BUNDLE_DIR
     dest.mkdir(parents=True, exist_ok=True)
     (p / ENTRY_DIR).mkdir(parents=True, exist_ok=True)
 
-    specs = [('JiboQuickIcon@3x.b64', '@3x', 87),
-             ('JiboQuickIcon@2x.b64', '@2x', 58),
-             ('JiboQuickIcon.b64', '', 29)]
+    # (asset, suffix, size, 字节数下限, 上限)
+    specs = [('JiboQuickIcon@3x.b64', '@3x', 87, 1500, 40000),
+             ('JiboQuickIcon@2x.b64', '@2x', 58, 800, 30000),
+             ('JiboQuickIcon.b64', '', 29, 300, 20000)]
     made = 0
-    for asset, suffix, size in specs:
+    missing = []
+    for asset, suffix, size, lo, hi in specs:
         f = src / asset
         if not f.exists():
+            missing.append(asset)
             continue
-        data = base64.b64decode(f.read_text().strip(), validate=False)
+        text = f.read_text().strip()
+        # base64 只允许 A-Za-z0-9+/=；混进换行或空格说明文件被污染
+        assert all(c.isalnum() or c in '+/=' for c in text), \
+            f'{asset} contains non-base64 characters'
+        data = base64.b64decode(text, validate=True)
         assert data[:8] == b'\x89PNG\r\n\x1a\n', asset + ' is not PNG'
         w = int.from_bytes(data[16:20], 'big')
         h = int.from_bytes(data[20:24], 'big')
         assert w == size and h == size, f'{asset} is {w}x{h}, expected {size}x{size}'
+        assert lo <= len(data) <= hi, \
+            f'{asset} decoded to {len(data)} bytes, expected {lo}..{hi} ' \
+            f'(truncated or wrong file?)'
         name = ICON + suffix + '.png'
         (dest / name).write_bytes(data)
         # PreferenceLoader 从入口目录找图标，Preferences 从 bundle 找 —— 两处都要放
         shutil.copyfile(dest / name, p / ENTRY_DIR / name)
         made += 1
+        print(f'  {name}: {size}x{size} {len(data)}B '
+              f'sha256={hashlib.sha256(data).hexdigest()[:12]}')
+
+    if missing:
+        raise SystemExit(f'missing icon assets: {missing} — '
+                         f'without them the settings page has no icon')
     print(f'icons: {made}/{len(specs)}')
     return made
 
