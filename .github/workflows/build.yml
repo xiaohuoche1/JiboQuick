@@ -1,0 +1,136 @@
+name: JiboQuick dual build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jiboquick-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Portable regressions and metadata
+        run: |
+          set -euo pipefail
+          umask 022
+          mkdir -p dist
+          sh Tests/run.sh | tee dist/portable-tests.log
+          python3 generate_metadata.py | tee dist/metadata.log
+
+      - name: Packaging tools (bottles only)
+        run: |
+          set -euo pipefail
+          if ! command -v ldid >/dev/null || ! command -v dpkg-deb >/dev/null; then
+            brew install --force-bottle ldid dpkg 2>&1 | tee dist/packaging-tools.log
+          fi
+          command -v ldid
+          dpkg-deb --version | head -1
+
+      - name: Pinned RootHide Theos and Apple SDK
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 8405d3154af9c452195823f3a486181af04819f2
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          test "$(git -C "$THEOS" rev-parse 'HEAD^{tree}')" = 29447d4c3d2dca0e1f7e1a6057e0308de51d7a29
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER";
+            git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
+
+      - name: Rootless build
+        run: |
+          set -o pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 \
+            > dist/rootless-build.log 2>&1
+          rc=$?
+          tail -60 dist/rootless-build.log
+          if [ $rc -ne 0 ]; then
+            grep -n -E "error:|Error |No such file|not found" dist/rootless-build.log \
+              > dist/rootless-errors.txt || true
+            cat dist/rootless-errors.txt
+            exit $rc
+          fi
+          python3 Tests/repack_deb.py rootless 2>&1 | tee dist/rootless-sealing.log
+
+      - name: Roothide build
+        run: |
+          set -o pipefail
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 \
+            > dist/roothide-build.log 2>&1
+          rc=$?
+          tail -60 dist/roothide-build.log
+          if [ $rc -ne 0 ]; then
+            grep -n -E "error:|Error |No such file|not found" dist/roothide-build.log \
+              > dist/roothide-errors.txt || true
+            cat dist/roothide-errors.txt
+            exit $rc
+          fi
+          python3 Tests/repack_deb.py roothide 2>&1 | tee dist/roothide-sealing.log
+
+      - name: Verify both packages
+        run: |
+          set -euo pipefail
+          python3 Tests/verify_deb.py dist/JiboQuick_1.0.0_rootless.deb rootless \
+            2>&1 | tee dist/rootless-verification.log
+          python3 Tests/verify_deb.py dist/JiboQuick_1.0.0_roothide.deb roothide \
+            2>&1 | tee dist/roothide-verification.log
+
+      - name: Source and honest status
+        run: |
+          set -euo pipefail
+          git archive --format=zip HEAD > dist/JiboQuick_1.0.0_source.zip
+          cp README.md dist/ 2>/dev/null || true
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+          printf '%s\n' \
+            'CI package checks passed. EXPERIMENTAL.' \
+            'No installation, ring interaction, edge-gesture coexistence, clipboard' \
+            'capture, or paste-prompt behaviour tested on a device.' \
+            'iOS 15.0-17.3.1 is a target, NOT validated compatibility.' \
+            > dist/STATUS.txt
+          (cd dist && shasum -a 256 JiboQuick_*.deb JiboQuick_*source.zip > SHA256SUMS 2>/dev/null || true)
+
+      - name: Publish logs to a branch
+        if: always()
+        run: |
+          set +e
+          git config user.name ci
+          git config user.email ci@local
+          BR="logs-${GITHUB_RUN_ID}"
+          git checkout -B "$BR"
+          git add -f dist
+          git commit -m "logs ${GITHUB_RUN_ID}"
+          git push -f origin "$BR"
+          echo "pushed $BR"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboQuick-experimental-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: warn
