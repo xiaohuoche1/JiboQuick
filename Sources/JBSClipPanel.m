@@ -1,0 +1,222 @@
+#import "JBSQuick.h"
+#import "JBSClipStore.h"
+#import "../Core/JBSClipModel.h"
+
+/* 剪贴板历史面板。
+ *
+ * 设计取舍：
+ *  - 不做成独立 App（那要多装一个 bundle，且要处理容器）。
+ *  - 也不做键盘 extension（越狱环境没必要，且限制多）。
+ *  - 直接在我们自己的私有 UIWindow 里弹一个半屏卡片，数据来自 SQLite。
+ * 点一条 = 写回 pasteboard 并收起；左滑 = 固定/删除。
+ */
+
+@interface JBSClipPanel : UIView <UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic, strong) UITableView *table;
+@property(nonatomic, strong) NSArray<JBSClipEntry *> *entries;
+@property(nonatomic, strong) UILabel *emptyLabel;
+@property(nonatomic, copy) void (^onClose)(void);
+@end
+
+@implementation JBSClipPanel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        /* 背景透明度不能是 0：0 的时候 hitTest 会穿透，点空白就点不回面板了 */
+        self.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+        UITapGestureRecognizer *bg = [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                            action:@selector(backgroundTapped:)];
+        [self addGestureRecognizer:bg];
+
+        CGFloat cardW = MIN(340.0, frame.size.width - 28.0);
+        CGFloat cardH = MIN(460.0, frame.size.height - 120.0);
+        UIView *card = [[UIView alloc] initWithFrame:CGRectMake((frame.size.width - cardW) / 2,
+                                                               (frame.size.height - cardH) / 2,
+                                                               cardW, cardH)];
+        card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+        card.layer.cornerRadius = 18;
+        card.layer.cornerCurve = kCACornerCurveContinuous;
+        card.clipsToBounds = YES;
+        card.tag = 7001;
+        [self addSubview:card];
+
+        UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(18, 14, cardW - 60, 22)];
+        title.text = @"剪贴板";
+        title.font = [UIFont boldSystemFontOfSize:17];
+        [card addSubview:title];
+
+        UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+        close.frame = CGRectMake(cardW - 44, 8, 36, 34);
+        [close setTitle:@"✕" forState:UIControlStateNormal];
+        close.titleLabel.font = [UIFont systemFontOfSize:19];
+        [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:close];
+
+        UITableView *table = [[UITableView alloc] initWithFrame:CGRectMake(0, 44, cardW, cardH - 44)
+                                                          style:UITableViewStylePlain];
+        table.dataSource = self;
+        table.delegate = self;
+        table.backgroundColor = UIColor.clearColor;
+        table.separatorInset = UIEdgeInsetsMake(0, 18, 0, 18);
+        table.rowHeight = UITableViewAutomaticDimension;
+        table.estimatedRowHeight = 56;
+        table.tag = 7002;
+        [card addSubview:table];
+        self.table = table;
+
+        self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, cardH / 2 - 30, cardW - 40, 40)];
+        self.emptyLabel.text = @"还没有记录\n复制一段文字就会出现在这里";
+        self.emptyLabel.numberOfLines = 0;
+        self.emptyLabel.textAlignment = NSTextAlignmentCenter;
+        self.emptyLabel.textColor = UIColor.secondaryLabelColor;
+        self.emptyLabel.font = [UIFont systemFontOfSize:14];
+        self.emptyLabel.hidden = YES;
+        [card addSubview:self.emptyLabel];
+
+        [self reload];
+    }
+    return self;
+}
+
+- (void)backgroundTapped:(UITapGestureRecognizer *)g {
+    CGPoint p = [g locationInView:self];
+    UIView *card = [self viewWithTag:7001];
+    if (card && CGRectContainsPoint(card.frame, p)) return;   /* 卡片内不当关闭 */
+    [self closeTapped];
+}
+
+- (void)closeTapped {
+    if (self.onClose) self.onClose();
+}
+
+- (void)reload {
+    JBSClipStore *store = JBSClipStore.shared;
+    self.entries = [store recentEntries:60];
+    self.emptyLabel.hidden = self.entries.count > 0;
+    [self.table reloadData];
+}
+
+#pragma mark - Table
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.entries.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    static NSString *const ident = @"jbs.clip.cell";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ident];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:ident];
+        cell.backgroundColor = UIColor.clearColor;
+        cell.textLabel.font = [UIFont systemFontOfSize:15];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:11.5];
+        cell.detailTextLabel.textColor = UIColor.tertiaryLabelColor;
+        cell.textLabel.numberOfLines = 2;
+    }
+    if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.entries.count) return cell;
+    JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
+
+    /* preview 已经在 C 层压平+安全截断过了，这里直接显示，
+     * 不要再调 NSString 的 substring —— 那会按 UTF-16 切，emoji 会断。 */
+    cell.textLabel.text = e.preview.length ? e.preview : e.text;
+
+    char label[32];
+    JBSClipTimeLabel((int64_t)NSDate.date.timeIntervalSince1970, e.createdAt,
+                     label, sizeof(label));
+    NSString *when = [NSString stringWithUTF8String:label] ?: @"";
+    NSString *prefix = e.pinned ? @"📌 " : @"";
+    NSString *kindTag = e.kind == 1 ? @"链接 · " : @"";
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@%@", prefix, kindTag, when];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.entries.count) return;
+    JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
+    [JBSClipStore.shared touchEntry:e];
+    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+    [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+    [self closeTapped];
+}
+
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
+ trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.entries.count) return nil;
+    JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
+    __weak typeof(self) weak = self;
+    UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
+                                                                      title:@"删除"
+                                                                    handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+        [JBSClipStore.shared deleteEntry:e.entryId];
+        [weak reload];
+        done(YES);
+    }];
+    UIContextualAction *pin = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                      title:e.pinned ? @"取消固定" : @"固定"
+                                                                    handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
+        /* 只改 pinned 一个字段，不把整条文本读出来写回去 —— 大文本没必要动 */
+        [JBSClipStore.shared setPinned:!e.pinned entryId:e.entryId];
+        [weak reload];
+        done(YES);
+    }];
+    pin.backgroundColor = UIColor.systemBlueColor;
+    return [UISwipeActionsConfiguration configurationWithActions:@[del, pin]];
+}
+
+@end
+
+#pragma mark - 弹出
+
+/* 面板跑在自己的窗口里：level 比普通窗口高，但低于系统 alert，
+ * 这样它不会盖住"允许粘贴"的系统提示。 */
+static UIWindow *gClipWindow = nil;
+
+BOOL JBSQuickOpenClipboardHistory(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ JBSQuickOpenClipboardHistory(); });
+        return YES;
+    }
+    if (gClipWindow) {
+        /* 已经开着就当作关闭（再次点击是切换语义） */
+        UIWindow *w = gClipWindow;
+        gClipWindow = nil;
+        w.hidden = YES;
+        return YES;
+    }
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (s.activationState != UISceneActivationStateForegroundActive) continue;
+        scene = (UIWindowScene *)s;
+        break;
+    }
+    if (!scene) {
+        /* 拿不到前台 scene 就别硬建窗口 —— 建了也不会显示（0.9.0 的坑） */
+        JBSQuickLog(@"剪贴板：没有前台 scene，放弃弹出");
+        return NO;
+    }
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.windowLevel = UIWindowLevelAlert - 1.0;
+    w.backgroundColor = UIColor.clearColor;
+    UIViewController *vc = [UIViewController new];
+    vc.view.backgroundColor = UIColor.clearColor;
+    w.rootViewController = vc;
+    w.hidden = NO;
+
+    JBSClipPanel *panel = [[JBSClipPanel alloc] initWithFrame:w.bounds];
+    panel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    panel.onClose = ^{
+        UIWindow *cur = gClipWindow;
+        gClipWindow = nil;
+        [UIView animateWithDuration:0.18 animations:^{
+            cur.alpha = 0;
+        } completion:^(BOOL finished) {
+            cur.hidden = YES;
+        }];
+    };
+    [vc.view addSubview:panel];
+    gClipWindow = w;
+    JBSQuickLog(@"剪贴板：面板已弹出，%ld 条", (long)[JBSClipStore.shared count]);
+    return YES;
+}
