@@ -29,17 +29,32 @@ def check(cond, msg):
         fails.append(msg)
 
 
+def strip_comments(src):
+    """去掉 // 与 /* */ 注释，保留字符串字面量。
+
+    为什么必须去注释：切片后判「哪一行在前」时，注释里提到的
+    "pb.string" 会被当成真实读取点。本次真实翻车 —— 方法体里的注释
+    写着「这个检查必须排在 pb.string 之前」，它的偏移比真正的过滤代码更靠前，
+    CI 上稳定误报，而源码顺序其实是对的。
+    顺序：先把字符串替换成占位符（避免里面的 // 被当注释），再删块注释、行注释。
+    """
+    s = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', src)
+    s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
+    s = re.sub(r'//[^\n]*', '', s)
+    return s
+
+
 def main():
     files = sorted(SRC.glob('*.m'))
     check(len(files) >= 6, f'expected >=6 sources, found {len(files)}')
 
     for f in files:
-        s = f.read_text()
+        raw = f.read_text()
 
         # ---- 1) objc_getClass 之后必须有防御
-        for m in re.finditer(r'objc_getClass\("(\w+)"\)', s):
+        for m in re.finditer(r'objc_getClass\("(\w+)"\)', raw):
             cls = m.group(1)
-            tail = s[m.end():m.end() + 900]
+            tail = raw[m.end():m.end() + 900]
             guarded = ('if (!cls)' in tail or 'if (cls)' in tail
                        or '? cls' in tail or 'cls ?' in tail
                        or 'if (shared' in tail or 'if (d)' in tail
@@ -50,9 +65,9 @@ def main():
                   f'a missing private class would crash on this line')
 
         # ---- 2) respondsToSelector 必须先于调用（有 @try 的也算合格）
-        for m in re.finditer(r'Class (\w+) = objc_getClass\("(\w+)"\)', s):
+        for m in re.finditer(r'Class (\w+) = objc_getClass\("(\w+)"\)', raw):
             name = m.group(1)
-            tail = s[m.end():m.end() + 1200]
+            tail = raw[m.end():m.end() + 1200]
             check(('respondsToSelector' in tail) or ('@try' in tail),
                   f'{f.name}: class {name} is used but never checked with '
                   f'respondsToSelector: nor wrapped in @try')
@@ -84,9 +99,9 @@ def main():
     forbidden = ['updateSettingsWithBlock:', 'RBSAssertion', 'setPaneFrame:',
                  'reassertForeground', 'applyFrame:toScene:']
     for f in files:
-        s = f.read_text()
+        raw = f.read_text()
         for token in forbidden:
-            check(token not in s,
+            check(token not in raw,
                   f'{f.name} contains "{token}" — that path mutated other apps\' '
                   f'scenes from SpringBoard and crashed the desktop (0.9.0 post-mortem)')
 
@@ -99,11 +114,12 @@ def main():
         check('CFPreferencesAppSynchronize' in cs,
               'seeding must synchronize, otherwise the write may not be visible immediately')
 
-    # ---- 7) 剪贴板轮询不得读内容来判断"有没有变化"
+    # ---- 7/8) 剪贴板：轮询与敏感过滤顺序（都要在去注释后的文本上判）
     clip = (SRC / 'JBSClipStore.m')
     check(clip.exists(), 'JBSClipStore.m missing')
     if clip.exists():
-        cl = clip.read_text()
+        cl = strip_comments(clip.read_text())
+
         poll = cl[cl.find('- (void)poll'):][:900]
         check('changeCount' in poll, 'poll must use changeCount to detect changes')
         # 关键：必须是"比较之后提前返回"，只出现 changeCount 不算数。
@@ -116,10 +132,8 @@ def main():
               'poll reads pasteboard contents BEFORE checking changeCount — '
               'that would trigger the system paste prompt on every tick')
 
-        # ---- 8) 敏感类型必须在读内容之前过滤
         # 定位基准必须是方法体的开括号，而不是方法名/签名 ——
-        # 签名里有 "(UIPasteboard *)pb"，用 find('pb.string') 会把签名误判成读取，
-        # 这是本测试第一版真实翻过的车（CI 上稳定误报，本地因为注释差异时灵时不灵）。
+        # 签名里有 "(UIPasteboard *)pb"，用 find('pb.string') 会把签名误判成读取。
         sig = cl.find('- (void)captureFromPasteboard')
         check(sig != -1, 'captureFromPasteboard: method missing')
         if sig != -1:
