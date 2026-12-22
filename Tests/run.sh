@@ -28,6 +28,8 @@ echo '== clip model (UBSan) =='
       Tests/test_clip.c -o "$TMP/clip-ubsan"
 "$TMP/clip-ubsan"
 
+# 下面三项是 python 层的静态契约检查，不需要 Apple SDK。
+# icon 放最后，因为它是唯一一个真跑像素渲染的（iSH 上约 10 秒，CI 上秒级）。
 echo '== preferences contract =='
 python3 Tests/test_prefs_contract.py
 
@@ -36,3 +38,6 @@ python3 Tests/test_live_contract.py
 
 echo '== metadata deployability =='
 python3 Tests/test_deployment.py
+
+echo '== icon pixels =='
+python3 Tests/test_icon.py
