@@ -25,13 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Portable regressions and metadata
+      - name: Metadata, then portable regressions
         run: |
           set -euo pipefail
           umask 022
           mkdir -p dist
-          sh Tests/run.sh | tee dist/portable-tests.log
+          # 顺序不能反：偏好契约测试要读 layout/ 下的 Root.plist。
+          # 先跑测试再生成元数据只会得到一行 SKIP —— 那等于这项测试没跑。
           python3 generate_metadata.py | tee dist/metadata.log
+          sh Tests/run.sh | tee dist/portable-tests.log
 
       - name: Packaging tools (bottles only)
         run: |
