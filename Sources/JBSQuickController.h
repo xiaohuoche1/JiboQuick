@@ -1,0 +1,29 @@
+#import <UIKit/UIKit.h>
+#import "JBSQuick.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/* SpringBoard 侧的总控制器。
+ *
+ * 关键约束（都是 0.9.0 踩出来的，不要重犯）：
+ *  1) iOS 13+ 的窗口必须 initWithWindowScene:，只给 frame 的窗口设 hidden=NO 也不会上屏。
+ *  2) 窗口要挂在"当前前台"的 scene 上；scene 变了（切应用/旋转/分屏）必须重建，
+ *     旧的 non-nil scene 是"粘住"的，attach 不上新 scene。
+ *  3) 短柄只在桌面（或我们自己的面板未开时）显示；App 全屏时收起，避免挡住系统边缘手势。
+ *  4) 任何 CFPreferences 读取都必须有 fallback —— 键不存在时 CFPreferences 返回 NO/0，
+ *     不是 Root.plist 里的 default。首次安装必须显式播种（见 JBSQuickSeedDefaults）。 */
+@interface JBSQuickController : NSObject
++ (instancetype)shared;
+
+- (void)install;
+- (void)reloadPreferences;
+- (void)refreshHandle;
+
+/* 呼出环（点按短柄）。 */
+- (void)presentRingFromHandle;
+- (void)dismissRing;
+
+@property(nonatomic, readonly) BOOL ringVisible;
+@end
+
+NS_ASSUME_NONNULL_END
