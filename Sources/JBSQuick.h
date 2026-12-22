@@ -1,0 +1,37 @@
+#ifndef JBS_QUICK_H
+#define JBS_QUICK_H
+
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+/* CFPreferences 是这套插件读偏好的唯一入口（NSUserDefaults 在 SpringBoard 里
+ * 读不到越狱域的 data 容器路径），所以 CoreFoundation 必须显式引入。 */
+#import <CoreFoundation/CoreFoundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/* 偏好域：所有组件共用一份，设置页写这里，运行时读这里。 */
+extern NSString *const kJBSQuickDomain;
+
+/* 偏好读取。两个组件都要用，所以放在公共头里而不是各自的 .m 里做 static ——
+ * 同名 static 函数在两个翻译单元里各写一份，改规则时必然漏掉一个。 */
+CGFloat JBSQuickPrefDouble(NSString *key, CGFloat fallback);
+BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
+NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
+void JBSQuickSetPref(NSString *key, id _Nullable value);
+
+/* 所有偏好变更都通过这个 Darwin 通知广播，SpringBoard 侧立刻重读。 */
+extern NSString *const kJBSQuickPrefsChanged;
+
+/* 运行日志（写到 /var/mobile/Library/JiboQuick/quick.log，失败就静默）。 */
+void JBSQuickLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+/* 剪贴板历史面板。 */
+BOOL JBSQuickOpenClipboardHistory(void);
+
+/* 首次安装播种默认值。缺失键就写一份，已有键绝不覆盖 ——
+ * 0.8.9 那个"呼出永远失效"就是因为只写不播种，Root.plist 的 default 只是显示值。 */
+void JBSQuickSeedDefaults(void);
+
+NS_ASSUME_NONNULL_END
+
+#endif /* JBS_QUICK_H */
