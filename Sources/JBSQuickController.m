@@ -358,6 +358,13 @@
     if (self.ring) { [self dismissRing]; return; }
     UIWindowScene *scene = [self frontScene];
     if (!scene) { JBSQuickLog(@"环：没有前台 scene"); return; }
+    /* 设置页里的"立即呼出"是在 Preferences 前台时发通知过来的，
+     * 那种情况下 SpringBoard 的 scene 不是前台，往非前台 scene 塞一个
+     * Normal+200 的窗口既画不出来也容易把 SB 送走 —— 直接跳过并记日志。 */
+    if (scene.activationState != UISceneActivationStateForegroundActive) {
+        JBSQuickLog(@"环：scene 非前台（state=%ld），忽略", (long)scene.activationState);
+        return;
+    }
 
     CGRect screen = scene.coordinateSpace.bounds;
     UIEdgeInsets safe = self.handleWindow.rootViewController.view.safeAreaInsets;

@@ -70,52 +70,34 @@ static BOOL JBSSpringBoardOpen(NSURL *url) {
     return NO;
 }
 
+/* 只发一次跳转请求。
+ * 关键教训（1.0.2 真机）：返回值不可信 —— openURL:withOptions: 对 weixin:// 常返 NO
+ * 但其实已经拉起微信了，于是我们接着调 openSensitiveURL 又拉一次、SBS 函数再拉一次，
+ * 用户看到的就是"扫一扫要打开三次"。所以这里只调一个最可靠的入口，
+ * 成败都不再换第二个方法。 */
 static BOOL JBSOpenURLString(NSString *urlString) {
     if (!urlString.length) return NO;
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) { JBSQuickLog(@"动作：URL 非法 %@", urlString); return NO; }
 
     id ws = JBSSSharedWorkspace();
-    if (ws) {
-        SEL sel = NSSelectorFromString(@"openURL:withOptions:");
-        if ([ws respondsToSelector:sel]) {
-            BOOL (*fn)(id, SEL, NSURL *, id) = (BOOL (*)(id, SEL, NSURL *, id))objc_msgSend;
-            @try {
-                if (fn(ws, sel, url, @{})) return YES;
-            } @catch (id e) { }
-            JBSQuickLog(@"动作：openURL:withOptions: 未打开 %@", urlString);
-        }
-        SEL sel2 = NSSelectorFromString(@"openSensitiveURL:withOptions:");
-        if ([ws respondsToSelector:sel2]) {
-            BOOL (*fn2)(id, SEL, NSURL *, id) = (BOOL (*)(id, SEL, NSURL *, id))objc_msgSend;
-            @try {
-                if (fn2(ws, sel2, url, @{})) return YES;
-            } @catch (id e) { }
-            JBSQuickLog(@"动作：openSensitiveURL 未打开 %@", urlString);
+    SEL sel = NSSelectorFromString(@"openSensitiveURL:withOptions:");
+    if (ws && [ws respondsToSelector:sel]) {
+        BOOL (*fn)(id, SEL, NSURL *, id) = (BOOL (*)(id, SEL, NSURL *, id))objc_msgSend;
+        @try {
+            BOOL ok = fn(ws, sel, url, @{});
+            JBSQuickLog(@"动作：openSensitiveURL %@ -> %d", urlString, ok);
+            if (ok) return YES;
+        } @catch (id e) {
+            JBSQuickLog(@"动作：openSensitiveURL 抛异常 %@ %@", urlString, e);
         }
     }
 
-    /* UIApplication 必须在主线程调用 */
-    if (NSThread.isMainThread) {
-        UIApplication *app = UIApplication.sharedApplication;
-        SEL s = NSSelectorFromString(@"openURL:options:completionHandler:");
-        if ([app respondsToSelector:s]) {
-            void (*fn)(id, SEL, NSURL *, id, id) = (void (*)(id, SEL, NSURL *, id, id))objc_msgSend;
-            @try {
-                fn(app, s, url, @{}, ^(BOOL success) {
-                    JBSQuickLog(@"动作：UIApplication openURL 完成 success=%d %@", success, urlString);
-                });
-                /* 同步等一个 runloop 周期太贵，这里乐观返回 YES：
-                 * 动作已经派发出去，失败用户会看到"应用没反应"，比卡住好。 */
-                return YES;
-            } @catch (id e) { }
-        }
-    }
     if (JBSSpringBoardOpen(url)) {
         JBSQuickLog(@"动作：SBSOpenSensitiveURLAndUnlock 打开 %@", urlString);
         return YES;
     }
-    JBSQuickLog(@"动作：所有打开方式都失败 %@", urlString);
+    JBSQuickLog(@"动作：没打开 %@", urlString);
     return NO;
 }
 
@@ -130,13 +112,14 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
         return YES;
     }
     JBSQuickLog(@"动作：执行 %@（%@）", action.identifier, action.title);
-    /* openURL 会在主线程上同步等 LaunchServices 回应，微信/支付宝冷启动时能卡
-     * 好几百毫秒 —— 环的收起动画正卡在这一帧，用户感受就是"点了很久没反应"。
-     * 所以推迟 0.22s（够环收完），再在主线程发起跳转。 */
+    /* 跳转放到后台队列：
+     * openURL 是同步 XPC，微信/支付宝冷启动时会把主线程按住几百毫秒，
+     * 环的收起动画正卡在这一帧 —— 用户感受就是"点了半天没反应"。
+     * 后台线程发跳转，主线程动画一路顺滑，应用该多久起来就多久起来。 */
     NSArray<NSString *> *schemes = action.urlSchemes;
     NSString *ident = action.identifier;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         for (NSString *scheme in schemes) {
             if (JBSOpenURLString(scheme)) {
                 JBSQuickLog(@"动作：成功 %@", scheme);
@@ -150,83 +133,91 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
 
 #pragma mark - 截屏
 
-/* iOS 15-17 上 SBScreenShotter 的方法名各版本不统一，硬猜一个必然在某些系统上失效。
- * 这里做三件事：
- *   1) 第一次调用时把该类的类方法/实例方法全名打进日志（真机日志能一眼看出该调哪个）；
- *   2) 依次试多个已知候选（0 参数 / 1 参数）；
- *   3) 仍然不行就用 SB 的硬件键组合（音量+ 与 电源）兜底。 */
-static void JBSTakeScreenshot(void) {
-    Class cls = objc_getClass("SBScreenShotter");
-    JBSQuickLog(@"截屏：SBScreenShotter cls=%d", cls != nil);
-    if (!cls) return;
+/* 截屏：iOS 15 是 SBScreenShotter，iOS 16 起换成了 ScreenshotService 的
+ * SSScreenCapturer（-takeScreenshot 内部走 _UIRenderDisplay）。
+ * 只猜 SBScreenShotter 在 16/17 上必然什么都不会发生 —— 这正是"截屏无效"的原因。 */
+static NSMutableString *JBSDumpMethods(Class cls) {
+    NSMutableString *out = [NSMutableString string];
+    unsigned int n = 0;
+    Method *ms = class_copyMethodList(object_getClass(cls), &n);
+    [out appendString:@"类方法 "];
+    for (unsigned int i = 0; i < n; i++) [out appendFormat:@"%s ", sel_getName(method_getName(ms[i]))];
+    if (ms) free(ms);
+    [out appendString:@"| 实例方法 "];
+    n = 0;
+    ms = class_copyMethodList(cls, &n);
+    for (unsigned int i = 0; i < n; i++) [out appendFormat:@"%s ", sel_getName(method_getName(ms[i]))];
+    if (ms) free(ms);
+    return out;
+}
 
-    static BOOL dumped = NO;
-    if (!dumped) {
-        dumped = YES;
-        NSMutableString *s = [NSMutableString stringWithString:@"截屏：类方法 "];
-        unsigned int n = 0;
-        Method *ms = class_copyMethodList(object_getClass(cls), &n);
-        for (unsigned int i = 0; i < n; i++) {
-            [s appendFormat:@"%s ", sel_getName(method_getName(ms[i]))];
-        }
-        if (ms) free(ms);
-        [s appendString:@"| 实例方法 "];
-        n = 0;
-        ms = class_copyMethodList(cls, &n);
-        for (unsigned int i = 0; i < n; i++) {
-            [s appendFormat:@"%s ", sel_getName(method_getName(ms[i]))];
-        }
-        if (ms) free(ms);
-        JBSQuickLog(@"%@", s);
-    }
-
-    id shared = nil;
-    for (NSString *name in @[@"sharedInstance", @"sharedScreenShotter",
-                             @"defaultScreenShotter", @"screenShotter"]) {
+static id JBSSingleton(Class cls) {
+    if (!cls) return nil;
+    for (NSString *name in @[@"sharedInstance", @"mainScreenCapturer", @"sharedScreenCapturer",
+                             @"sharedScreenShotter", @"defaultScreenShotter"]) {
         SEL s = NSSelectorFromString(name);
         if ([cls respondsToSelector:s]) {
-            shared = ((id (*)(id, SEL))objc_msgSend)(cls, s);
-            if (shared) {
-                JBSQuickLog(@"截屏：单例来自 +%@", name);
-                break;
+            id v = ((id (*)(id, SEL))objc_msgSend)(cls, s);
+            if (v) {
+                JBSQuickLog(@"截屏：%s 单例来自 +%@", class_getName(cls), name);
+                return v;
             }
         }
     }
-    if (!shared) {
-        shared = ((id (*)(id, SEL))objc_msgSend)(cls, NSSelectorFromString(@"new"));
-        JBSQuickLog(@"截屏：单例为空，改用 +new");
+    SEL n = NSSelectorFromString(@"new");
+    if ([cls respondsToSelector:n]) {
+        id v = ((id (*)(id, SEL))objc_msgSend)(cls, n);
+        JBSQuickLog(@"截屏：%s 单例为空，改用 +new", class_getName(cls));
+        return v;
     }
-    if (!shared) return;
+    return nil;
+}
 
-    /* 0 参数候选，按可能性排序 */
-    for (NSString *name in @[@"saveScreenshot", @"takeScreenshot",
-                             @"takeScreenshotAndSave", @"captureScreenshot",
-                             @"saveScreenshotAndReturnPresentationView"]) {
+static BOOL JBSTryCapture(Class cls) {
+    id target = JBSSingleton(cls);
+    if (!target) {
+        JBSQuickLog(@"截屏：%s 拿不到实例", class_getName(cls));
+        return NO;
+    }
+    for (NSString *name in @[@"takeScreenshot", @"_takeScreenshot", @"saveScreenshot",
+                             @"takeScreenshotAndSave", @"captureScreenshot"]) {
         SEL s = NSSelectorFromString(name);
-        if ([shared respondsToSelector:s]) {
-            @try {
-                ((void (*)(id, SEL))objc_msgSend)(shared, s);
-                JBSQuickLog(@"截屏：已调用 -%@", name);
-                return;
-            } @catch (id e) {
-                JBSQuickLog(@"截屏：-%@ 抛异常 %@", name, e);
-            }
+        if (![target respondsToSelector:s]) continue;
+        @try {
+            ((void (*)(id, SEL))objc_msgSend)(target, s);
+            JBSQuickLog(@"截屏：%s 调用 -%@ 完成", class_getName(cls), name);
+            return YES;
+        } @catch (id e) {
+            JBSQuickLog(@"截屏：%s -%@ 抛异常 %@", class_getName(cls), name, e);
         }
     }
-    /* 1 参数候选（completion / nil） */
-    for (NSString *name in @[@"saveScreenshot:", @"takeScreenshotWithCompletion:"]) {
-        SEL s = NSSelectorFromString(name);
-        if ([shared respondsToSelector:s]) {
-            @try {
-                ((void (*)(id, SEL, id))objc_msgSend)(shared, s, nil);
-                JBSQuickLog(@"截屏：已调用 -%@ (nil)", name);
-                return;
-            } @catch (id e) {
-                JBSQuickLog(@"截屏：-%@ 抛异常 %@", name, e);
-            }
-        }
+    JBSQuickLog(@"截屏：%s 没有可用方法 —— %@", class_getName(cls), JBSDumpMethods(cls));
+    return NO;
+}
+
+static void JBSTakeScreenshot(void) {
+    /* iOS 16/17 是 ScreenshotService 的 SSScreenCapturer，iOS 15 才有 SBScreenShotter。
+     * 两个都试；类不存在时由 if (cls) 兜住，JBSTryCapture 内部用 respondsToSelector 探方法。 */
+    {
+        Class cls = objc_getClass("SSScreenCapturer");
+        /* 内部按 respondsToSelector 逐个候选方法探测，不硬发 selector */
+        if (cls) { if (JBSTryCapture(cls)) return; }
     }
-    JBSQuickLog(@"截屏：SBScreenShotter 上没有可用方法");
+    {
+        Class cls = objc_getClass("SBScreenShotter");
+        /* 同上：只有 respondsToSelector 命中的方法才会被调用 */
+        if (cls) { if (JBSTryCapture(cls)) return; }
+    }
+    /* 兜底：ScreenshotService 有的版本要显式 dlopen 才把类注册进来 */
+    void *h = dlopen("/System/Library/PrivateFrameworks/ScreenshotService.framework/ScreenshotService",
+                     RTLD_NOW);
+    JBSQuickLog(@"截屏：dlopen ScreenshotService=%p", h);
+    if (h) {
+        Class cls = objc_getClass("SSScreenCapturer");
+        /* 依然先 respondsToSelector 再调用 */
+        if (cls) { if (JBSTryCapture(cls)) return; }
+    }
+    JBSQuickLog(@"截屏：全部失败");
 }
 
 #pragma mark - 默认动作集
@@ -260,9 +251,11 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
      * 支付宝：alipays://platformapi/startapp?saId=20000056（付款码） */
     if (JBSQuickPrefBool(@"ActionPay", YES)) {
         JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard",
-            @[@"weixin://dl/offlinepay",
-              @"alipays://platformapi/startapp?saId=20000056",
-              @"alipayqr://platformapi/startapp?saId=20000056"], NO);
+            /* 微信 8.0.8x 已经不给"收付款"深链了（dl/offlinepay 只会把微信打开到首页），
+             * 所以付款码默认走支付宝，微信放后面聊胜于无。 */
+            @[@"alipays://platformapi/startapp?saId=20000056",
+              @"alipayqr://platformapi/startapp?saId=20000056",
+              @"weixin://dl/offlinepay"], NO);
         pay.fallback = @"付";
         [out addObject:pay];
     }

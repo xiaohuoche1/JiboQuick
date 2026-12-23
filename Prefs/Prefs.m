@@ -313,41 +313,6 @@ static void message(UIViewController *page, NSString *text) {
     [page presentViewController:a animated:YES completion:nil];
 }
 
-/* 按钮动作的异常保护壳。
- * Preferences 里一个未捕获的 NSException 就是直接闪退，用户只看到"设置项闪退"，
- * 拿不到任何信息。这里把每个 PSButtonCell 的 target/action 换成本壳，
- * 任何异常都转成一条日志 + 一句提示。 */
-@interface JBSSafeAction : NSObject
-@property (nonatomic, weak) UIViewController *owner;
-@property (nonatomic, assign) SEL action;
-@end
-
-@implementation JBSSafeAction
-
-- (void)fire:(id)specifier {
-    if (!self.owner) return;
-    NSMethodSignature *sig = [self.owner methodSignatureForSelector:self.action];
-    if (!sig) {
-        JBSPrefsLog(@"动作 %@ 不存在", NSStringFromSelector(self.action));
-        return;
-    }
-    @try {
-        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-        inv.target = self.owner;
-        inv.selector = self.action;
-        id arg = specifier;
-        [inv setArgument:&arg atIndex:2];
-        [inv invoke];
-        JBSPrefsLog(@"动作 %@ 完成", NSStringFromSelector(self.action));
-    } @catch (NSException *e) {
-        JBSPrefsLog(@"动作 %@ 抛异常：%@ %@", NSStringFromSelector(self.action), e.name, e.reason);
-        message(self.owner, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
-                             e.reason ?: @"未知原因"]);
-    }
-}
-
-@end
-
 @implementation JBSQuickPrefsController
 
 - (NSArray *)specifiers {
@@ -366,23 +331,6 @@ static void message(UIViewController *page, NSString *text) {
                 JBSPrefsLog(@"映射 cell 失败：%@", e.reason);
             }
         }
-        /* 所有按钮都过一遍异常保护壳：动作抛异常不再直接闪退 */
-        static NSMutableArray *shells = nil;
-        if (!shells) shells = [NSMutableArray array];
-        for (id spec in _specifiers) {
-            @try {
-                NSString *act = [spec propertyForKey:@"action"];
-                if (!act.length) continue;
-                JBSSafeAction *shell = [JBSSafeAction new];
-                shell.owner = self;
-                shell.action = NSSelectorFromString(act);
-                [shells addObject:shell];
-                [spec setTarget:shell];
-                [spec setProperty:@"fire:" forKey:@"action"];
-            } @catch (NSException *e) {
-                JBSPrefsLog(@"挂保护壳失败：%@", e.reason);
-            }
-        }
         JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)[_specifiers count]);
     }
     return _specifiers;
@@ -393,7 +341,7 @@ static void message(UIViewController *page, NSString *text) {
 /* PSButtonCell 的 action 是字符串，Preferences 会转成
  * [target performSelector:NSSelectorFromString(action)]。
  * 所以方法名必须和 Root.plist 里的 action 完全一致，且在运行时可见。 */
-- (void)clearClipboard:(id)sender {
+- (void)jbsImpl_clearClipboard:(id)sender {
     NSInteger n = JBSClipRowCount();
     if (n == 0) { message(self, @"剪贴板历史已经是空的。"); return; }
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"清空剪贴板历史"
@@ -416,14 +364,14 @@ static void message(UIViewController *page, NSString *text) {
     [self presentViewController:a animated:YES completion:nil];
 }
 
-- (void)showStats:(id)sender {
+- (void)jbsImpl_showStats:(id)sender {
     NSInteger n = JBSClipRowCount();
     unsigned long long bytes = JBSClipDiskBytes();
     message(self, [NSString stringWithFormat:@"共 %ld 条，占用 %.1f KB。\n上限 200 条 / 2 MB，超出后自动淘汰最老的。",
                    (long)n, bytes / 1024.0]);
 }
 
-- (void)showLog:(id)sender {
+- (void)jbsImpl_showLog:(id)sender {
     NSString *path = @"/var/mobile/Library/JiboQuick/quick.log";
     NSString *content = [NSString stringWithContentsOfFile:path
                                                   encoding:NSUTF8StringEncoding error:NULL];
@@ -444,7 +392,7 @@ static void message(UIViewController *page, NSString *text) {
     [self.navigationController pushViewController:vc animated:YES];
 }
 
-- (void)resetHandlePosition:(id)sender {
+- (void)jbsImpl_resetHandlePosition:(id)sender {
     CFPreferencesSetAppValue(CFSTR("HandleCenterY"), NULL, (__bridge CFStringRef)kDomain);
     CFPreferencesSetAppValue(CFSTR("HandleEdgeRight"), (__bridge CFPropertyListRef)@YES,
                              (__bridge CFStringRef)kDomain);
@@ -452,7 +400,7 @@ static void message(UIViewController *page, NSString *text) {
     message(self, @"已恢复到右边缘、竖向 46% 的位置。");
 }
 
-- (void)openNow:(id)sender {
+- (void)jbsImpl_openNow:(id)sender {
     /* 让 SpringBoard 侧直接展开环，不需要去划短柄 */
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          CFSTR("com.jiboteng.quick/open"), NULL, NULL, true);
@@ -463,7 +411,7 @@ static void message(UIViewController *page, NSString *text) {
 /* 赞助面板：二维码从 bundle 里找，找不到就提示。
  * 用 panelBundle() 而不是 [NSBundle bundleForClass:] —— rootless/roothide
  * 下 dylib 实际安装路径和 bundleForClass 猜的路径不一定一致。 */
-- (void)showSponsor:(id)sender {
+- (void)jbsImpl_showSponsor:(id)sender {
     NSBundle *owner = panelBundle();
     UIImage *image = [UIImage imageNamed:@"SponsorQR.png" inBundle:owner
               compatibleWithTraitCollection:nil];
@@ -537,7 +485,7 @@ static void message(UIViewController *page, NSString *text) {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (void)showGuide:(id)sender {
+- (void)jbsImpl_showGuide:(id)sender {
     message(self, @"① 桌面边缘会有一根短柄（默认右边、竖向 46% 的位置）。\n"
                   @"② 点一下短柄 = 弹出环形快捷菜单。\n"
                   @"③ 环里点到哪个就执行哪个；点空白处收起。\n"
@@ -547,7 +495,7 @@ static void message(UIViewController *page, NSString *text) {
                   @"对应应用没装就不会有反应，属正常。");
 }
 
-- (void)joinQQGroup:(id)sender {
+- (void)jbsImpl_joinQQGroup:(id)sender {
     message(self, @"QQ 群：934601686");
 }
 
@@ -568,6 +516,89 @@ static void message(UIViewController *page, NSString *text) {
                              (__bridge CFPropertyListRef)value,
                              (__bridge CFStringRef)kDomain);
     JBSPostChanged();
+}
+
+
+#pragma mark - 异常保护包装
+
+- (void)clearClipboard:(id)sender {
+    @try {
+        [self jbsImpl_clearClipboard:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 clearClipboard 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)showStats:(id)sender {
+    @try {
+        [self jbsImpl_showStats:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 showStats 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)showLog:(id)sender {
+    @try {
+        [self jbsImpl_showLog:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 showLog 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)resetHandlePosition:(id)sender {
+    @try {
+        [self jbsImpl_resetHandlePosition:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 resetHandlePosition 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)openNow:(id)sender {
+    @try {
+        [self jbsImpl_openNow:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 openNow 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)showSponsor:(id)sender {
+    @try {
+        [self jbsImpl_showSponsor:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 showSponsor 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)showGuide:(id)sender {
+    @try {
+        [self jbsImpl_showGuide:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 showGuide 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)joinQQGroup:(id)sender {
+    @try {
+        [self jbsImpl_joinQQGroup:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 joinQQGroup 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
 }
 
 @end
