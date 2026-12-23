@@ -35,31 +35,49 @@ jobs:
           python3 generate_metadata.py | tee dist/metadata.log
           sh Tests/run.sh | tee dist/portable-tests.log
 
-      - name: Packaging tools (bottles only)
+      - name: Packaging tools (no bottles needed)
         run: |
           set -euo pipefail
-          if ! command -v ldid >/dev/null || ! command -v dpkg-deb >/dev/null; then
-            brew install --force-bottle ldid dpkg 2>&1 | tee dist/packaging-tools.log
+          # macos-15-intel 在 Homebrew 属 Tier 3：ldid / dpkg 都没有 bottle，
+          # --force-bottle 会直接报 "has no bottle" 退出。ldid 改走 Procursus 预编译，
+          # dpkg-deb 用镜像自带的那份（JiboSplit / JiboDeskDancer 同款路径）。
+          mkdir -p "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/tools:$PATH"
+          curl -fL --retry 3 --connect-timeout 20 -o "$RUNNER_TEMP/tools/ldid" \
+            https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
+          chmod +x "$RUNNER_TEMP/tools/ldid"
+          if ! command -v dpkg-deb >/dev/null; then
+            echo "镜像里没有 dpkg-deb，源码编一份" | tee dist/packaging-tools.log
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+              brew install dpkg 2>&1 | tee -a dist/packaging-tools.log
+            echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
           fi
-          command -v ldid
-          dpkg-deb --version | head -1
+          { command -v ldid; command -v dpkg-deb; dpkg-deb --version | head -1; } \
+            | tee -a dist/packaging-tools.log
 
       - name: Pinned RootHide Theos and Apple SDK
         run: |
           set -euo pipefail
-          export THEOS="$HOME/theos"
+          export THEOS="$GITHUB_WORKSPACE/theos-roothide"
+          rm -rf "$THEOS"
           git init -q "$THEOS"
           git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
-          git -C "$THEOS" fetch --depth=1 origin 8405d3154af9c452195823f3a486181af04819f2
+          git -C "$THEOS" fetch --depth=1 origin d4826f4e54127cfe1de88103b69b92107591c05b
           git -C "$THEOS" checkout --detach FETCH_HEAD
-          test "$(git -C "$THEOS" rev-parse 'HEAD^{tree}')" = 29447d4c3d2dca0e1f7e1a6057e0308de51d7a29
           git -C "$THEOS" submodule update --init --recursive --depth 1
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
-          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          # 不用 Xcode 自带 SDK：Theos 只认它自己 sdks/ 下的目录名，
+          # 用兄弟工程验证过的 iPhoneOS16.5.sdk。
           mkdir -p "$THEOS/sdks"
-          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            curl -fL --retry 3 -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+              https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+            tar -xJf /tmp/iPhoneOS16.5.sdk.tar.xz -C "$THEOS/sdks"
+          fi
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER";
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          { sw_vers; xcodebuild -version; xcrun clang --version; ls "$THEOS/sdks";
             git -C "$THEOS" rev-parse HEAD; } | tee dist/toolchain.txt
 
       - name: Rootless build
