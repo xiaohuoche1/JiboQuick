@@ -68,8 +68,12 @@
                name:UISceneDidActivateNotification object:nil];
     [nc addObserver:self selector:@selector(sceneChanged:)
                name:UISceneDidDisconnectNotification object:nil];
+    /* 旋转走 UIDevice 通知，分屏/拖窗口走状态栏方向通知：这两个常量从 iOS 15 到 17
+     * 都在，UIWindowSceneGeometryPreferences* 那套名字在不同 SDK 里对不上，编译期就过不去。 */
     [nc addObserver:self selector:@selector(sceneChanged:)
-               name:UIWindowSceneGeometryPreferencesWillChangeNotification object:nil];
+               name:UIDeviceOrientationDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(sceneChanged:)
+               name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
     [nc addObserver:self selector:@selector(appChanged:)
                name:UIApplicationDidBecomeActiveNotification object:nil];
     [nc addObserver:self selector:@selector(appChanged:)

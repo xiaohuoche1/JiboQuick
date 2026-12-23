@@ -69,6 +69,8 @@ NS_ASSUME_NONNULL_BEGIN
 /* 点按式下把某条目标记为高亮（不触发提交）。 */
 - (void)setHighlightedIndex:(NSInteger)index;
 
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* JBS_RING_VIEW_H */

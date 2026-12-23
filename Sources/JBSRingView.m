@@ -30,7 +30,9 @@
 @property(nonatomic, strong) UILabel *fallbackLabel;
 @property(nonatomic, strong) UILabel *titleLabel;
 @property(nonatomic, strong) JBSQuickAction *action;
-@property(nonatomic) BOOL highlighted;
+/* 不能叫 highlighted：UIControl 自带 getter=isHighlighted 的同名属性，
+ * 直接同名声明在 -Werror 下是 getter 属性不匹配 + 无法合成。 */
+@property(nonatomic, getter=isJitHighlighted, setter=setJitHighlighted:) BOOL jitHighlighted;
 @end
 
 @implementation JBSRingItemView
@@ -98,9 +100,14 @@
     return self;
 }
 
+/* UIControl 的 highlighted setter 由系统在触摸进出时调用，这里转成自己的存储属性。 */
 - (void)setHighlighted:(BOOL)highlighted {
-    if (_highlighted == highlighted) return;
-    _highlighted = highlighted;
+    [self setJitHighlighted:highlighted];
+}
+
+- (void)setJitHighlighted:(BOOL)highlighted {
+    if (_jitHighlighted == highlighted) return;
+    _jitHighlighted = highlighted;
     [UIView animateWithDuration:0.14 delay:0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
