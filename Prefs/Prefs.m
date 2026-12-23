@@ -69,8 +69,9 @@ extern BOOL JBSLicenseIsUnlocked(void);
 extern void JBSLicenseSetUnlocked(BOOL on);
 extern BOOL JBSLicenseCheckCode(NSString *input);
 
-/* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字 */
+/* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字、顶部卡片要用主色 */
 static NSArray<NSString *> *JBSHandleColorNames(void);
+static UIColor *JBSHandleColorSwatch(NSInteger i);
 
 /* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
  * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
@@ -794,13 +795,18 @@ static void JBSBuildSections(void) {
     tv.dataSource = self;
     tv.delegate = self;
     tv.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    tv.rowHeight = 48;
+    tv.rowHeight = 52;
     /* 这三项必须自己给：PSListController 也实现了 estimatedHeight 系列，
      * 它会去查 _specifiers —— 而本控制器根本不装 specifier，
      * 真机打开设置页就是在这里 SIGSEGV（0x38 空指针）。 */
     tv.estimatedRowHeight = 0;
     tv.estimatedSectionHeaderHeight = 0;
     tv.estimatedSectionFooterHeight = 0;
+    /* iOS 15+ 才有的分组上间距，拉开卡片之间的呼吸感 */
+    SEL padSel = NSSelectorFromString(@"setSectionHeaderTopPadding:");
+    if ([tv respondsToSelector:padSel]) {
+        ((void (*)(id, SEL, CGFloat))objc_msgSend)(tv, padSel, 14.0);
+    }
     gJBSTable = tv;
     self.view = tv;
     JBSPrefsLog(@"loadView：自绘表格已建");
@@ -829,63 +835,152 @@ static void JBSBuildSections(void) {
     }
 }
 
-/* 顶部信息区：图标 + 名称 + 版本 + 一段精简介绍。
- * 纯 frame 布局，不用约束，免得又碰上这个宿主里不工作的那套。
- * 介绍文字刻意压到两句，剩下的细节交给下面的分组开关去自解释。 */
+/* 顶部主视觉：一张跟随短柄色渐变的卡片。
+ * 以前这里是"图标 + 标题 + 三行灰字"，看着像说明书；
+ * 现在压成一张卡，只留名称、版本 pill 和一行当前状态。
+ * 纯 frame 布局 —— 这个宿主里 Auto Layout 不可靠。 */
+static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
+    if (action.length) {
+        NSDictionary *m = @{
+            @"cycleHandleLength": @"arrow.left.and.right",
+            @"pickHandleColor": @"paintpalette.fill",
+            @"editHideApps": @"eye.slash",
+            @"cycleItemDiameter": @"rectangle.compress.vertical",
+            @"resetHandlePosition": @"arrow.counterclockwise",
+            @"openNow": @"hand.tap.fill",
+            @"showLog": @"doc.text.magnifyingglass",
+            @"showGuide": @"book.fill",
+            @"activateLicense": @"key.fill",
+            @"showSponsor": @"heart.fill",
+            @"joinQQGroup": @"person.2.fill",
+            @"reloadPanel": @"arrow.clockwise",
+        };
+        NSString *s = m[action];
+        if (s.length) return s;
+    }
+    NSDictionary *mk = @{
+        @"Enabled": @"power",
+        @"HandleEdgeRight": @"sidebar.right",
+        @"ActionScan": @"qrcode.viewfinder",
+        @"ActionPay": @"creditcard.fill",
+        @"ActionTransit": @"tram.fill",
+        @"ActionClipboard": @"doc.on.clipboard",
+        @"ActionScreenshot": @"camera.viewfinder",
+        @"ActionTorch": @"flashlight.on.fill",
+        @"ActionLock": @"lock.fill",
+        @"ActionMute": @"bell.slash.fill",
+        @"ActionSettings": @"gearshape.fill",
+    };
+    NSString *s = key.length ? mk[key] : nil;
+    return s.length ? s : @"circle.fill";
+}
+
+/* 短柄色当设置页的主色；深灰/白这两档太暗太浅，换成一档稳的蓝紫。 */
+static UIColor *JBSPanelAccent(void) {
+    NSInteger idx = JBSIntPref(@"HandleColorIndex", 0);
+    if (idx == 0 || idx == 1) return [UIColor colorWithRed:0.36 green:0.42 blue:1.00 alpha:1.0];
+    return JBSHandleColorSwatch(idx);
+}
+
 static UIView *JBSHeaderViewFor(CGFloat width) {
     CGFloat pad = 20.0;
-    CGFloat y = 18.0;
-    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 10)];
+    CGFloat cardW = width - pad * 2;
+    CGFloat cardH = 118.0;
+    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, cardH + 46)];
+
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(pad, 16, cardW, cardH)];
+    card.layer.cornerRadius = 22;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.clipsToBounds = YES;
+    [h addSubview:card];
+
+    UIColor *accent = JBSPanelAccent();
+    CGFloat r = 0, g = 0, b = 0, a = 1;
+    [accent getRed:&r green:&g blue:&b alpha:&a];
+    UIColor *deep = [UIColor colorWithRed:r * 0.55 green:g * 0.55 blue:b * 0.62 alpha:1.0];
+
+    CAGradientLayer *grad = [CAGradientLayer layer];
+    grad.frame = card.bounds;
+    grad.colors = @[(id)accent.CGColor, (id)deep.CGColor];
+    grad.startPoint = CGPointMake(0.0, 0.0);
+    grad.endPoint = CGPointMake(1.0, 1.0);
+    [card.layer insertSublayer:grad atIndex:0];
+
+    /* 一层斜向高光，避免大色块显得平 */
+    UIView *sheen = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cardW, cardH * 0.55)];
+    CAGradientLayer *sg = [CAGradientLayer layer];
+    sg.frame = sheen.bounds;
+    sg.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.22].CGColor,
+                  (id)[UIColor colorWithWhite:1 alpha:0.0].CGColor];
+    sg.startPoint = CGPointMake(0.5, 0.0);
+    sg.endPoint = CGPointMake(0.5, 1.0);
+    [sheen.layer addSublayer:sg];
+    sheen.userInteractionEnabled = NO;
+    [card addSubview:sheen];
 
     UIImage *icon = [UIImage imageNamed:@"JiboQuickIcon.png"
                                inBundle:panelBundle()
           compatibleWithTraitCollection:nil];
-    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(pad, y, 46, 46)];
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(18, 20, 48, 48)];
     iv.image = icon;
     iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.layer.cornerRadius = 11;
+    iv.layer.cornerRadius = 13;
     iv.clipsToBounds = YES;
-    [h addSubview:iv];
-
-    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y - 1, width - pad - 58 - 16, 26)];
-    t.text = @"季伯快捷";
-    t.font = [UIFont boldSystemFontOfSize:20];
-    [h addSubview:t];
+    iv.layer.borderWidth = 0.7;
+    iv.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    [card addSubview:iv];
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
-    sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.3.4"];
-    sub.font = [UIFont systemFontOfSize:12.5];
-    sub.textColor = UIColor.secondaryLabelColor;
-    [h addSubview:sub];
-    y += 46 + 14;
+    if (!ver.length) ver = @"1.3.5";
 
-    NSString *desc = @"屏幕边缘一根短柄，点一下弹出贴边面板：扫一扫 / 付款码 / 乘车码 / "
-                      "剪贴板 / 截屏 / 手电，点哪个执行哪个。长按短柄换边，上下拖动调位置。";
-    UIFont *df = [UIFont systemFontOfSize:13];
-    CGFloat dh = JBSLabelHeight(desc, width - pad * 2, df);
-    UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, width - pad * 2, dh)];
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
+    t.text = @"季伯快捷";
+    t.font = [UIFont boldSystemFontOfSize:20];
+    t.textColor = UIColor.whiteColor;
+    [card addSubview:t];
+
+    UIFont *pf = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    NSString *pv = [NSString stringWithFormat:@"v%@", ver];
+    CGFloat pw = [pv sizeWithAttributes:@{NSFontAttributeName: pf}].width + 16;
+    UILabel *pill = [[UILabel alloc] initWithFrame:CGRectMake(78, 48, pw, 19)];
+    pill.text = pv;
+    pill.font = pf;
+    pill.textColor = UIColor.whiteColor;
+    pill.textAlignment = NSTextAlignmentCenter;
+    pill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.20];
+    pill.layer.cornerRadius = 9.5;
+    pill.clipsToBounds = YES;
+    [card addSubview:pill];
+
+    BOOL on = JBSPanelPrefBool(@"Enabled", YES);
+    BOOL right = JBSPanelPrefBool(@"HandleEdgeRight", YES);
+    UILabel *state = [[UILabel alloc] initWithFrame:CGRectMake(78, 74, cardW - 96, 18)];
+    state.text = [NSString stringWithFormat:@"%@ · 短柄在%@边缘",
+                  on ? @"已启用" : @"已停用", right ? @"右" : @"左"];
+    state.font = [UIFont systemFontOfSize:12];
+    state.textColor = [UIColor colorWithWhite:1 alpha:0.82];
+    [card addSubview:state];
+
+    NSString *desc = @"点短柄弹出贴边面板，长按换边，上下拖动调位置。";
+    UIFont *df = [UIFont systemFontOfSize:12.5];
+    UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(pad, cardH + 26, width - pad * 2, 18)];
     d.text = desc;
     d.font = df;
     d.textColor = UIColor.secondaryLabelColor;
-    d.numberOfLines = 0;
     [h addSubview:d];
-    y += dh + 12;
 
-    h.frame = CGRectMake(0, 0, width, y);
     return h;
 }
 
 #pragma mark - 数据源
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 48.0;
+    return 52.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tv estimatedHeightForRowAtIndexPath:(NSIndexPath *)ip {
-    return 48.0;
+    return 52.0;
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
@@ -918,7 +1013,23 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     }
 
     cell.textLabel.text = it[@"label"];
-    cell.textLabel.textColor = isSwitch ? UIColor.labelColor : UIColor.linkColor;
+    cell.textLabel.font = [UIFont systemFontOfSize:16.5];
+    cell.textLabel.textColor = UIColor.labelColor;
+
+    /* 每行左边一个 SF Symbol，颜色跟着短柄色走 —— 之前全是纯文字，
+     * 一屏看下去分不出哪行是干什么的。 */
+    UIImageSymbolConfiguration *cfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:16
+                                                        weight:UIImageSymbolWeightSemibold];
+    UIImage *sym = [UIImage systemImageNamed:JBSSymbolForAction(it[@"action"], it[@"key"])
+                           withConfiguration:cfg];
+    if (sym) {
+        cell.imageView.image = [sym imageWithTintColor:JBSPanelAccent()
+                                         renderingMode:UIImageRenderingModeAlwaysOriginal];
+        cell.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    } else {
+        cell.imageView.image = nil;
+    }
     cell.detailTextLabel.text = nil;
     cell.accessoryView = nil;
     cell.accessoryType = UITableViewCellAccessoryNone;
@@ -927,6 +1038,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     if (isSwitch) {
         UISwitch *sw = [[UISwitch alloc] init];
+        sw.onTintColor = JBSPanelAccent();
         NSString *key = it[@"key"];
         sw.on = JBSPanelPrefBool(key, [it[@"default"] boolValue]);
         objc_setAssociatedObject(sw, "jbs_key", key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
