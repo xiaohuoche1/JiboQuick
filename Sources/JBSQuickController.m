@@ -7,6 +7,20 @@
 
 /* 手柄窗口：必须自带 scene，且窗口内的 hitTest 只对短柄本身返回 YES，
  * 其余区域一律穿透回桌面 —— 否则会吞掉桌面滚动/系统边缘手势。 */
+/* 短柄颜色：索引来自设置页「短柄颜色」，0 白（默认）到 5 紫。
+ * 这是 SpringBoard 侧的映射，和设置页各写一份 —— 面板进程不能引用这里的符号。 */
+static UIColor *JBSHandleUIColor(void) {
+    NSInteger idx = JBSQuickPrefInt(@"HandleColorIndex", 0);
+    switch (idx) {
+        case 1: return [UIColor systemBlueColor];
+        case 2: return [UIColor systemGreenColor];
+        case 3: return [UIColor systemOrangeColor];
+        case 4: return [UIColor systemPinkColor];
+        case 5: return [UIColor systemPurpleColor];
+        default: return [UIColor colorWithWhite:1 alpha:0.90];
+    }
+}
+
 @interface JBSHandleWindow : UIWindow
 @property(nonatomic, weak) UIView *hotView;
 @end
@@ -293,6 +307,7 @@
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;
     UIView *inner = [self.handleBar viewWithTag:801];
+    if (inner) inner.backgroundColor = JBSHandleUIColor();
     if (inner) inner.frame = CGRectMake((barW - 3.0) * 0.5, 9.0 * scale,
                                         3.0, MAX(8.0, barH - 18.0 * scale));
 }

@@ -63,6 +63,7 @@ ROOT_ITEMS = [
      'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
+    {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'

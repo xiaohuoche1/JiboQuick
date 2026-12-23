@@ -676,6 +676,95 @@ static NSDictionary *JBSCycleTable(void) {
     [(UITableView *)self.view reloadData];
 }
 
+/* 短柄颜色：六个色块弹层。
+ * 和 SpringBoard 侧 JBSHandleUIColor() 一一对应，改这里必须同步那边。 */
+static NSArray<NSString *> *JBSHandleColorNames(void) {
+    return @[@"白色", @"蓝色", @"绿色", @"橙色", @"粉色", @"紫色"];
+}
+
+static UIColor *JBSHandleColorSwatch(NSInteger i) {
+    switch (i) {
+        case 1: return UIColor.systemBlueColor;
+        case 2: return UIColor.systemGreenColor;
+        case 3: return UIColor.systemOrangeColor;
+        case 4: return UIColor.systemPinkColor;
+        case 5: return UIColor.systemPurpleColor;
+        default: return [UIColor colorWithWhite:1 alpha:0.90];
+    }
+}
+
+- (void)jbsImpl_pickHandleColor:(id)sender {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, y = pad;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 22)];
+    t.text = @"短柄颜色";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 22 + 16;
+
+    NSInteger cur = JBSIntPref(@"HandleColorIndex", 0);
+    CGFloat side = 46, gap = 16, cellH = 70;
+    CGFloat totalW = side * 3 + gap * 2;
+    CGFloat x0 = (cw - totalW) / 2;
+    NSArray<NSString *> *names = JBSHandleColorNames();
+    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
+        CGFloat bx = x0 + (i % 3) * (side + gap);
+        CGFloat by = y + (i / 3) * cellH;
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(bx, by, side, side);
+        b.backgroundColor = JBSHandleColorSwatch(i);
+        b.layer.cornerRadius = 13;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        b.layer.borderWidth = (i == cur) ? 2.5 : 1.0;
+        b.layer.borderColor = (i == cur) ? UIColor.labelColor.CGColor
+                                         : [UIColor separatorColor].CGColor;
+        b.tag = i;
+        [b addTarget:self action:@selector(jbsColorPicked:)
+    forControlEvents:UIControlEventTouchUpInside];
+        if (i == cur) {
+            UIImageView *tick = [[UIImageView alloc]
+                initWithImage:[UIImage systemImageNamed:@"checkmark"]];
+            tick.tintColor = (i == 0) ? UIColor.blackColor : UIColor.whiteColor;
+            tick.frame = CGRectMake((side - 20) / 2, (side - 20) / 2, 20, 20);
+            tick.userInteractionEnabled = NO;
+            [b addSubview:tick];
+        }
+        [card addSubview:b];
+
+        UILabel *name = [[UILabel alloc] initWithFrame:CGRectMake(bx - 8, by + side + 4, side + 16, 16)];
+        name.text = names[(NSUInteger)i];
+        name.font = [UIFont systemFontOfSize:11.5];
+        name.textColor = (i == cur) ? UIColor.labelColor : UIColor.secondaryLabelColor;
+        name.textAlignment = NSTextAlignmentCenter;
+        [card addSubview:name];
+    }
+    y += cellH * 2 + 4;
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
+    [close setTitle:@"取消" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(jbsDismissOverlay)
+    forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    JBSCardFinish(card, y + 44);
+}
+
+- (void)jbsColorPicked:(UIButton *)sender {
+    NSInteger idx = sender.tag;
+    JBSSetIntPref(@"HandleColorIndex", idx);
+    JBSPostChanged();
+    JBSPrefsLog(@"短柄颜色 → %ld", (long)idx);
+    JBSCloseOverlay();
+    NSString *name = JBSHandleColorNames()[(NSUInteger)MAX(0, MIN(5, idx))];
+    message(self, [NSString stringWithFormat:@"短柄已换成%@，回桌面就能看到。", name]);
+}
+
 - (void)cycleHandleLength:(id)sender { [self cycleValueForAction:@"cycleHandleLength"]; }
 - (void)cycleRingRadius:(id)sender   { [self cycleValueForAction:@"cycleRingRadius"]; }
 - (void)cycleItemDiameter:(id)sender { [self cycleValueForAction:@"cycleItemDiameter"]; }
@@ -800,6 +889,17 @@ static NSDictionary *JBSCycleTable(void) {
 
 
 #pragma mark - 异常保护包装
+
+- (void)pickHandleColor:(id)sender {
+    JBSPrefsLog(@"动作 pickHandleColor 开始");
+    @try {
+        [self jbsImpl_pickHandleColor:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickHandleColor 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
 
 - (void)clearClipboard:(id)sender {
     JBSPrefsLog(@"动作 clearClipboard 开始");

@@ -60,6 +60,14 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>短柄颜色</string>
+			<key>action</key>
+			<string>pickHandleColor</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>快捷面板样式</string>

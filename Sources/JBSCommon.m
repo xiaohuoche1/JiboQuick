@@ -113,6 +113,7 @@ void JBSQuickSeedDefaults(void) {
     struct { const char *key; id value; } seeds[] = {
         {"Enabled",            @YES},
         {"HandleLength",       @140},
+        {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
         {"RingRadius",         @86},
         {"RingItemDiameter",   @46},
