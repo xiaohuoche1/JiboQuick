@@ -419,6 +419,12 @@ static void JBSBuildSections(void) {
     tv.delegate = self;
     tv.backgroundColor = UIColor.systemGroupedBackgroundColor;
     tv.rowHeight = 48;
+    /* 这三项必须自己给：PSListController 也实现了 estimatedHeight 系列，
+     * 它会去查 _specifiers —— 而本控制器根本不装 specifier，
+     * 真机打开设置页就是在这里 SIGSEGV（0x38 空指针）。 */
+    tv.estimatedRowHeight = 0;
+    tv.estimatedSectionHeaderHeight = 0;
+    tv.estimatedSectionFooterHeight = 0;
     gJBSTable = tv;
     self.view = tv;
     JBSPrefsLog(@"loadView：自绘表格已建");
@@ -444,6 +450,14 @@ static void JBSBuildSections(void) {
 }
 
 #pragma mark - 数据源
+
+- (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
+    return 48.0;
+}
+
+- (CGFloat)tableView:(UITableView *)tv estimatedHeightForRowAtIndexPath:(NSIndexPath *)ip {
+    return 48.0;
+}
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
     return (NSInteger)gJBSSections.count;
