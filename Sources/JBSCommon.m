@@ -129,6 +129,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionMute",         @YES},
         {"ActionSettings",     @NO},
         {"HideInApps",         @"com.apple.camera"},
+        {"HideOnScreenshot",   @YES},
         {"ClipHistoryEnabled", @YES},
         {"ClipMaxEntries",     @200},
     };

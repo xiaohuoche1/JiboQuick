@@ -3,6 +3,7 @@
 #import "JBSActions.h"
 #import "JBSClipStore.h"
 #import <objc/message.h>
+#import <dlfcn.h>
 #import "../Core/JBSRingGeometry.h"
 #import "../Core/JBSEdgeHandle.h"   /* JBSEdgeLength/JBSEdgeCenter 复用 JiboSplit 的夹取策略 */
 
@@ -113,6 +114,8 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 @property(nonatomic) BOOL dragStartLoaded;
 @property(nonatomic) NSInteger lastChangeCountSeen;
 @property(nonatomic, strong, nullable) NSTimer *hideTimer;   /* 隐藏名单轮询 */
+@property(nonatomic) BOOL hiddenForShot;                     /* 截图期间临时收起短柄 */
+@property(nonatomic) BOOL screenshotHooksInstalled;
 @end
 
 @implementation JBSQuickController
@@ -157,6 +160,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     [nc addObserver:self selector:@selector(appChanged:)
                name:UIApplicationWillResignActiveNotification object:nil];
     [self refreshHideTimer];
+    [self installScreenshotHooks];
     JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
 }
 
@@ -167,6 +171,103 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     }
     [self refreshHandle];
     [self refreshHideTimer];
+}
+
+/* ---- 截图时收起短柄 ----
+ * 短柄是独立窗口，hidden 掉就等于从屏幕上消失，截出来的图是干净的。
+ * 两个入口都走这里：
+ *   1) 面板里的「截屏」动作；
+ *   2) 系统截图服务（电源键 + 音量上）—— 在 install 时把 takeScreenshot
+ *      一类方法换成本函数，调用原实现之前先隐藏一帧。
+ * 设置里 HideOnScreenshot 关掉就整段跳过，行为回到以前。 */
+- (BOOL)screenshotHidingEnabled {
+    return JBSQuickPrefBool(@"HideOnScreenshot", YES);
+}
+
+- (void)beginScreenshotHiding {
+    if (![self screenshotHidingEnabled]) return;
+    if (self.hiddenForShot) return;
+    self.hiddenForShot = YES;
+    [self dismissRing];
+    if (self.handleWindow && !self.handleWindow.hidden) {
+        self.handleWindow.alpha = 0.0;
+        JBSQuickLog(@"截图：收起短柄");
+    }
+}
+
+- (void)endScreenshotHiding {
+    if (!self.hiddenForShot) return;
+    self.hiddenForShot = NO;
+    if (self.handleWindow) self.handleWindow.alpha = 1.0;
+    [self updateHandleVisibility];
+    JBSQuickLog(@"截图：恢复短柄");
+}
+
+/* 给系统截图方法用的包装：先藏、等一帧、截图、再把短柄放回来。 */
+static void JBSWrapScreenshotCall(id target, SEL cmd, IMP original) {
+    JBSQuickController *c = [JBSQuickController shared];
+    BOOL hiding = [c screenshotHidingEnabled];
+    if (hiding) [c beginScreenshotHiding];
+    /* 0.22s 足够让窗口从合成层撤掉；不留这段延迟，截出来的图里还带着短柄 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        @try {
+            ((void (*)(id, SEL))original)(target, cmd);
+        } @catch (id e) {
+            JBSQuickLog(@"截图：原方法抛异常 %@", e);
+        }
+        if (!hiding) return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [[JBSQuickController shared] endScreenshotHiding];
+        });
+    });
+}
+
+/* 把一个类上的方法换掉；类或方法不在就安静跳过（不同系统版本差异很大）。 */
+static void JBSHookScreenshotMethod(Class cls, NSString *selName,
+                                    void (**store)(id, SEL, IMP)) {
+    SEL s = NSSelectorFromString(selName);
+    if (!cls || !selName.length) return;
+    if (![cls instancesRespondToSelector:s]) return;
+    Method m = class_getInstanceMethod(cls, s);
+    if (!m) return;
+    IMP orig = method_getImplementation(m);
+    IMP hook = imp_implementationWithBlock(^(id target, SEL cmd) {
+        JBSWrapScreenshotCall(target, cmd, orig);
+    });
+    method_setImplementation(m, hook);
+    if (store) *store = (void (*)(id, SEL, IMP))orig;
+    JBSQuickLog(@"截图：已接管 %s -%@", class_getName(cls), selName);
+}
+
+- (void)installScreenshotHooks {
+    if (self.screenshotHooksInstalled) return;
+    self.screenshotHooksInstalled = YES;
+    Class shotter = objc_getClass("SBScreenShotter");
+    @try {
+        if (shotter && [shotter instancesRespondToSelector:NSSelectorFromString(@"saveScreenshot")])
+            JBSHookScreenshotMethod(shotter, @"saveScreenshot", NULL);
+        if (shotter && [shotter instancesRespondToSelector:NSSelectorFromString(@"takeScreenshot")])
+            JBSHookScreenshotMethod(shotter, @"takeScreenshot", NULL);
+    } @catch (id e) {
+        JBSQuickLog(@"截图：接管 SBScreenShotter 抛异常 %@", e);
+    }
+    Class capturer = objc_getClass("SSScreenCapturer");
+    @try {
+        if (!capturer) {
+            dlopen("/System/Library/PrivateFrameworks/ScreenshotService.framework/ScreenshotService",
+                   RTLD_NOW);
+            capturer = objc_getClass("SSScreenCapturer");
+        }
+        if (capturer && [capturer instancesRespondToSelector:NSSelectorFromString(@"takeScreenshot")])
+            JBSHookScreenshotMethod(capturer, @"takeScreenshot", NULL);
+        if (capturer && [capturer instancesRespondToSelector:NSSelectorFromString(@"_takeScreenshot")])
+            JBSHookScreenshotMethod(capturer, @"_takeScreenshot", NULL);
+    } @catch (id e) {
+        JBSQuickLog(@"截图：接管 SSScreenCapturer 抛异常 %@", e);
+    }
+    if (!shotter && !capturer) JBSQuickLog(@"截图：没找到系统截图类，跳过接管");
 }
 
 #pragma mark - 场景

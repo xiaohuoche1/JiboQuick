@@ -65,6 +65,7 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},
+    b({'label': '截图时隐藏短柄', 'key': 'HideOnScreenshot', 'default': True}),
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'

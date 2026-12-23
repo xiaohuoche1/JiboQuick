@@ -19,6 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)reloadPreferences;
 - (void)refreshHandle;
 
+/* 截图时临时收起短柄：短柄和面板收起，截完再放回来。
+ * 设置里 HideOnScreenshot 关掉时这两个方法什么都不做。 */
+- (void)beginScreenshotHiding;
+- (void)endScreenshotHiding;
+- (BOOL)screenshotHidingEnabled;
+
 /* 呼出环（点按短柄）。 */
 - (void)presentRingFromHandle;
 - (void)dismissRing;

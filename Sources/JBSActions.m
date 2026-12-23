@@ -1,5 +1,6 @@
 #import "JBSRingView.h"
 #import "JBSActions.h"
+#import "JBSQuickController.h"
 #include <string.h>
 #include <dlfcn.h>
 #include <stdlib.h>
@@ -508,7 +509,19 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                             symbol:@"camera.viewfinder"];
         shot.fallback = @"截";
         shot.handler = ^{
-            JBSTakeScreenshot();
+            /* 面板先收起、短柄临时藏起来，等一帧再截 —— 不然截图里带着自己和面板 */
+            JBSQuickController *c = [JBSQuickController shared];
+            BOOL hiding = [c screenshotHidingEnabled];
+            if (hiding) [c beginScreenshotHiding];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                JBSTakeScreenshot();
+                if (!hiding) return;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    [[JBSQuickController shared] endScreenshotHiding];
+                });
+            });
         };
         [out addObject:shot];
     }
