@@ -352,6 +352,14 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
 #pragma mark - 短柄
 
 - (void)refreshHandle {
+    /* 锁屏/解锁一次会连发三四条通知，每条都拆建一次窗口 —— 那几帧的卡顿
+     * 就是这么攒出来的（日志里能看到连续好几条"短柄：窗口已建"）。
+     * 350ms 内的重复调用合并成一次。 */
+    static NSTimeInterval lastRefresh = 0;
+    NSTimeInterval now = CACurrentMediaTime();
+    if (now - lastRefresh < 0.35) return;
+    lastRefresh = now;
+
     if (!JBSQuickPrefBool(@"Enabled", YES)) { [self teardownHandle]; return; }
     UIWindowScene *scene = [self frontScene];
     if (!scene) {

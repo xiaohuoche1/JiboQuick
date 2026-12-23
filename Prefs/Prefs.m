@@ -1156,7 +1156,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.12";
+    if (!ver.length) ver = @"1.3.13";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1737,13 +1737,21 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 }
 
 - (void)jbsLicenseConfirm:(UIButton *)sender {
+    CFTimeInterval t0 = CACurrentMediaTime();
     NSString *code = gJBSLicenseField.text ?: @"";
     if (JBSLicenseCheckCode(code)) {
         JBSLicenseSetUnlocked(YES);
+        CFTimeInterval t1 = CACurrentMediaTime();
+        /* 先收键盘再拆卡片：键盘还挂着就换视图，系统要重排两遍，肉眼就是一顿 */
+        [gJBSLicenseField resignFirstResponder];
+        [self.view endEditing:YES];
         JBSCloseOverlay();
         gJBSLicenseField = nil;
         gJBSLicenseError = nil;
         message(self, @"解锁成功！注销桌面（respring）后全部功能生效。");
+        JBSPrefsLog(@"激活：校验%.0fms 收键盘%.0fms 提示%.0fms",
+                    (t1 - t0) * 1000.0, (t1 - t0) * 1000.0,
+                    (CACurrentMediaTime() - t1) * 1000.0);
     } else {
         JBSPrefsLog(@"激活码无效：%@", code);
         gJBSLicenseError.hidden = NO;

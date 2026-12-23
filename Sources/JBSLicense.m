@@ -9,21 +9,33 @@
 static NSString *const kJBSLicenseDomain = @"com.jiboteng.quick";
 static NSString *const kJBSLicenseKey = @"Unlocked";
 
+/* 进程内缓存：之前每次查询都先 CFPreferencesSynchronize 再从 cfprefsd 拷一份，
+ * 设置页一屏要问好几次，键盘弹起/表格重排时全压在主线程上 —— 输激活码那种
+ * "每按一下都顿一下"就是这么来的。授权值只在解锁那一刻变，缓存完全够用。 */
+static BOOL gJBSLicenseCached = NO;
+static BOOL gJBSLicenseLoaded = NO;
+
 BOOL JBSLicenseIsUnlocked(void) {
-    CFPreferencesSynchronize((__bridge CFStringRef)kJBSLicenseDomain,
-                             kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (gJBSLicenseLoaded) return gJBSLicenseCached;
+    gJBSLicenseLoaded = YES;
     CFBooleanRef v = (CFBooleanRef)CFPreferencesCopyAppValue(
         (__bridge CFStringRef)kJBSLicenseKey, (__bridge CFStringRef)kJBSLicenseDomain);
-    BOOL ok = v && CFBooleanGetValue(v);
+    gJBSLicenseCached = v && CFBooleanGetValue(v);
     if (v) CFRelease(v);
-    return ok;
+    return gJBSLicenseCached;
 }
 
 void JBSLicenseSetUnlocked(BOOL on) {
+    gJBSLicenseCached = on;
+    gJBSLicenseLoaded = YES;
     CFPreferencesSetAppValue((__bridge CFStringRef)kJBSLicenseKey,
                              on ? kCFBooleanTrue : kCFBooleanFalse,
                              (__bridge CFStringRef)kJBSLicenseDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSLicenseDomain);
+    /* 不在这里 synchronize：那是一次同步等 cfprefsd 落盘，会卡住当前线程。
+     * SetAppValue 已经进队列，交给后台线程催一次落盘就行。 */
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSLicenseDomain);
+    });
 }
 
 static NSArray<NSString *> *JBSLicenseWhitelist(void) {
