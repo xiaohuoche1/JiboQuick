@@ -201,10 +201,18 @@ def verify(deb_path, scheme):
             assert re.search(r'(?m)^\s*[0-9a-fA-F]+\s+[A-TV-Z]\s+' + re.escape(sym) + r'\s*$',
                              symbols), f'missing defined class {sym}'
 
-        # 设置页类必须在 panel 里，并且能解析到系统 PSListController
+        # 设置页类必须在 panel 里，父类只能来自系统（PSListController 或
+        # UIViewController）。1.1.7 起不再继承 PSListController —— 它内部要读
+        # 自己的 _specifiers 数组，自绘表格下必崩。
         psym = run('nm', '-arch', 'arm64', '-g', str(panel))
-        assert re.search(r'(?m)^\s*U\s+_OBJC_CLASS_\$_PSListController\s*$', psym), \
-            'panel does not resolve PSListController from the system'
+        base = re.search(r'(?m)^\s*U\s+_OBJC_CLASS_\$_(PSListController|UIViewController)\s*$', psym)
+        assert base, 'panel has neither PSListController nor UIViewController superclass'
+
+        # 真正的红线：面板是独立进程，不能引用主插件 dylib 里的任何符号，
+        # 否则 Preferences dlopen 直接 symbol not found。
+        leaked = [ln for ln in psym.splitlines()
+                  if re.search(r'\bU\s+_?(_OBJC_CLASS_\$_JBS|JBSQuickPref|JBSClipStore|kJBSQuickDomain)', ln)]
+        assert not leaked, f'panel depends on main-dylib symbols: {leaked}'
 
     print(json.dumps({
         'scheme': scheme,
