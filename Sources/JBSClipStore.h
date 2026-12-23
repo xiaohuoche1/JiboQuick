@@ -34,13 +34,17 @@ NS_ASSUME_NONNULL_BEGIN
 /* 立刻同步一次（用户手动点"刷新"）。 */
 - (void)syncNow;
 
-/* 最近 N 条，按时间倒序。 */
+/* 最近 N 条，按时间倒序（「全部」列表，不含已从全部移出的收藏）。 */
 - (NSArray<JBSClipEntry *> *)recentEntries:(NSInteger)limit;
+/* 收藏列表（pinned=1），独立于「全部」的移出操作。 */
+- (NSArray<JBSClipEntry *> *)pinnedEntries:(NSInteger)limit;
 
 /* 手动写入一条（从历史面板里"再复制一次"不应该产生新条目）。 */
 - (void)touchEntry:(JBSClipEntry *)entry;
 
-/* 删除。 */
+/* 从「全部」移出（只隐藏，收藏里仍保留）。 */
+- (BOOL)hideEntry:(int64_t)entryId;
+/* 真删数据库行。 */
 - (BOOL)deleteEntry:(int64_t)entryId;
 /* 固定/取消固定。固定项不参与淘汰。 */
 - (BOOL)setPinned:(BOOL)pinned entryId:(int64_t)entryId;

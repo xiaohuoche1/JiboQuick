@@ -509,7 +509,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.6"];
+                ver.length ? ver : @"1.2.7"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -897,7 +897,8 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     if (qrImg) [card addSubview:qr];
 
     UILabel *hint = [UILabel new];
-    hint.text = @"扫码赞助，感谢支持。插件不收集任何数据。";
+    hint.text = @"此为赞助插件，进群找群主获取激活码，不限赞助金额，随意即可。\n"
+                 "扫码赞助后凭截图找群主领取；插件不收集任何数据。";
     hint.font = [UIFont systemFontOfSize:13];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;

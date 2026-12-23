@@ -132,14 +132,8 @@ forControlEvents:UIControlEventTouchUpInside];
 
 - (void)reload {
     JBSClipStore *store = JBSClipStore.shared;
-    NSArray<JBSClipEntry *> *all = [store recentEntries:60];
-    if (self.pinOnly) {
-        NSMutableArray *only = [NSMutableArray array];
-        for (JBSClipEntry *e in all) if (e.pinned) [only addObject:e];
-        self.entries = only;
-    } else {
-        self.entries = all;
-    }
+    /* 两份列表各查各的：收藏不看 hidden，全部不看被移出的收藏。 */
+    self.entries = self.pinOnly ? [store pinnedEntries:200] : [store recentEntries:60];
     self.emptyLabel.hidden = self.entries.count > 0;
     self.emptyLabel.text = self.pinOnly
         ? @"还没有收藏\n左滑任意一条，点「固定」就会留在这里，不会被条数上限淘汰"
@@ -197,9 +191,13 @@ forControlEvents:UIControlEventTouchUpInside];
     JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
     __weak typeof(self) weak = self;
     UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
-                                                                      title:@"删除"
+                                                                      title:(!self.pinOnly && e.pinned) ? @"移出" : @"删除"
                                                                     handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
-        BOOL ok = [JBSClipStore.shared deleteEntry:e.entryId];
+        /* 「全部」里对已固定条目只移出，收藏里那条要留着；
+         * 在「收藏」里删，或者本来就没固定的，才是真删。 */
+        BOOL hideOnly = (!weak.pinOnly && e.pinned);
+        BOOL ok = hideOnly ? [JBSClipStore.shared hideEntry:e.entryId]
+                           : [JBSClipStore.shared deleteEntry:e.entryId];
         [weak reload];
         /* 删完再查一遍：还在就说明这次写库没落盘，明确告诉用户，
          * 不要让人以为"点了没反应"。 */
