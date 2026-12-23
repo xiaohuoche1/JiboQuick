@@ -605,6 +605,19 @@ static BOOL JBSDeviceLocked(void) {
         tap.cancelsTouchesInView = NO;
         [hot addGestureRecognizer:tap];
 
+        /* 轻扫呼出：从屏幕边缘往里划。
+         * 只在设置里开了 SwipeToOpen 时才参与识别 —— 默认关，保持"点一下就出"
+         * 的老手感，也避免和 App 自己的边缘手势打架。 */
+        UISwipeGestureRecognizer *swipe =
+            [[UISwipeGestureRecognizer alloc] initWithTarget:self
+                                                      action:@selector(handleSwiped:)];
+        swipe.direction = JBSQuickPrefBool(@"HandleEdgeRight", YES)
+                            ? UISwipeGestureRecognizerDirectionLeft
+                            : UISwipeGestureRecognizerDirectionRight;
+        swipe.cancelsTouchesInView = YES;
+        swipe.name = @"JBSHandleSwipe";
+        [hot addGestureRecognizer:swipe];
+
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handlePanned:)];
         pan.delegate = self;
@@ -647,6 +660,18 @@ static BOOL JBSDeviceLocked(void) {
     UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
 
     BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+
+    /* 换边之后轻扫方向要跟着翻：右侧短柄向左划，左侧向右划。
+     * 手势是建窗时挂上去的，只在这里同步方向最省事。 */
+    for (UIGestureRecognizer *gr in self.hotView.gestureRecognizers) {
+        if ([gr isKindOfClass:UISwipeGestureRecognizer.class] &&
+            [gr.name isEqualToString:@"JBSHandleSwipe"]) {
+            ((UISwipeGestureRecognizer *)gr).direction =
+                right ? UISwipeGestureRecognizerDirectionLeft
+                      : UISwipeGestureRecognizerDirectionRight;
+        }
+    }
+
     CGFloat len = JBSQuickPrefDouble(@"HandleLength", 140.0);
     len = JBSEdgeLength(len);                     /* 复用 JiboSplit 的夹取策略 */
 
@@ -720,6 +745,23 @@ static BOOL JBSDeviceLocked(void) {
 
 - (void)handleTapped:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
+    if (JBSQuickPrefBool(@"SwipeToOpen", NO)) {
+        /* 用户选了"轻扫呼出"：点按不弹，避免边缘误触。
+         * 长按换边、上下拖动调位置仍然可用。 */
+        JBSQuickLog(@"短柄：点按忽略（当前是轻扫呼出）");
+        return;
+    }
+    [self presentRingFromHandle];
+}
+
+/* 轻扫呼出。方向已经按"短柄在哪一边"设好了：右侧短柄向左划，左侧向右划。 */
+- (void)handleSwiped:(UISwipeGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    if (!JBSQuickPrefBool(@"SwipeToOpen", NO)) return;
+    JBSQuickLog(@"短柄：轻扫呼出");
+    UIImpactFeedbackGenerator *fb =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [fb impactOccurred];
     [self presentRingFromHandle];
 }
 

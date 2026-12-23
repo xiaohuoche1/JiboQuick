@@ -60,8 +60,10 @@ ROOT_ITEMS = [
     b({'label': '启用季伯快捷', 'key': 'Enabled', 'default': True}),
 
     {'cell': 'PSGroupCell', 'label': '短柄',
-     'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'},
+     'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'
+                   '打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
+    b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},

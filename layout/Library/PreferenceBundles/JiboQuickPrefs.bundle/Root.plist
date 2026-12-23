@@ -34,7 +34,7 @@
 			<key>label</key>
 			<string>短柄</string>
 			<key>footerText</key>
-			<string>桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。</string>
+			<string>桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -43,6 +43,20 @@
 			<string>HandleEdgeRight</string>
 			<key>default</key>
 			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>轻扫呼出（默认点击）</string>
+			<key>key</key>
+			<string>SwipeToOpen</string>
+			<key>default</key>
+			<false/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>defaults</key>
