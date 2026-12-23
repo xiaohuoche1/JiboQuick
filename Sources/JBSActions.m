@@ -141,72 +141,69 @@ static void JBSTorchToast(NSString *text) {
     } @catch (NSException *e) {}
 }
 
-/* 把一个手电控制器实例开/关一次，并把试过的方法写日志。
- * 各家私有类的方法名不一致，所以按"读状态 → 反着设"来做。 */
+/* 把一个手电控制器实例开/关一次。
+ *
+ * 真机日志（iPhone15,3 / iOS 16.5）给出的 SBUIFlashlightController 方法表是：
+ *   turnFlashlightOnForReason: / turnFlashlightOffForReason:
+ *   setLevel: / _setFlashlightLevel: / level
+ *   _turnPowerOn / _storeFlashlightLevel: / _loadFlashlightLevel
+ * 没有 toggleFlashlight / setFlashlightOn: 这一套，所以按上面这组来。
+ */
 static void JBSTorchDrive(id dev) {
     JBSTorchDump(dev);
-    BOOL cur = NO;
-    for (NSString *k in @[@"isFlashlightOn", @"flashlightOn"]) {
-        @try {
-            id v = [dev valueForKey:k];
-            if ([v respondsToSelector:@selector(boolValue)]) { cur = [v boolValue]; break; }
-        } @catch (NSException *e) {}
-    }
-    @try {
-        id lvl = [dev valueForKey:@"flashlightLevel"];
-        if (!cur && [lvl respondsToSelector:@selector(floatValue)]) cur = [lvl floatValue] > 0.01f;
-    } @catch (NSException *e) {}
 
+    SEL getLevel = sel_registerName("level");
+    SEL setLevel = sel_registerName("setLevel:");
+    SEL setLevelAlt = sel_registerName("_setFlashlightLevel:");
+    SEL onReason = sel_registerName("turnFlashlightOnForReason:");
+    SEL offReason = sel_registerName("turnFlashlightOffForReason:");
+    SEL powerOn = sel_registerName("_turnPowerOn");
+
+    BOOL cur = NO;
+    float lv = -1.0f;
+    if ([dev respondsToSelector:getLevel]) {
+        lv = ((float (*)(id, SEL))objc_msgSend)(dev, getLevel);
+        cur = lv > 0.01f;
+    } else {
+        for (NSString *k in @[@"flashlightLevel", @"isFlashlightOn", @"flashlightOn"]) {
+            @try {
+                id v = [dev valueForKey:k];
+                if ([v respondsToSelector:@selector(floatValue)]) {
+                    lv = [v floatValue];
+                    cur = lv > 0.01f;
+                    break;
+                }
+            } @catch (NSException *e) {}
+        }
+    }
     BOOL want = !cur;
 
-    SEL setLvl = sel_registerName("setFlashlightLevel:");
-    SEL setOn = sel_registerName("setFlashlightOn:");
-    SEL anim = sel_registerName("setFlashlightOn:animated:");
-    SEL turnOn = sel_registerName("turnOnFlashlight");
-    SEL turnOff = sel_registerName("turnOffFlashlight");
-    SEL toggle = sel_registerName("toggleFlashlight");
+    /* 1) 带 reason 的开/关：这是这台机器上的正规入口 */
+    if (want && [dev respondsToSelector:onReason]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(dev, onReason, @"JiboQuick");
+    } else if (!want && [dev respondsToSelector:offReason]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(dev, offReason, @"JiboQuick");
+    } else if ([dev respondsToSelector:setLevel]) {
+        /* 2) 直接设亮度 */
+        ((void (*)(id, SEL, float))objc_msgSend)(dev, setLevel, want ? 1.0f : 0.0f);
+    } else if ([dev respondsToSelector:setLevelAlt]) {
+        ((void (*)(id, SEL, float))objc_msgSend)(dev, setLevelAlt, want ? 1.0f : 0.0f);
+    } else if (want && [dev respondsToSelector:powerOn]) {
+        ((void (*)(id, SEL))objc_msgSend)(dev, powerOn);
+    } else {
+        JBSTorchToast([NSString stringWithFormat:@"控制器上没有可用的开关方法（%@）", [dev class]]);
+        return;
+    }
 
-    if ([dev respondsToSelector:setLvl]) {
-        ((void (*)(id, SEL, float))objc_msgSend)(dev, setLvl, want ? 1.0f : 0.0f);
-        float after = -1.0f;
-        @try {
-            id v = [dev valueForKey:@"flashlightLevel"];
-            if ([v respondsToSelector:@selector(floatValue)]) after = [v floatValue];
-        } @catch (NSException *e) {}
-        JBSQuickLog(@"手电：setFlashlightLevel:%.0f（%@）回读=%.2f",
-                    want ? 1.0 : 0.0, [dev class], after);
-        if (after >= 0.0f && (after > 0.01f) != want) {
-            JBSTorchToast([NSString stringWithFormat:@"已调用 %@，但系统没接受（回读 %.2f）",
-                           [dev class], after]);
-        }
-        return;
+    float after = -1.0f;
+    if ([dev respondsToSelector:getLevel]) {
+        after = ((float (*)(id, SEL))objc_msgSend)(dev, getLevel);
     }
-    if ([dev respondsToSelector:anim]) {
-        ((void (*)(id, SEL, BOOL, BOOL))objc_msgSend)(dev, anim, want, YES);
-        JBSQuickLog(@"手电：setFlashlightOn:%d animated:YES（%@）", want, [dev class]);
-        return;
+    JBSQuickLog(@"手电：目标=%d 前=%.2f 后=%.2f（%@）", want, lv, after, [dev class]);
+    if (after >= 0.0f && (after > 0.01f) != want) {
+        JBSTorchToast([NSString stringWithFormat:@"系统没接受（level %.2f），%@ 可能被别的开关占用",
+                       after, [dev class]]);
     }
-    if ([dev respondsToSelector:setOn]) {
-        ((void (*)(id, SEL, BOOL))objc_msgSend)(dev, setOn, want);
-        JBSQuickLog(@"手电：setFlashlightOn:%d（%@）", want, [dev class]);
-        return;
-    }
-    if (want && [dev respondsToSelector:turnOn]) {
-        ((void (*)(id, SEL))objc_msgSend)(dev, turnOn);
-        JBSQuickLog(@"手电：turnOnFlashlight（%@）", [dev class]);
-        return;
-    }
-    if (!want && [dev respondsToSelector:turnOff]) {
-        ((void (*)(id, SEL))objc_msgSend)(dev, turnOff);
-        JBSQuickLog(@"手电：turnOffFlashlight（%@）", [dev class]);
-        return;
-    }
-    if ([dev respondsToSelector:toggle]) {
-        ((void (*)(id, SEL))objc_msgSend)(dev, toggle);
-        JBSQuickLog(@"手电：toggleFlashlight（%@）", [dev class]);
-        return;
-    }
-    JBSTorchToast([NSString stringWithFormat:@"这个控制器上没有可用的开关方法（%@）", [dev class]]);
 }
 
 BOOL JBSRunQuickAction(JBSQuickAction *action) {
