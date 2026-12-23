@@ -1,6 +1,6 @@
 Package: com.jiboteng.quick
 Name: 季伯快捷
-Version: 1.2.3
+Version: 1.2.4
 Architecture: iphoneos-arm64
 Description: 季伯快捷 —— 桌面边缘一根短柄，点开就是贴边的快捷面板：扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电。
  面板里的动作点哪个执行哪个，点空白处收起。

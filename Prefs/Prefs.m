@@ -831,24 +831,136 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
 
 #pragma mark - 赞助与帮助
 
-/* 赞助面板：纯文字，不再画二维码。
- * 以前依赖 bundle 里的 SponsorQR.png，包没带图就只剩一句提示，
- * 带了图又要处理扫描/截图，体验都别扭。现在改成一段话 + 复制群号。 */
+/* 赞助面板：沿用原来那套"蒙层 + 圆角卡片 + 约束"的结构，
+ * 但去掉收款码图片，改成一段说明加两个按钮。
+ * 唯一的差别是不用 presentViewController —— 这个宿主里 present 出来的
+ * 东西不显示（1.0.x 已经踩过），所以最后还是挂到自己的窗口上。 */
 - (void)jbsImpl_showSponsor:(id)sender {
     JBSPrefsLog(@"赞助面板：文字版");
-    __weak typeof(self) weak = self;
-    JBSShowCard(self, @"赞助一下",
-                @"季伯快捷一直是免费、无广告、不收集任何数据的。\n\n"
-                @"如果它帮你省了事，愿意请作者喝杯饮料，随时欢迎；"
-                @"不赞助也完全不影响任何功能。\n\n"
-                @"赞助、反馈、要新功能，都可以加 QQ 群 934601686 找我。",
-                @[@"好的", @"复制群号"],
-                ^(NSInteger index) {
-        if (index != 1) return;
+    UIWindow *w = JBSHostWindow(self);
+    if (!w) { message(self, @"打不开面板（找不到窗口）。"); return; }
+    JBSCloseOverlay();
+
+    UIViewController *vc = [UIViewController new];
+    vc.view.frame = w.bounds;
+    vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
+    gJBSOverlay = vc.view;
+
+    UIControl *backdrop = [[UIControl alloc] initWithFrame:vc.view.bounds];
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    backdrop.backgroundColor = UIColor.clearColor;
+    [backdrop addTarget:self action:@selector(closeSponsorPanel)
+       forControlEvents:UIControlEventTouchUpInside];
+    [vc.view addSubview:backdrop];
+
+    UIView *card = [UIView new];
+    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius = 16.0;
+    card.layer.masksToBounds = YES;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [vc.view addSubview:card];
+
+    UILabel *title = [UILabel new];
+    title.text = @"支持季伯快捷";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:title];
+
+    UILabel *hint = [UILabel new];
+    hint.text = @"插件免费、无广告、不收集任何数据。\n"
+                 "如果它帮你省了事，愿意请作者喝杯饮料随时欢迎；\n"
+                 "不赞助也完全不影响任何功能。";
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.textAlignment = NSTextAlignmentCenter;
+    hint.numberOfLines = 0;
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:hint];
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    [copy setTitle:@"复制群号" forState:UIControlStateNormal];
+    copy.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    copy.backgroundColor = [UIColor.systemBlueColor colorWithAlphaComponent:0.14];
+    copy.layer.cornerRadius = 11;
+    copy.translatesAutoresizingMaskIntoConstraints = NO;
+    [copy addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
         UIPasteboard.generalPasteboard.string = @"934601686";
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:copy];
+
+    UIButton *open = [UIButton buttonWithType:UIButtonTypeSystem];
+    [open setTitle:@"打开 QQ 群" forState:UIControlStateNormal];
+    [open setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    open.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    open.backgroundColor = UIColor.systemBlueColor;
+    open.layer.cornerRadius = 11;
+    open.translatesAutoresizingMaskIntoConstraints = NO;
+    __weak typeof(self) weak = self;
+    [open addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
         typeof(self) s = weak;
-        if (s) message(s, @"QQ 群号 934601686 已复制。\n加群说一声就行，赞助完全自愿。");
-    });
+        if (s) [s jbsImpl_openQQGroup];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:open];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    close.titleLabel.font = [UIFont systemFontOfSize:15];
+    [close addTarget:self action:@selector(closeSponsorPanel)
+    forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:close];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:300.0],
+
+        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:18.0],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+
+        [hint.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:10.0],
+        [hint.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [hint.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20.0],
+
+        [copy.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:18.0],
+        [copy.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18.0],
+        [copy.heightAnchor constraintEqualToConstant:44.0],
+
+        [open.topAnchor constraintEqualToAnchor:copy.topAnchor],
+        [open.leadingAnchor constraintEqualToAnchor:copy.trailingAnchor constant:10.0],
+        [open.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18.0],
+        [open.widthAnchor constraintEqualToAnchor:copy.widthAnchor],
+        [open.heightAnchor constraintEqualToConstant:44.0],
+
+        [close.topAnchor constraintEqualToAnchor:copy.bottomAnchor constant:6.0],
+        [close.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [close.heightAnchor constraintEqualToConstant:40.0],
+        [close.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-8.0],
+    ]];
+
+    [w addSubview:vc.view];
+    [gJBSSponsorHolder addObject:vc];   /* 留住控制器，不然 view 会被一起释放 */
+}
+
+/* 加群：先试 QQ 群名片深链，失败再去 QQ 群网页。 */
+- (void)jbsImpl_openQQGroup {
+    JBSCloseOverlay();
+    NSURL *qq = [NSURL URLWithString:@"mqqapi://card/show_pslcard?src_type=internal"
+                                     @"&version=1&uin=934601686&card_type=group&source=qrcode"];
+    if (qq) {
+        [[UIApplication sharedApplication] openURL:qq options:@{} completionHandler:^(BOOL ok) {
+            if (!ok) {
+                NSURL *web = [NSURL URLWithString:@"https://qun.qq.com/"];
+                if (web) [[UIApplication sharedApplication] openURL:web options:@{} completionHandler:nil];
+            }
+        }];
+        return;
+    }
+    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://qun.qq.com/"]
+                                       options:@{} completionHandler:nil];
 }
 
 - (void)closeSponsorPanel {
@@ -867,7 +979,7 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
 }
 
 - (void)jbsImpl_joinQQGroup:(id)sender {
-    message(self, @"QQ 群：934601686");
+    message(self, @"QQ 群：934601686\n点下面「复制群号」，粘到 QQ 里搜一下就进来了。");
 }
 
 #pragma mark - 状态

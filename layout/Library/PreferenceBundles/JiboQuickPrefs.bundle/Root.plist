@@ -306,7 +306,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>赞助一下（喝杯饮料）</string>
+			<string>支持作者（赞助 / 反馈）</string>
 			<key>action</key>
 			<string>showSponsor</string>
 		</dict>
@@ -314,7 +314,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>加入 QQ 群（934601686）</string>
+			<string>加入 QQ 群 934601686</string>
 			<key>action</key>
 			<string>joinQQGroup</string>
 		</dict>

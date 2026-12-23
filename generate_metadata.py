@@ -103,8 +103,8 @@ ROOT_ITEMS = [
     {'cell': 'PSGroupCell', 'label': '说明与帮助',
      'footerText': '季伯快捷 · 由 季伯腾 制作。赞助完全自愿，不影响任何功能。QQ群：934601686。'},
     {'cell': 'PSButtonCell', 'label': '使用说明', 'action': 'showGuide'},
-    {'cell': 'PSButtonCell', 'label': '赞助一下（喝杯饮料）', 'action': 'showSponsor'},
-    {'cell': 'PSButtonCell', 'label': '加入 QQ 群（934601686）', 'action': 'joinQQGroup'},
+    {'cell': 'PSButtonCell', 'label': '支持作者（赞助 / 反馈）', 'action': 'showSponsor'},
+    {'cell': 'PSButtonCell', 'label': '加入 QQ 群 934601686', 'action': 'joinQQGroup'},
 ]
 
 add_plist(BUNDLE_DIR + '/Root.plist', {'title': '季伯快捷', 'items': ROOT_ITEMS})
