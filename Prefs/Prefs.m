@@ -126,10 +126,15 @@ static void JBSPostChanged(void) {
 
 static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr */
 
-/* 这里同样不声明 ivar：PSListController 只是编译期声明，按它算出来的 ivar
- * 偏移跟系统真实的 PSListController 对不上，写进去就是内存损坏。
- * 设置页进程里只会有一个控制器实例，用静态变量缓存 specifier 就够了。 */
-@interface JBSQuickPrefsController : PSListController <UITableViewDataSource, UITableViewDelegate>
+/* 父类必须是 UIViewController，不能是 PSListController。
+ *
+ * 1.1.5/1.1.6 的真机崩溃都出在父类身上：表格布局时 UITableView 会问
+ * PSListController 的 estimatedHeight / 自定义段头高度，它转手去读自己的
+ * _specifiers 数组 —— 而本控制器一条 specifier 都没装，
+ * 1.1.5 是空指针 SIGSEGV，1.1.6 是 NSArray 越界 SIGABRT。
+ * 既然表格和数据全是自绘的，干脆不继承它。
+ * 类里仍不声明 ivar，数据全放静态变量。 */
+@interface JBSQuickPrefsController : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -391,6 +396,15 @@ static void JBSBuildSections(void) {
 - (void)jbsDismissOverlay {
     JBSCloseOverlay();
 }
+
+/* Preferences 在 push 通用 detail 类时可能顺手塞 specifier / parent，
+ * 父类换了以后这些消息会落空，留空实现接住，别让它崩。 */
+- (void)setSpecifier:(id)sp {}
+- (id)specifier { return nil; }
+- (void)setParentController:(id)c {}
+- (id)parentController { return nil; }
+- (void)setRootController:(id)c {}
+- (id)rootController { return nil; }
 
 - (void)doesNotRecognizeSelector:(SEL)aSelector {
     JBSPrefsLog(@"忽略未实现的方法 -%@", NSStringFromSelector(aSelector));
