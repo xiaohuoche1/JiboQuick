@@ -33,6 +33,9 @@ void JBSInstallRecordingHookCapture(void);
 /* 剪贴板历史面板。 */
 BOOL JBSQuickOpenClipboardHistory(void);
 
+/* 区域截屏：弹出选框，确认后按选区裁剪。返回 NO 表示没有前台 scene 或已开着。 */
+BOOL JBSQuickRegionShotOpen(void);
+
 /* 首次安装播种默认值。缺失键就写一份，已有键绝不覆盖 ——
  * 0.8.9 那个"呼出永远失效"就是因为只写不播种，Root.plist 的 default 只是显示值。 */
 void JBSQuickSeedDefaults(void);

@@ -21,6 +21,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSCommon.m \
                   Sources/JBSClipStore.m \
                   Sources/JBSClipPanel.m \
+                  Sources/JBSRegionShot.m \
                   Sources/JBSLicense.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。

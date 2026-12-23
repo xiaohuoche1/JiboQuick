@@ -133,6 +133,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionTransit",      @YES},
         {"ActionClipboard",    @YES},
         {"ActionScreenshot",   @YES},
+        {"ActionRegion",       @NO},
         {"ActionTorch",        @NO},
         {"ActionRecord",       @YES},
         {"ActionMute",         @YES},
