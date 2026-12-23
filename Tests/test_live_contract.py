@@ -145,7 +145,11 @@ def main():
                 idx_concealed = cap.find('kJBSConcealedType')
                 idx_string = cap.find('pb.string')
                 check(idx_concealed != -1, 'concealed type filter missing from the method body')
-                check(idx_concealed != -1 and idx_string != -1 and idx_concealed < idx_string,
+                # 1.3.23 起 SpringBoard 侧根本不再用公开的 pb.string（会触发系统
+                # 粘贴授权，真机上把 SpringBoard 直接带走），改成私有取法。
+                # 所以"完全不出现 pb.string"是最好的状态；若以后有人写回去，
+                # 仍然要求它排在敏感类型过滤之后。
+                check(idx_string == -1 or idx_concealed < idx_string,
                       'concealed-type filter must run BEFORE reading pasteboard.string, '
                       'otherwise the sensitive content is already read and shown in the prompt')
 

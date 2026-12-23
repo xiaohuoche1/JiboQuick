@@ -35,6 +35,15 @@ JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions \
                   
 JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 
+# ---- App 侧：粘贴助手（只监听一条 Darwin 通知，不 hook 任何类） ----
+# 为什么要单独一个注入目标：短柄面板在 SpringBoard 里，跨进程碰不到前台 App
+# 的输入框；给 App 注入一个极小的 dylib 是唯一稳的做法（见 Sources/JBSAppPaste.m）。
+TWEAK_NAME += JiboPaste
+JiboPaste_FILES = Sources/JBSAppPaste.m
+JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation
+JiboPaste_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
+                   -Wno-unused-parameter -Wno-deprecated-declarations
+
 # ---- 设置页：真正的 PreferenceBundle 可执行文件 ----
 # 和 JiboSplit 同一套做法：按 tweak 编译，staging 后把 dylib 搬进 bundle
 # 改名成 JiboQuickPrefs，并删掉注入副本 —— 设置包里只有一个自包含的 Mach-O。

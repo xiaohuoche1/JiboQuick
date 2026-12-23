@@ -1,0 +1,159 @@
+//
+//  JBSAppPaste.m
+//  季伯快捷 —— App 侧粘贴助手（JiboPaste.dylib）
+//
+//  为什么需要单独一个注入目标：短柄面板跑在 SpringBoard 进程里，
+//  它没法把手伸进前台 App 的输入框 —— 跨进程没有公开通道。
+//  所以这里给普通 App 注入一个极小的 dylib，只干一件事：
+//  收到 "com.jiboteng.quick/paste" 这条 Darwin 通知，就把剪贴板里的文本
+//  插进当前第一响应者（文本框 / 搜索框 / WebView）。
+//
+//  设计红线（越狱环境下踩过的坑）：
+//    * 不 hook 任何类、不 swizzle 任何方法 —— 只注册一个通知观察者，
+//      注入面越窄，App 反越狱检测和崩溃风险越低。
+//    * SpringBoard / Preferences 直接 return：这两个进程由主插件自己处理，
+//      重复注入等于同一件事做两遍。
+//    * 通知回调必须回主线程再碰 UIKit。
+//
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <CoreFoundation/CoreFoundation.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+
+static NSString *const kJBSPasteNotify = @"com.jiboteng.quick/paste";
+static NSString *const kJBSPasteDone = @"com.jiboteng.quick/paste.done";
+static NSString *const kJBSPasteNone = @"com.jiboteng.quick/paste.none";
+
+static void JBSAppPost(NSString *name) {
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         (__bridge CFStringRef)name,
+                                         NULL, NULL, true);
+}
+
+/* 递归找第一响应者。key window 里通常就是正在编辑的输入框。 */
+static UIResponder *JBSFindFirstResponder(UIView *view) {
+    if (!view) return nil;
+    if (view.isFirstResponder) return (UIResponder *)view;
+    for (UIView *sub in view.subviews) {
+        UIResponder *r = JBSFindFirstResponder(sub);
+        if (r) return r;
+    }
+    return nil;
+}
+
+static UIWindow *JBSKeyWindow(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    if (!app) return nil;
+    for (UIScene *s in app.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (s.activationState != UISceneActivationStateForegroundActive) continue;
+        for (UIWindow *w in ((UIWindowScene *)s).windows) {
+            if (w.isKeyWindow) return w;
+        }
+    }
+    /* 兜底：某些 App 在这一瞬间没有 isKeyWindow（比如自定义窗口体系） */
+    for (UIWindow *w in app.windows) {
+        if (w.isKeyWindow) return w;
+    }
+    return app.windows.firstObject;
+}
+
+/* 取剪贴板文本。
+ * 优先走私有 _valueForPasteboardType: —— 公开的 .string 在 iOS 16 上会让
+ * 系统弹一次"允许粘贴"确认框（因为内容不是本 App 写的），而私有读法不触发。
+ * 拿不到才退回公开属性。 */
+static NSString *JBSPasteboardText(void) {
+    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    if (!pb) return nil;
+    SEL sel = NSSelectorFromString(@"_valueForPasteboardType:");
+    if ([pb respondsToSelector:sel]) {
+        id v = nil;
+        @try {
+            v = ((id (*)(id, SEL, id))objc_msgSend)(pb, sel, @"public.utf8-plain-text");
+        } @catch (id e) { v = nil; }
+        if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return v;
+    }
+    @try {
+        return pb.string;
+    } @catch (id e) {
+        return nil;
+    }
+}
+
+static void JBSPasteNow(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ JBSPasteNow(); });
+        return;
+    }
+    NSString *text = JBSPasteboardText();
+    if (!text.length) {
+        JBSAppPost(kJBSPasteNone);
+        return;
+    }
+
+    UIWindow *key = JBSKeyWindow();
+    UIResponder *fr = key ? JBSFindFirstResponder(key) : nil;
+
+    /* 1) 响应链上标准粘贴命令：UITextField / UITextView / WKContentView 都吃这条，
+     *    而且会走系统自己的撤销栈，比硬塞文本更规矩。 */
+    if (fr && [fr canPerformAction:@selector(paste:) withSender:nil]) {
+        @try {
+            ((void (*)(id, SEL, id))objc_msgSend)(fr, @selector(paste:), nil);
+            JBSAppPost(kJBSPasteDone);
+            return;
+        } @catch (id e) { }
+    }
+
+    /* 2) 直接 insertText:（等同键盘输入）。WebView 之类不认 paste: 的走这条。 */
+    if (fr && [fr respondsToSelector:@selector(insertText:)]) {
+        @try {
+            ((void (*)(id, SEL, id))objc_msgSend)(fr, @selector(insertText:), text);
+            JBSAppPost(kJBSPasteDone);
+            return;
+        } @catch (id e) { }
+    }
+
+    /* 3) 最后一招：让整个 App 走一遍 paste: 响应链（有的第三方输入框不在 key window 下）。 */
+    UIApplication *app = UIApplication.sharedApplication;
+    if (app) {
+        @try {
+            BOOL ok = ((BOOL (*)(id, SEL, SEL, id, id, id))objc_msgSend)(
+                app, @selector(sendAction:to:from:forEvent:),
+                @selector(paste:), nil, nil, nil);
+            if (ok) {
+                JBSAppPost(kJBSPasteDone);
+                return;
+            }
+        } @catch (id e) { }
+    }
+
+    JBSAppPost(kJBSPasteNone);
+}
+
+static void JBSPasteNotifyCallback(CFNotificationCenterRef center, void *observer,
+                                   CFStringRef name, const void *object,
+                                   CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JBSPasteNow();
+    });
+}
+
+__attribute__((constructor)) static void JBSAppPasteInit(void) {
+    /* 只在"真正的 App 进程"里启用：
+     *  - 系统守护进程没有 bundle id，直接跳过；
+     *  - SpringBoard / Preferences 由主插件负责，跳过避免重复；
+     *  - 没有 UIApplication 的进程（纯后台）跳过。 */
+    NSString *bid = [NSBundle mainBundle].bundleIdentifier ?: @"";
+    if (!bid.length) return;
+    if ([bid isEqualToString:@"com.apple.springboard"]) return;
+    if ([bid hasPrefix:@"com.apple.Preferences"]) return;
+    if (!NSClassFromString(@"UIApplication")) return;
+
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    NULL, JBSPasteNotifyCallback,
+                                    (__bridge CFStringRef)kJBSPasteNotify,
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+}

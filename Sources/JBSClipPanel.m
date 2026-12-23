@@ -1,6 +1,26 @@
 #import "JBSQuick.h"
 #import "JBSClipStore.h"
 #import "../Core/JBSClipModel.h"
+#import <objc/message.h>
+
+void JBSToastShow(NSString *text);
+
+/* 前台 App 的 bundle id（和主控制器里那份同一套取法）。
+ * SpringBoard 的 UIApplication 上有 _accessibilityFrontMostApplication，
+ * 返回当前真正在前面的 SBApplication，不需要 entitlement。 */
+static NSString *JBSClipFrontBundleId(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
+    if (![app respondsToSelector:sel]) return nil;
+    id front = nil;
+    @try {
+        front = ((id (*)(id, SEL))objc_msgSend)(app, sel);
+    } @catch (id e) { return nil; }
+    if (!front) return nil;
+    id bid = nil;
+    @try { bid = [front valueForKey:@"bundleIdentifier"]; } @catch (id e) { return nil; }
+    return [bid isKindOfClass:NSString.class] ? bid : nil;
+}
 
 /* 剪贴板历史面板。
  *
@@ -77,6 +97,16 @@
         table.tag = 7002;
         [card addSubview:table];
         self.table = table;
+
+        /* 长按 = 复制。轻点 = 直接粘贴到前台 App 的输入框（见 didSelectRow）。
+         * cancelsTouchesInView 必须为 YES：否则长按结束后表格还会补一次
+         * didSelect，用户刚复制完就被顺手"粘贴"一遍。 */
+        UILongPressGestureRecognizer *lp =
+            [[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                          action:@selector(cellLongPressed:)];
+        lp.minimumPressDuration = 0.45;
+        lp.cancelsTouchesInView = YES;
+        [table addGestureRecognizer:lp];
 
         self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, cardH / 2 - 30, cardW - 40, 40)];
         self.emptyLabel.text = @"还没有记录\n复制一段文字就会出现在这里";
@@ -175,14 +205,49 @@ forControlEvents:UIControlEventTouchUpInside];
     return cell;
 }
 
+/* 长按一条：只复制到剪贴板，面板不关 —— 用户可能想连续复制几条。 */
+- (void)cellLongPressed:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    CGPoint pt = [g locationInView:self.table];
+    NSIndexPath *ip = [self.table indexPathForRowAtPoint:pt];
+    if (!ip || ip.row < 0 || ip.row >= (NSInteger)self.entries.count) return;
+    JBSClipEntry *e = self.entries[(NSUInteger)ip.row];
+    [JBSClipStore.shared touchEntry:e];
+    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+    [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+    JBSToastShow(@"已复制");
+    JBSQuickLog(@"剪贴板：长按复制 id=%lld", e.entryId);
+}
+
+/* 轻点一条：写剪贴板 + 让前台 App 自己把内容插进输入框。
+ * 跨进程没法直接调对方的输入框，所以走 JiboPaste 那条 Darwin 通知，
+ * App 侧（Sources/JBSAppPaste.m）收到后对第一响应者执行 paste:。 */
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.row < 0 || indexPath.row >= (NSInteger)self.entries.count) return;
     JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
-    [JBSClipStore.shared touchEntry:e];
+    if (!e.text.length) return;
+
+    [JBSClipStore.shared touchEntry:e];      /* 内部会写 UIPasteboard */
     UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
     [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+
+    NSString *front = JBSClipFrontBundleId();
+    BOOL hasApp = (front.length
+                   && ![front isEqualToString:@"com.apple.springboard"]
+                   && ![front hasPrefix:@"com.apple.Preferences"]);
     [self closeTapped];
+
+    if (hasApp) {
+        JBSQuickLog(@"剪贴板：粘贴到 %@ id=%lld", front, e.entryId);
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFSTR("com.jiboteng.quick/paste"),
+                                             NULL, NULL, true);
+    } else {
+        /* 桌面/设置页没有输入框，粘贴无处可去，明确告诉用户已在剪贴板里 */
+        JBSToastShow(@"已复制到剪贴板");
+        JBSQuickLog(@"剪贴板：前台无 App，只复制");
+    }
 }
 
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView
