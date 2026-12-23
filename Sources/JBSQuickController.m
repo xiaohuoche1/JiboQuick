@@ -8,7 +8,7 @@
 
 /* 手柄窗口：必须自带 scene，且窗口内的 hitTest 只对短柄本身返回 YES，
  * 其余区域一律穿透回桌面 —— 否则会吞掉桌面滚动/系统边缘手势。 */
-/* 短柄颜色：索引来自设置页「短柄颜色」，0 白（默认）到 5 紫。
+/* 短柄颜色：索引来自设置页「短柄颜色」，0 白（默认）到 9 渐变。
  * 这是 SpringBoard 侧的映射，和设置页各写一份 —— 面板进程不能引用这里的符号。 */
 static UIColor *JBSHandleUIColor(void) {
     NSInteger idx = JBSQuickPrefInt(@"HandleColorIndex", 0);
@@ -20,7 +20,21 @@ static UIColor *JBSHandleUIColor(void) {
         case 5: return [UIColor systemPinkColor];
         case 6: return [UIColor systemPurpleColor];
         case 7: return [UIColor systemRedColor];
+        case 8: return [UIColor colorWithRed:0.36 green:0.42 blue:1.00 alpha:0.96];  /* 蓝紫 */
+        case 9: return [UIColor colorWithRed:0.20 green:0.78 blue:0.86 alpha:0.96];  /* 青蓝 */
         default: return [UIColor colorWithWhite:0.16 alpha:0.92];
+    }
+}
+
+/* 渐变档的两端颜色；纯色档返回 nil。 */
+static NSArray<UIColor *> *JBSHandleGradient(void) {
+    NSInteger idx = JBSQuickPrefInt(@"HandleColorIndex", 0);
+    switch (idx) {
+        case 8: return @[[UIColor colorWithRed:0.36 green:0.42 blue:1.00 alpha:1.0],
+                         [UIColor colorWithRed:0.62 green:0.30 blue:0.95 alpha:1.0]];
+        case 9: return @[[UIColor colorWithRed:0.20 green:0.78 blue:0.86 alpha:1.0],
+                         [UIColor colorWithRed:0.22 green:0.45 blue:0.95 alpha:1.0]];
+        default: return nil;
     }
 }
 
@@ -389,10 +403,37 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     self.handleBar.layer.cornerRadius = barW * 0.5;
     UIView *inner = [self.handleBar viewWithTag:801];
     /* 每次排布都按当前偏好重刷一次：设置页改完颜色，回到桌面立刻就是新颜色 */
-    self.handleBar.backgroundColor = JBSHandleUIColor();
+    UIColor *barColor = JBSHandleUIColor();
+    self.handleBar.backgroundColor = barColor;
+    /* 渐变档：铺一层 CAGradientLayer，纯色档把它摘掉 */
+    NSArray<UIColor *> *grad = JBSHandleGradient();
+    CAGradientLayer *gradLayer = (CAGradientLayer *)[self.handleBar.layer valueForKey:@"jbsGrad"];
+    if (grad.count == 2) {
+        if (![gradLayer isKindOfClass:CAGradientLayer.class]) {
+            gradLayer = [CAGradientLayer layer];
+            gradLayer.startPoint = CGPointMake(0.5, 0.0);
+            gradLayer.endPoint = CGPointMake(0.5, 1.0);
+            gradLayer.cornerRadius = barW * 0.5;
+            gradLayer.masksToBounds = YES;
+            [self.handleBar.layer insertSublayer:gradLayer atIndex:0];
+            [self.handleBar.layer setValue:gradLayer forKey:@"jbsGrad"];
+        }
+        gradLayer.frame = self.handleBar.bounds;
+        gradLayer.cornerRadius = barW * 0.5;
+        gradLayer.colors = @[(id)grad[0].CGColor, (id)grad[1].CGColor];
+    } else if ([gradLayer isKindOfClass:CAGradientLayer.class]) {
+        [gradLayer removeFromSuperlayer];
+        [self.handleBar.layer setValue:nil forKey:@"jbsGrad"];
+    }
+    /* 同色光晕：短柄像贴着边缘发一条光，夜里辨识度高，也不刺眼 */
+    self.handleBar.layer.shadowColor = barColor.CGColor;
+    self.handleBar.layer.shadowOpacity = 0.45;
+    self.handleBar.layer.shadowRadius = 8.0;
+    self.handleBar.layer.shadowOffset = CGSizeZero;
+    self.handleBar.layer.masksToBounds = NO;
     if (inner) inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.42];
-    if (inner) inner.frame = CGRectMake((barW - 3.0) * 0.5, 9.0 * scale,
-                                        3.0, MAX(8.0, barH - 18.0 * scale));
+    if (inner) inner.frame = CGRectMake((barW - 2.5) * 0.5, 9.0 * scale,
+                                        2.5, MAX(8.0, barH - 18.0 * scale));
 }
 
 #pragma mark - 手势

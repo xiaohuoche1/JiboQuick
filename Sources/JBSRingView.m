@@ -24,8 +24,27 @@
 
 #pragma mark - 单个条目视图
 
+/* 强调色：跟随设置里的「短柄颜色」，面板高亮和左侧指示条都用它，
+ * 这样短柄和面板是同一套颜色语言。渐变档取主色。 */
+static UIColor *JBSAccentColor(void) {
+    NSInteger idx = JBSQuickPrefInt(@"HandleColorIndex", 0);
+    switch (idx) {
+        case 1: return [UIColor colorWithWhite:1 alpha:0.95];
+        case 2: return [UIColor systemBlueColor];
+        case 3: return [UIColor systemGreenColor];
+        case 4: return [UIColor systemOrangeColor];
+        case 5: return [UIColor systemPinkColor];
+        case 6: return [UIColor systemPurpleColor];
+        case 7: return [UIColor systemRedColor];
+        case 8: return [UIColor colorWithRed:0.36 green:0.42 blue:1.00 alpha:1.0];  /* 蓝紫 */
+        case 9: return [UIColor colorWithRed:0.20 green:0.78 blue:0.86 alpha:1.0];  /* 青蓝 */
+        default: return [UIColor colorWithWhite:0.62 alpha:1.0];
+    }
+}
+
 @interface JBSRingItemView : UIControl
 @property(nonatomic, strong) UIView *bubble;
+@property(nonatomic, strong) UIView *indicator;   /* 高亮时左侧那条强调色竖线 */
 @property(nonatomic, strong) UIImageView *glyph;
 @property(nonatomic, strong) UILabel *fallbackLabel;
 @property(nonatomic, strong) UILabel *titleLabel;
@@ -52,10 +71,18 @@
         _bubble = [[UIView alloc] initWithFrame:self.bounds];
         _bubble.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _bubble.backgroundColor = UIColor.clearColor;
-        _bubble.layer.cornerRadius = 10;
+        _bubble.layer.cornerRadius = 11;
         _bubble.layer.cornerCurve = kCACornerCurveContinuous;
         _bubble.userInteractionEnabled = NO;
         [self addSubview:_bubble];
+
+        /* 高亮时左侧亮起的竖线：比整行变白更"有指向性"，也不抢图标 */
+        _indicator = [[UIView alloc] initWithFrame:CGRectMake(3.0, 10.0, 2.5, rowH - 20.0)];
+        _indicator.backgroundColor = JBSAccentColor();
+        _indicator.layer.cornerRadius = 1.25;
+        _indicator.alpha = 0.0;
+        _indicator.userInteractionEnabled = NO;
+        [self addSubview:_indicator];
 
         CGFloat iconSide = 22.0;
         CGFloat iconX = 12.0;
@@ -103,13 +130,20 @@
 - (void)setJitHighlighted:(BOOL)highlighted {
     if (_jitHighlighted == highlighted) return;
     _jitHighlighted = highlighted;
-    [UIView animateWithDuration:0.14 delay:0
+    UIColor *accent = JBSAccentColor();
+    CGAffineTransform iconScale = highlighted
+        ? CGAffineTransformMakeScale(1.08, 1.08) : CGAffineTransformIdentity;
+    self.indicator.backgroundColor = accent;
+    [UIView animateWithDuration:0.16 delay:0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
         self.bubble.backgroundColor = highlighted
-            ? [UIColor colorWithWhite:1 alpha:0.16]
+            ? [accent colorWithAlphaComponent:0.22]
             : UIColor.clearColor;
+        self.indicator.alpha = highlighted ? 1.0 : 0.0;
         self.titleLabel.alpha = highlighted ? 1.0 : 0.92;
+        self.glyph.transform = iconScale;
+        self.fallbackLabel.transform = iconScale;
     } completion:nil];
     if (highlighted) {
         UIImpactFeedbackGenerator *fb =
@@ -135,6 +169,7 @@
 @property(nonatomic, strong) UIView *panel;      /* 贴边的深色玻璃卡片，所有行都在它里面 */
 @property(nonatomic, strong) UIView *dim;        /* 轻轻压暗背景，点一下等于取消 */
 @property(nonatomic) NSInteger highlighted;
+@property(nonatomic) BOOL didReveal;   /* 展开动画只播一次 */
 @end
 
 @implementation JBSRingView
@@ -196,22 +231,47 @@
         [self addSubview:_dim];
 
         _panel = [[UIView alloc] initWithFrame:CGRectZero];
-        _panel.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.80];
-        _panel.layer.cornerRadius = 18;
+        /* 液态玻璃：一层薄薄的暗色底 + 系统材质模糊 + 顶部高光。
+         * 底垫留着，万一某些机型/场景下模糊不渲染，卡片仍然看得见。 */
+        _panel.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.55];
+        _panel.layer.cornerRadius = 22;
         _panel.layer.cornerCurve = kCACornerCurveContinuous;
         _panel.layer.borderWidth = 0.6;
-        _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
+        _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.20].CGColor;
         _panel.layer.shadowColor = UIColor.blackColor.CGColor;
-        _panel.layer.shadowOpacity = 0.35;
-        _panel.layer.shadowRadius = 18;
-        _panel.layer.shadowOffset = CGSizeMake(0, 6);
+        _panel.layer.shadowOpacity = 0.42;
+        _panel.layer.shadowRadius = 26;
+        _panel.layer.shadowOffset = CGSizeMake(0, 10);
         _panel.alpha = 0.0;
         [self addSubview:_panel];
+
+        UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark];
+        if (!blur) blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleDark];
+        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:blur];
+        glass.userInteractionEnabled = NO;
+        glass.tag = 901;
+        glass.clipsToBounds = YES;
+        glass.layer.cornerRadius = 22;
+        glass.layer.cornerCurve = kCACornerCurveContinuous;
+        [_panel addSubview:glass];
+
+        /* 顶部一层很淡的高光：让卡片上沿"有一道亮边"，玻璃感主要靠它 */
+        UIView *sheen = [[UIView alloc] initWithFrame:CGRectZero];
+        sheen.userInteractionEnabled = NO;
+        sheen.tag = 902;
+        CAGradientLayer *sheenLayer = [CAGradientLayer layer];
+        sheenLayer.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.13].CGColor,
+                              (id)[UIColor colorWithWhite:1 alpha:0.03].CGColor,
+                              (id)[UIColor clearColor].CGColor];
+        sheenLayer.startPoint = CGPointMake(0.5, 0.0);
+        sheenLayer.endPoint = CGPointMake(0.5, 1.0);
+        [sheen.layer addSublayer:sheenLayer];
+        [_panel addSubview:sheen];
 
         NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
         for (JBSQuickAction *a in usable) {
             JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:a diameter:diameter];
-            iv.alpha = 1.0;
+            iv.alpha = 0.0;   /* 交给展开动画逐行浮现，避免先闪一下全亮 */
             [_panel addSubview:iv];
             [views addObject:iv];
         }
@@ -248,12 +308,12 @@
     if (_count <= 0) return;
     CGFloat rowH = self.itemViews.firstObject.bounds.size.height;
     CGFloat rowW = self.itemViews.firstObject.bounds.size.width;
-    CGFloat padY = 6.0;
-    CGFloat gap = 1.0;
+    CGFloat padY = 8.0;
+    CGFloat gap = 2.0;
 
     CGFloat panelH = padY * 2 + rowH * _count + gap * (_count - 1);
-    CGFloat panelW = rowW + 12.0;                 /* 左右各 6pt 内边距 */
-    CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 8.0) : 8.0;
+    CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
+    CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 5.0) : 5.0;
     CGFloat y = self.anchor.y - panelH * 0.5;
     CGFloat minY = self.safeInsets.top + 10.0;
     CGFloat maxY = self.bounds.size.height - self.safeInsets.bottom - panelH - 10.0;
@@ -262,9 +322,15 @@
     if (y > maxY) y = maxY;
 
     self.panel.frame = CGRectMake(x, y, panelW, panelH);
+    /* 玻璃与高光跟随卡片尺寸（旋转/换行高时都要重排） */
+    UIView *glass = [self.panel viewWithTag:901];
+    glass.frame = self.panel.bounds;
+    UIView *sheen = [self.panel viewWithTag:902];
+    sheen.frame = CGRectMake(0, 0, panelW, MAX(24.0, panelH * 0.46));
+    for (CALayer *l in sheen.layer.sublayers) l.frame = sheen.bounds;
     for (NSInteger i = 0; i < _count; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-        iv.frame = CGRectMake(6.0, padY + i * (rowH + gap), rowW, rowH);
+        iv.frame = CGRectMake(8.0, padY + i * (rowH + gap), rowW, rowH);
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
         _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
     }
@@ -286,13 +352,59 @@
 - (void)revealWithProgress:(CGFloat)progress {
     CGFloat p = MAX(0.0, MIN(1.0, progress));
     CGFloat eased = (CGFloat)JBSRingEase(p);
-    CGFloat a = MIN(1.0, eased);
 
-    self.dim.alpha = 0.22 * a;
-    self.panel.alpha = a;
-    /* 从短柄那一侧推进来 22pt，收起时原路退回，像卡片"贴回"边缘 */
-    CGFloat dx = (self.edgeRight ? 1.0 : -1.0) * 22.0 * (1.0 - a);
+    if (p >= 0.999) {
+        /* 点按打开：整条卡片从边缘"弹"出来，行从上到下依次浮现。
+         * 只播一次，旋转重排时不再重复（那时直接把状态设成最终值）。 */
+        if (self.didReveal) {
+            self.dim.alpha = 0.26;
+            self.panel.alpha = 1.0;
+            self.panel.transform = CGAffineTransformIdentity;
+            for (JBSRingItemView *iv in self.itemViews) {
+                iv.alpha = 1.0;
+                iv.transform = CGAffineTransformIdentity;
+            }
+            return;
+        }
+        self.didReveal = YES;
+        CGFloat dir = self.edgeRight ? 1.0 : -1.0;
+
+        self.dim.alpha = 0.0;
+        [UIView animateWithDuration:0.22 animations:^{ self.dim.alpha = 0.26; }];
+
+        self.panel.alpha = 0.0;
+        self.panel.transform = CGAffineTransformMakeTranslation(dir * 18.0, 0);
+        [UIView animateWithDuration:0.34 delay:0
+             usingSpringWithDamping:0.84 initialSpringVelocity:0.7
+                            options:UIViewAnimationOptionBeginFromCurrentState
+                         animations:^{
+            self.panel.alpha = 1.0;
+            self.panel.transform = CGAffineTransformIdentity;
+        } completion:nil];
+
+        NSInteger i = 0;
+        for (JBSRingItemView *iv in self.itemViews) {
+            iv.alpha = 0.0;
+            iv.transform = CGAffineTransformMakeTranslation(dir * 8.0, 0);
+            NSTimeInterval delay = 0.02 * (NSTimeInterval)i;
+            [UIView animateWithDuration:0.20 delay:delay
+                                options:UIViewAnimationOptionCurveEaseOut |
+                                        UIViewAnimationOptionBeginFromCurrentState
+                             animations:^{
+                iv.alpha = 1.0;
+                iv.transform = CGAffineTransformIdentity;
+            } completion:nil];
+            i++;
+        }
+        return;
+    }
+
+    /* 中间进度（拖动式/预演）：按比例直接给值，不做动画 */
+    self.dim.alpha = 0.26 * eased;
+    self.panel.alpha = eased;
+    CGFloat dx = (self.edgeRight ? 1.0 : -1.0) * 22.0 * (1.0 - eased);
     self.panel.transform = CGAffineTransformMakeTranslation(dx, 0);
+    for (JBSRingItemView *iv in self.itemViews) iv.alpha = eased;
 }
 
 - (NSInteger)trackFinger:(CGPoint)finger {
@@ -403,6 +515,7 @@
 
 - (void)dismissWithSelection:(BOOL)selection completion:(void (^)(void))completion {
     NSInteger sel = self.highlighted;
+    CGFloat dir = self.edgeRight ? 1.0 : -1.0;
     [UIView animateWithDuration:selection ? 0.10 : 0.18 delay:0
                         options:UIViewAnimationOptionBeginFromCurrentState |
                                 UIViewAnimationOptionCurveEaseIn
@@ -410,15 +523,19 @@
         for (NSInteger i = 0; i < self->_count; i++) {
             JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
             iv.alpha = 0.0;
-            CGFloat s = (i == sel) ? 1.22 : 0.30;
-            iv.transform = CGAffineTransformMakeScale(s, s);
-            iv.center = self.anchor;
+            /* 选中的那一行轻轻放大一下再消失，其余行沿用"贴回边缘"的位移 */
+            if (i == sel) {
+                iv.transform = CGAffineTransformMakeScale(1.04, 1.04);
+            } else {
+                iv.transform = CGAffineTransformMakeTranslation(dir * 10.0, 0);
+            }
         }
         self.hub.alpha = 0.0;
         /* 面板和压暗层以前不参与淡出：行里的图标文字先没了，深色卡片还
          * 挂在屏幕上，真机看起来就是"右边缘一块空黑框"。现在一起淡。 */
         self.panel.alpha = 0.0;
         self.dim.alpha = 0.0;
+        self.panel.transform = CGAffineTransformMakeTranslation(dir * 14.0, 0);
     } completion:^(BOOL finished) {
         self.hidden = YES;
         [self removeFromSuperview];

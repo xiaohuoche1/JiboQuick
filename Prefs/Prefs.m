@@ -64,6 +64,9 @@ static BOOL JBSClipDeleteAll(void) {
 
 static NSString *const kDomain = @"com.jiboteng.quick";
 
+/* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字 */
+static NSArray<NSString *> *JBSHandleColorNames(void);
+
 /* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
  * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
  * symbol not found in flat namespace '_JBSQuickPrefBool'，设置页直接打不开。 */
@@ -579,7 +582,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.9"];
+                ver.length ? ver : @"1.3.0"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -673,6 +676,10 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             cell.detailTextLabel.text = hs.length > 18
                 ? [[hs substringToIndex:18] stringByAppendingString:@"…"]
                 : (hs.length ? hs : @"无");
+        } else if ([it[@"action"] isEqualToString:@"pickHandleColor"]) {
+            NSInteger ci = JBSIntPref(@"HandleColorIndex", 0);
+            NSArray<NSString *> *cn = JBSHandleColorNames();
+            if (ci >= 0 && ci < (NSInteger)cn.count) cell.detailTextLabel.text = cn[(NSUInteger)ci];
         }
     }
     return cell;
@@ -776,7 +783,8 @@ static NSDictionary *JBSCycleTable(void) {
 /* 短柄颜色：六个色块弹层。
  * 和 SpringBoard 侧 JBSHandleUIColor() 一一对应，改这里必须同步那边。 */
 static NSArray<NSString *> *JBSHandleColorNames(void) {
-    return @[@"深灰", @"白色", @"蓝色", @"绿色", @"橙色", @"粉色", @"紫色", @"红色"];
+    return @[@"深灰", @"白色", @"蓝色", @"绿色", @"橙色", @"粉色", @"紫色", @"红色",
+             @"蓝紫", @"青蓝"];
 }
 
 static UIColor *JBSHandleColorSwatch(NSInteger i) {
@@ -788,7 +796,18 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
         case 5: return UIColor.systemPinkColor;
         case 6: return UIColor.systemPurpleColor;
         case 7: return UIColor.systemRedColor;
+        case 8: return [UIColor colorWithRed:0.36 green:0.42 blue:1.00 alpha:1.0];
+        case 9: return [UIColor colorWithRed:0.20 green:0.78 blue:0.86 alpha:1.0];
         default: return [UIColor colorWithWhite:0.16 alpha:1.0];
+    }
+}
+
+/* 渐变档的第二个颜色；纯色档返回 nil。 */
+static UIColor *JBSHandleColorSwatch2(NSInteger i) {
+    switch (i) {
+        case 8: return [UIColor colorWithRed:0.62 green:0.30 blue:0.95 alpha:1.0];
+        case 9: return [UIColor colorWithRed:0.22 green:0.45 blue:0.95 alpha:1.0];
+        default: return nil;
     }
 }
 
@@ -811,14 +830,28 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     CGFloat totalW = side * 4 + gap * 3;
     CGFloat x0 = (cw - totalW) / 2;
     NSArray<NSString *> *names = JBSHandleColorNames();
+    NSInteger rows = ((NSInteger)names.count + 3) / 4;   /* 10 档 = 3 行 */
     for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
         CGFloat bx = x0 + (i % 4) * (side + gap);
         CGFloat by = y + (i / 4) * cellH;
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(bx, by, side, side);
-        b.backgroundColor = JBSHandleColorSwatch(i);
+        UIColor *c1 = JBSHandleColorSwatch(i);
+        UIColor *c2 = JBSHandleColorSwatch2(i);
+        b.backgroundColor = c1;
         b.layer.cornerRadius = 13;
         b.layer.cornerCurve = kCACornerCurveContinuous;
+        if (c2) {
+            /* 渐变档：色块本身也画成渐变，用户一眼能看出是"两个色在过渡" */
+            CAGradientLayer *g = [CAGradientLayer layer];
+            g.frame = CGRectMake(0, 0, side, side);
+            g.colors = @[(id)c1.CGColor, (id)c2.CGColor];
+            g.startPoint = CGPointMake(0.2, 0.0);
+            g.endPoint = CGPointMake(0.8, 1.0);
+            g.cornerRadius = 13;
+            g.cornerCurve = kCACornerCurveContinuous;
+            [b.layer insertSublayer:g atIndex:0];
+        }
         b.layer.borderWidth = (i == cur) ? 2.5 : 1.0;
         b.layer.borderColor = (i == cur) ? UIColor.labelColor.CGColor
                                          : [UIColor separatorColor].CGColor;
@@ -842,7 +875,7 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
         name.textAlignment = NSTextAlignmentCenter;
         [card addSubview:name];
     }
-    y += cellH * 2 + 4;
+    y += cellH * rows + 4;
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
     close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
@@ -860,7 +893,7 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     JBSPostChanged();
     JBSPrefsLog(@"短柄颜色 → %ld", (long)idx);
     JBSCloseOverlay();
-    NSString *name = JBSHandleColorNames()[(NSUInteger)MAX(0, MIN(7, idx))];
+    NSString *name = JBSHandleColorNames()[(NSUInteger)MAX(0, MIN((NSInteger)JBSHandleColorNames().count - 1, idx))];
     message(self, [NSString stringWithFormat:@"短柄已换成%@，回桌面就能看到。", name]);
 }
 
