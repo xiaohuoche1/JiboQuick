@@ -367,19 +367,45 @@ static void JBSOpenRecordingFrameworks(void) {
 }
 
 /* 拿一个能开/停录制的对象：优先带单例的类，其次类本身（有的类全是类方法）。 */
+/* 1.3.9 真机日志的关键线索：iOS 16.5 的录屏气泡是 RecorderBubble 这个 Swift 模块
+ * （RecorderBubble.RBManager / SpringBoardHook / RPDaemonProxyHook），
+ * 老的 SBScreenRecordingService 那一批类根本不存在。
+ * 这里把 RecorderBubble.framework 拉进来、把三个类的方法名写进日志，
+ * 同时把 RBManager 当首选服务。 */
+static BOOL gJBSProbedBubble = NO;
+
+static void JBSProbeRecorderBubble(void) {
+    if (gJBSProbedBubble) return;
+    gJBSProbedBubble = YES;
+    void *h = dlopen("/System/Library/PrivateFrameworks/RecorderBubble.framework/RecorderBubble",
+                     RTLD_LAZY);
+    JBSQuickLog(@"录屏探测：dlopen RecorderBubble = %p", h);
+    for (NSString *n in @[@"RecorderBubble.RBManager", @"RecorderBubble.SpringBoardHook",
+                          @"RecorderBubble.RPDaemonProxyHook"]) {
+        Class c = objc_getClass(n.UTF8String);
+        if (!c) { JBSQuickLog(@"录屏探测：没有 %@", n); continue; }
+        NSMutableString *m = JBSDumpMethods(c);
+        if (m.length > 900) m = [NSMutableString stringWithString:[m substringToIndex:900]];
+        JBSQuickLog(@"录屏探测：%@ => %@", n, m);
+    }
+}
+
 static id JBSScreenRecordingService(void) {
     static id cached = nil;
     static BOOL looked = NO;
     if (looked) return cached;
     looked = YES;
     JBSOpenRecordingFrameworks();
-    NSArray<NSString *> *names = @[@"SBScreenRecordingService", @"SBRecordingManager",
+    JBSProbeRecorderBubble();
+    NSArray<NSString *> *names = @[@"RecorderBubble.RBManager",
+                                   @"SBScreenRecordingService", @"SBRecordingManager",
                                    @"SBScreenRecordingManager", @"SBVideoRecordingManager",
                                    @"SBScreenRecorder"];
     for (NSString *name in names) {
         Class c = objc_getClass(name.UTF8String);
         if (!c) continue;
-        for (NSString *sel in @[@"sharedInstance", @"sharedInstanceIfExists", @"defaultManager"]) {
+        for (NSString *sel in @[@"sharedInstance", @"sharedInstanceIfExists", @"defaultManager",
+                                @"shared", @"manager", @"sharedManager"]) {
             SEL s = NSSelectorFromString(sel);
             if (![c respondsToSelector:s]) continue;
             id v = ((id (*)(id, SEL))objc_msgSend)((id)c, s);
@@ -432,6 +458,36 @@ static BOOL JBSRecordingReadState(void) {
     return gJBSRecordingOn;
 }
 
+/* 自适应兜底：按方法名的字面意思找一个无参的 start/stop 打过去。
+ * Swift 类（RecorderBubble.RBManager）的方法名各版本不同，硬编码容易全落空；
+ * 只挑无参方法，参数传错的崩溃风险就没了。 */
+static BOOL JBSCallNamedRecordingMethod(id target, BOOL wantStart) {
+    Class c = object_getClass(target);
+    if (!c) return NO;
+    unsigned int n = 0;
+    Method *ms = class_copyMethodList(c, &n);
+    BOOL ok = NO;
+    for (unsigned int i = 0; i < n && !ok; i++) {
+        const char *nm = sel_getName(method_getName(ms[i]));
+        if (!nm) continue;
+        NSString *sel = [NSString stringWithUTF8String:nm];
+        if (!sel.length || [sel containsString:@":"]) continue;
+        NSString *low = sel.lowercaseString;
+        BOOL isStart = [low containsString:@"start"] || [low containsString:@"begin"];
+        BOOL isStop = [low containsString:@"stop"] || [low containsString:@"end"];
+        if (wantStart ? !isStart : !isStop) continue;
+        @try {
+            ((void (*)(id, SEL))objc_msgSend)(target, method_getName(ms[i]));
+            JBSQuickLog(@"录屏：自适应调用 -%@", sel);
+            ok = YES;
+        } @catch (id e) {
+            JBSQuickLog(@"录屏：自适应 -%@ 抛异常", sel);
+        }
+    }
+    if (ms) free(ms);
+    return ok;
+}
+
 static BOOL JBSRecordingToggle(void) {
     if (!gJBSRecordingKnown) {
         gJBSRecordingOn = JBSRecordingReadState();
@@ -468,6 +524,10 @@ static BOOL JBSRecordingToggle(void) {
         } @catch (id e) {
             JBSQuickLog(@"录屏：-%@ 抛异常 %@", name, e);
         }
+    }
+    if (JBSCallNamedRecordingMethod(svc, want)) {
+        gJBSRecordingOn = want;
+        return YES;
     }
     JBSQuickLog(@"录屏：服务没有可用方法 —— %@",
                 JBSDumpMethods(isClass ? (Class)svc : object_getClass(svc)));
