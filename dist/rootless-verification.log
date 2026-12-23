@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 231, in <module>
+    sys.exit(verify(*sys.argv[1:]))
+             ~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 145, in verify
+    assert act in buttons, f'Root.plist missing button action {act}'
+           ^^^^^^^^^^^^^^
+AssertionError: Root.plist missing button action cycleRingRadius
