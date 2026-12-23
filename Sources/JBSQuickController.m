@@ -304,27 +304,12 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
             self.centerLoaded = YES;
         }
 
-        /* 手势：点按 = 开环；双击 = 直接扫码；纵向拖动 = 调高度；长按 = 换边 */
+        /* 手势：点按 = 开环；纵向拖动 = 调高度；长按 = 换边 */
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handleTapped:)];
         tap.delegate = self;
         tap.cancelsTouchesInView = NO;
         [hot addGestureRecognizer:tap];
-
-        /* 双击 = 直接执行面板第一个动作（默认就是扫一扫）。
-         * 只在开关打开时挂，并且让单击等它失败再响应 —— 否则第一次点击已经把面板
-         * 弹出来了，第二次点在面板上，双击就变成"开了又关"。代价是单击多等约
-         * 0.28s；不想要这个延迟就在设置里关掉双击。 */
-        if (JBSQuickPrefBool(@"DoubleTapScan", YES)) {
-            UITapGestureRecognizer *doubleTap =
-                [[UITapGestureRecognizer alloc] initWithTarget:self
-                                                        action:@selector(handleDoubleTapped:)];
-            doubleTap.numberOfTapsRequired = 2;
-            doubleTap.delegate = self;
-            doubleTap.cancelsTouchesInView = NO;
-            [hot addGestureRecognizer:doubleTap];
-            [tap requireGestureRecognizerToFail:doubleTap];
-        }
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handlePanned:)];
@@ -415,25 +400,6 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 - (void)handleTapped:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
     [self presentRingFromHandle];
-}
-
-/* 双击：不弹面板，直接跑第一个动作（面板第一个默认是扫一扫）。
- * 面板已经开着时忽略，避免"双击把面板里的第一项点了"这种误触。 */
-- (void)handleDoubleTapped:(UITapGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateEnded) return;
-    if (!JBSQuickPrefBool(@"DoubleTapScan", YES)) return;
-    if (self.ring) return;
-    NSArray<JBSQuickAction *> *actions = JBSDefaultQuickActions();
-    if (!actions.count) { JBSQuickLog(@"双击：没有启用任何动作"); return; }
-    JBSQuickAction *first = actions.firstObject;
-    for (JBSQuickAction *a in actions) {
-        if ([a.identifier isEqualToString:@"scan"]) { first = a; break; }
-    }
-    UIImpactFeedbackGenerator *fb =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [fb impactOccurred];
-    JBSQuickLog(@"双击：直接执行 %@", first.identifier);
-    JBSRunQuickAction(first);
 }
 
 - (void)handlePanned:(UIPanGestureRecognizer *)g {
