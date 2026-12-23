@@ -130,11 +130,19 @@ def verify(deb_path, scheme):
             assert key in switches, f'Root.plist missing switch {key}'
         assert switches['Enabled']['default'] is True
         assert switches['ActionClipboard']['default'] is True
+        # 1.1.0 起滑块全部改为「点一下切档」的 PSButtonCell（PSSliderCell 在
+        # 这套 Preferences 里拖不动）；这里只校验残留滑块本身的区间是否合法。
         sliders = [i for i in root_plist['items'] if i.get('cell') == 'PSSliderCell']
-        assert sliders, 'Root.plist has no sliders'
         for s in sliders:
             assert 'min' in s and 'max' in s, f'slider {s.get("key")} missing min/max'
             assert s['min'] < s['max'], f'slider {s.get("key")} has min>=max'
+
+        buttons = {i.get('action') for i in root_plist['items']
+                   if i.get('cell') == 'PSButtonCell'}
+        for act in ['cycleHandleLength', 'cycleRingRadius', 'cycleItemDiameter',
+                    'cycleClipMax', 'showLog', 'openNow', 'resetHandlePosition',
+                    'clearClipboard', 'showStats']:
+            assert act in buttons, f'Root.plist missing button action {act}'
 
         e = plistlib.loads(entry.read_bytes())['entry']
         assert e['bundle'] == 'JiboQuickPrefs'
