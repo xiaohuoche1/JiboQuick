@@ -315,15 +315,24 @@
 
 - (UIView *)itemViewAtPoint:(CGPoint)point {
     if (!self.tapSelectEnabled) return nil;
+    /* 不能"第一个包含点的就算" —— 环形排布时相邻气泡的外接矩形会重叠，
+     * 按下"付款码"很可能先命中排在它前面的"扫一扫"，表现就是点付款码弹出扫一扫。
+     * 所以在所有包含该点的条目里，取圆心离手指最近的那个。 */
+    JBSRingItemView *best = nil;
+    CGFloat bestDist = CGFLOAT_MAX;
     for (JBSRingItemView *iv in self.itemViews) {
         /* 命中区按气泡本身算，但往外放 6pt —— 手指不会正好点在圆心，
          * 而且标题在气泡下面，点标题也该算选中。 */
-        CGRect hit = CGRectInset(iv.bubble.frame, -6, -6);
-        hit = [iv convertRect:hit toView:self];
-        CGRect withTitle = CGRectUnion(hit, [iv convertRect:iv.titleLabel.frame toView:self]);
-        if (CGRectContainsPoint(withTitle, point)) return iv;
+        CGRect bubble = CGRectInset(iv.bubble.frame, -6, -6);
+        bubble = [iv convertRect:bubble toView:self];
+        CGRect withTitle = CGRectUnion(bubble, [iv convertRect:iv.titleLabel.frame toView:self]);
+        if (!CGRectContainsPoint(withTitle, point)) continue;
+        CGPoint c = iv.center;
+        CGFloat dx = point.x - c.x, dy = point.y - c.y;
+        CGFloat d = sqrt(dx * dx + dy * dy);
+        if (d < bestDist) { bestDist = d; best = iv; }
     }
-    return nil;
+    return best;
 }
 
 - (void)handleTap:(UITapGestureRecognizer *)g {

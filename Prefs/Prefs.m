@@ -108,9 +108,24 @@ static void JBSPostChanged(void) {
 @interface JBSSegmentCell : PSTableCell
 @end
 
-@implementation JBSSegmentCell {
-    UISegmentedControl *_seg;
-    NSArray<NSNumber *> *_values;
+/* 这两个 cell 一律不许声明 ivar。
+ * 原因（真机崩溃日志 2026-12-23 10:03 Preferences-….ips）：
+ *   我们的 PSTableCell 只是编译期声明，真正的 PSTableCell 还有自己的一堆 ivar，
+ *   编译器按"假父类大小"算子类 ivar 偏移，运行时就踩到系统对象字段上，
+ *   紧接着 -[PSListController controllerForSpecifier:] 里给一个被写坏的
+ *   UIResponder 发消息 → doesNotRecognizeSelector → SIGABRT。
+ *   所有状态改放关联对象，类里一个 ivar 都不留。 */
+static const void *kJBSSeqKey = &kJBSSeqKey;
+static const void *kJBSSegValuesKey = &kJBSSegValuesKey;
+
+@implementation JBSSegmentCell
+
+- (UISegmentedControl *)segView {
+    return objc_getAssociatedObject(self, kJBSSeqKey);
+}
+
+- (NSArray<NSNumber *> *)segValues {
+    return objc_getAssociatedObject(self, kJBSSegValuesKey);
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style
@@ -120,13 +135,14 @@ static void JBSPostChanged(void) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         self.textLabel.hidden = YES;
         self.detailTextLabel.hidden = YES;
-        _seg = [[UISegmentedControl alloc] initWithItems:@[]];
-        _seg.apportionsSegmentWidthsByContent = NO;
-        _seg.selectedSegmentIndex = UISegmentedControlNoSegment;
-        if (@available(iOS 13.0, *)) _seg.selectedSegmentTintColor = UIColor.systemBlueColor;
-        [_seg addTarget:self action:@selector(segmentChanged:)
-       forControlEvents:UIControlEventValueChanged];
-        [self.contentView addSubview:_seg];
+        UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[]];
+        seg.apportionsSegmentWidthsByContent = NO;
+        seg.selectedSegmentIndex = UISegmentedControlNoSegment;
+        if (@available(iOS 13.0, *)) seg.selectedSegmentTintColor = UIColor.systemBlueColor;
+        [seg addTarget:self action:@selector(segmentChanged:)
+      forControlEvents:UIControlEventValueChanged];
+        [self.contentView addSubview:seg];
+        objc_setAssociatedObject(self, kJBSSeqKey, seg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [self refreshCellContentsWithSpecifier:specifier];
     }
     return self;
@@ -134,20 +150,22 @@ static void JBSPostChanged(void) {
 
 - (void)refreshCellContentsWithSpecifier:(id)specifier {
     [super refreshCellContentsWithSpecifier:specifier];
+    UISegmentedControl *seg = self.segView;
     NSArray *titles = [specifier propertyForKey:@"segmentTitles"];
     NSArray *values = [specifier propertyForKey:@"segmentValues"];
-    _values = nil;
+    NSArray<NSNumber *> *nums = nil;
     if ([values isKindOfClass:NSArray.class] && values.count) {
-        NSMutableArray<NSNumber *> *nums = [NSMutableArray array];
-        for (id v in values) [nums addObject:@([v integerValue])];
-        _values = nums;
+        NSMutableArray<NSNumber *> *tmp = [NSMutableArray array];
+        for (id v in values) [tmp addObject:@([v integerValue])];
+        nums = tmp;
     }
+    objc_setAssociatedObject(self, kJBSSegValuesKey, nums, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([titles isKindOfClass:NSArray.class] && titles.count) {
-        [_seg removeAllSegments];
+        [seg removeAllSegments];
         for (NSInteger i = (NSInteger)titles.count - 1; i >= 0; i--) {
             NSString *t = titles[(NSUInteger)i];
-            [_seg insertSegmentWithTitle:([t isKindOfClass:NSString.class] ? t : @"")
-                                 atIndex:0 animated:NO];
+            [seg insertSegmentWithTitle:([t isKindOfClass:NSString.class] ? t : @"")
+                                atIndex:0 animated:NO];
         }
     }
     NSString *key = [specifier propertyForKey:@"key"];
@@ -158,8 +176,8 @@ static void JBSPostChanged(void) {
             (__bridge CFStringRef)key, (__bridge CFStringRef)JBSSegmentDomain(specifier));
         if (saved) current = [saved integerValue];
     }
-    NSInteger idx = _values ? (NSInteger)[_values indexOfObject:@(current)] : current;
-    if (idx >= 0 && idx < (NSInteger)_seg.numberOfSegments) _seg.selectedSegmentIndex = idx;
+    NSInteger idx = nums ? (NSInteger)[nums indexOfObject:@(current)] : current;
+    if (idx >= 0 && idx < (NSInteger)seg.numberOfSegments) seg.selectedSegmentIndex = idx;
     [self setNeedsLayout];
 }
 
@@ -167,16 +185,17 @@ static void JBSPostChanged(void) {
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
     if (w < 60 || h < 24) return;
-    _seg.frame = CGRectMake(16, floor((h - 32) / 2), w - 32, 32);
+    self.segView.frame = CGRectMake(16, floor((h - 32) / 2), w - 32, 32);
 }
 
 - (void)segmentChanged:(UISegmentedControl *)seg {
     id specifier = self.specifier;
     NSString *key = [specifier propertyForKey:@"key"];
-    if (!key.length || !_values) return;
+    NSArray<NSNumber *> *values = self.segValues;
+    if (!key.length || !values) return;
     NSInteger idx = seg.selectedSegmentIndex;
-    if (idx < 0 || idx >= (NSInteger)_values.count) return;
-    NSInteger value = [_values[(NSUInteger)idx] integerValue];
+    if (idx < 0 || idx >= (NSInteger)values.count) return;
+    NSInteger value = [values[(NSUInteger)idx] integerValue];
     CFPreferencesSetAppValue((__bridge CFStringRef)key,
                              (__bridge CFPropertyListRef)@(value),
                              (__bridge CFStringRef)JBSSegmentDomain(specifier));
@@ -189,10 +208,23 @@ static void JBSPostChanged(void) {
 @interface JBSSliderCell : PSTableCell
 @end
 
-@implementation JBSSliderCell {
-    UISlider *_slider;
-    UILabel *_valueLabel;
-    CGFloat _min, _max;
+/* 同上：不留 ivar，状态全在关联对象里 */
+static const void *kJBSSliderKey = &kJBSSliderKey;
+static const void *kJBSSliderLabelKey = &kJBSSliderLabelKey;
+static const void *kJBSSliderRangeKey = &kJBSSliderRangeKey;
+
+@implementation JBSSliderCell
+
+- (UISlider *)sliderView {
+    return objc_getAssociatedObject(self, kJBSSliderKey);
+}
+
+- (UILabel *)valueLabel {
+    return objc_getAssociatedObject(self, kJBSSliderLabelKey);
+}
+
+- (NSArray<NSNumber *> *)range {
+    return objc_getAssociatedObject(self, kJBSSliderRangeKey);
 }
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style
@@ -202,19 +234,22 @@ static void JBSPostChanged(void) {
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         self.textLabel.hidden = YES;
         self.detailTextLabel.hidden = YES;
-        _slider = [[UISlider alloc] initWithFrame:CGRectZero];
-        [_slider addTarget:self action:@selector(sliderChanged:)
-          forControlEvents:UIControlEventValueChanged];
-        [_slider addTarget:self action:@selector(sliderReleased:)
-          forControlEvents:UIControlEventTouchUpInside];
-        [_slider addTarget:self action:@selector(sliderReleased:)
-          forControlEvents:UIControlEventTouchUpOutside];
-        [self.contentView addSubview:_slider];
-        _valueLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _valueLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
-        _valueLabel.textColor = UIColor.secondaryLabelColor;
-        _valueLabel.textAlignment = NSTextAlignmentRight;
-        [self.contentView addSubview:_valueLabel];
+        UISlider *slider = [[UISlider alloc] initWithFrame:CGRectZero];
+        [slider addTarget:self action:@selector(sliderChanged:)
+         forControlEvents:UIControlEventValueChanged];
+        [slider addTarget:self action:@selector(sliderReleased:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [slider addTarget:self action:@selector(sliderReleased:)
+         forControlEvents:UIControlEventTouchUpOutside];
+        [self.contentView addSubview:slider];
+        objc_setAssociatedObject(self, kJBSSliderKey, slider, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+        label.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
+        label.textColor = UIColor.secondaryLabelColor;
+        label.textAlignment = NSTextAlignmentRight;
+        [self.contentView addSubview:label];
+        objc_setAssociatedObject(self, kJBSSliderLabelKey, label, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [self refreshCellContentsWithSpecifier:specifier];
     }
     return self;
@@ -222,11 +257,14 @@ static void JBSPostChanged(void) {
 
 - (void)refreshCellContentsWithSpecifier:(id)specifier {
     [super refreshCellContentsWithSpecifier:specifier];
-    _min = [[specifier propertyForKey:@"min"] doubleValue];
-    _max = [[specifier propertyForKey:@"max"] doubleValue];
-    if (_max <= _min) { _min = 60; _max = 220; }
-    _slider.minimumValue = _min;
-    _slider.maximumValue = _max;
+    UISlider *slider = self.sliderView;
+    double lo = [[specifier propertyForKey:@"min"] doubleValue];
+    double hi = [[specifier propertyForKey:@"max"] doubleValue];
+    if (hi <= lo) { lo = 60; hi = 220; }
+    objc_setAssociatedObject(self, kJBSSliderRangeKey, @[@(lo), @(hi)],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    slider.minimumValue = (float)lo;
+    slider.maximumValue = (float)hi;
     CGFloat current = [[specifier propertyForKey:@"default"] doubleValue];
     if (current <= 0) current = 140;
     NSString *key = [specifier propertyForKey:@"key"];
@@ -235,10 +273,10 @@ static void JBSPostChanged(void) {
             (__bridge CFStringRef)key, (__bridge CFStringRef)JBSSegmentDomain(specifier));
         if ([saved respondsToSelector:@selector(doubleValue)]) current = [saved doubleValue];
     }
-    if (current < _min) current = _min;
-    if (current > _max) current = _max;
-    _slider.value = current;
-    _valueLabel.text = [NSString stringWithFormat:@"%.0f", current];
+    if (current < lo) current = lo;
+    if (current > hi) current = hi;
+    slider.value = (float)current;
+    self.valueLabel.text = [NSString stringWithFormat:@"%.0f", current];
     [self setNeedsLayout];
 }
 
@@ -246,14 +284,14 @@ static void JBSPostChanged(void) {
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width, h = self.contentView.bounds.size.height;
     if (w < 100 || h < 24) return;
-    _valueLabel.frame = CGRectMake(w - 60, floor((h - 18) / 2), 44, 18);
-    _slider.frame = CGRectMake(16, floor((h - 31) / 2), w - 16 - 60 - 12, 31);
+    self.valueLabel.frame = CGRectMake(w - 60, floor((h - 18) / 2), 44, 18);
+    self.sliderView.frame = CGRectMake(16, floor((h - 31) / 2), w - 16 - 60 - 12, 31);
 }
 
 /* 拖动过程中不要存偏好（每次写都会发 Darwin 通知，SpringBoard 会重排 10 次）。
  * 这里只更新数字，松手时（TouchUp）才真正写。 */
 - (void)sliderChanged:(UISlider *)s {
-    _valueLabel.text = [NSString stringWithFormat:@"%.0f", s.value];
+    self.valueLabel.text = [NSString stringWithFormat:@"%.0f", s.value];
 }
 
 - (void)sliderReleased:(UISlider *)s {
@@ -264,7 +302,7 @@ static void JBSPostChanged(void) {
     id specifier = self.specifier;
     NSString *key = [specifier propertyForKey:@"key"];
     if (!key.length) return;
-    NSInteger rounded = (NSInteger)lroundf(_slider.value);
+    NSInteger rounded = (NSInteger)lroundf(self.sliderView.value);
     CFPreferencesSetAppValue((__bridge CFStringRef)key,
                              (__bridge CFPropertyListRef)@(rounded),
                              (__bridge CFStringRef)JBSSegmentDomain(specifier));
@@ -276,13 +314,14 @@ static void JBSPostChanged(void) {
 
 static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr */
 
-@interface JBSQuickPrefsController : PSListController {
-    /* PSListController 在系统的 Preferences framework 里，我们只做了编译期声明，
-     * 没有 ivar —— 所以 _specifiers 必须自己声明。
-     * 系统基类里确实有这个 ivar，名字对得上，但类型标注成 NSArray 只用于编译。 */
-    NSArray *_specifiers;
-}
+/* 这里同样不声明 ivar：PSListController 只是编译期声明，按它算出来的 ivar
+ * 偏移跟系统真实的 PSListController 对不上，写进去就是内存损坏。
+ * 设置页进程里只会有一个控制器实例，用静态变量缓存 specifier 就够了。 */
+@interface JBSQuickPrefsController : PSListController
 @end
+
+static NSArray *gJBSSpecifiers;
+
 
 static NSBundle *panelBundle(void) {
     if (panel && [panel pathForResource:@"Root" ofType:@"plist"]) return panel;
@@ -316,11 +355,11 @@ static void message(UIViewController *page, NSString *text) {
 @implementation JBSQuickPrefsController
 
 - (NSArray *)specifiers {
-    if (!_specifiers) {
-        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    if (!gJBSSpecifiers) {
+        gJBSSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
         /* Root.plist 用 PSSegmentCell / PSSliderCell 声明，这里把它们映射到自绘类。
          * 逐个替换 class 比改 plist 稳：plist 里保留标准名字，系统自身也能解析。 */
-        for (id spec in _specifiers) {
+        for (id spec in gJBSSpecifiers) {
             @try {
                 NSString *cell = [spec propertyForKey:@"cell"];
                 if ([cell isEqualToString:@"PSSegmentCell"])
@@ -331,9 +370,9 @@ static void message(UIViewController *page, NSString *text) {
                 JBSPrefsLog(@"映射 cell 失败：%@", e.reason);
             }
         }
-        JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)[_specifiers count]);
+        JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)[gJBSSpecifiers count]);
     }
-    return _specifiers;
+    return gJBSSpecifiers;
 }
 
 #pragma mark - 按钮动作
