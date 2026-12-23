@@ -192,8 +192,21 @@ BOOL JBSQuickOpenClipboardHistory(void) {
         break;
     }
     if (!scene) {
-        /* 拿不到前台 scene 就别硬建窗口 —— 建了也不会显示（0.9.0 的坑） */
-        JBSQuickLog(@"剪贴板：没有前台 scene，放弃弹出");
+        /* 兜底 1：任一 windowScene（SpringBoard 里前台态偶尔一瞬间拿不到） */
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
+        }
+    }
+    if (!scene) {
+        /* 兜底 2：从现有窗口反查 scene */
+        for (UIWindow *win in UIApplication.sharedApplication.windows) {
+            if (win.windowScene) { scene = win.windowScene; break; }
+        }
+    }
+    if (!scene) {
+        /* 拿不到 scene 就别硬建窗口 —— 建了也不会显示（0.9.0 的坑） */
+        JBSQuickLog(@"剪贴板：没有前台 scene（connectedScenes=%lu），放弃弹出",
+                    (unsigned long)UIApplication.sharedApplication.connectedScenes.count);
         return NO;
     }
     UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];

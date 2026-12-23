@@ -15,12 +15,24 @@
 from pathlib import Path
 import hashlib
 import plistlib
+import re
 import shutil
 import sys
 
 p = Path(__file__).resolve().parent
 
-VERSION = '1.0.0'
+def _version_from_control():
+    """版本号只认 control 一个地方。之前写死 '1.0.0'，改版本时会被这个生成器
+    悄悄改回去 —— 打出来的包永远叫 1.0.0。"""
+    ctrl = p / 'control'
+    if ctrl.exists():
+        m = re.search(r'(?m)^Version:\s*(\S+)', ctrl.read_text())
+        if m:
+            return m.group(1)
+    return '1.0.0'
+
+
+VERSION = _version_from_control()
 BUNDLE_VERSION = '1'
 PREFS_CLASS = 'JiboQuickPrefsController'
 DOMAIN = 'com.jiboteng.quick'

@@ -109,15 +109,19 @@ jobs:
       - name: Verify both packages
         run: |
           set -euo pipefail
-          python3 Tests/verify_deb.py dist/JiboQuick_1.0.0_rootless.deb rootless \
+          # 版本号来自 control，别在脚本里再写一遍
+          ROOTLESS=$(ls dist/JiboQuick_*_rootless.deb)
+          ROOTHIDE=$(ls dist/JiboQuick_*_roothide.deb)
+          python3 Tests/verify_deb.py "$ROOTLESS" rootless \
             2>&1 | tee dist/rootless-verification.log
-          python3 Tests/verify_deb.py dist/JiboQuick_1.0.0_roothide.deb roothide \
+          python3 Tests/verify_deb.py "$ROOTHIDE" roothide \
             2>&1 | tee dist/roothide-verification.log
 
       - name: Source and honest status
         run: |
           set -euo pipefail
-          git archive --format=zip HEAD > dist/JiboQuick_1.0.0_source.zip
+          VERSION="$(awk '/^Version:/{print $2; exit}' control)"
+          git archive --format=zip HEAD > "dist/JiboQuick_${VERSION}_source.zip"
           cp README.md dist/ 2>/dev/null || true
           git rev-parse HEAD > dist/SOURCE_COMMIT
           printf '%s\n' \

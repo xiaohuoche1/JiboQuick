@@ -3,6 +3,7 @@
 #import "JBSQuick.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dlfcn.h>
 
 #pragma mark - scheme 探测
 
@@ -51,10 +52,28 @@ BOOL JBSSchemeIsAvailable(NSString *scheme) {
  *   2) LSApplicationWorkspace -openSensitiveURL:withOptions:（部分 scheme 需要它）
  *   3) UIApplication openURL:options:completionHandler:
  * 不要用 openApplicationWithBundleID: —— 那是按 bundle 开应用，不是走 scheme 的深链。 */
+static BOOL JBSSpringBoardOpen(NSURL *url) {
+    /* 最后一层兜底：SpringBoardServices 的 C 函数。极少数 IPT 限制下
+     * LSApplicationWorkspace 的两个方法都返回 NO，但这条还通。 */
+    typedef BOOL (*JBSSBSOpenFn)(CFURLRef, Boolean);
+    static JBSSBSOpenFn fn = NULL;
+    static BOOL looked = NO;
+    if (!looked) {
+        looked = YES;
+        fn = (JBSSBSOpenFn)dlsym(RTLD_DEFAULT, "SBSOpenSensitiveURLAndUnlock");
+    }
+    if (fn) {
+        @try {
+            if (fn((__bridge CFURLRef)url, true)) return YES;
+        } @catch (id e) { }
+    }
+    return NO;
+}
+
 static BOOL JBSOpenURLString(NSString *urlString) {
     if (!urlString.length) return NO;
     NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) return NO;
+    if (!url) { JBSQuickLog(@"动作：URL 非法 %@", urlString); return NO; }
 
     id ws = JBSSSharedWorkspace();
     if (ws) {
@@ -64,6 +83,7 @@ static BOOL JBSOpenURLString(NSString *urlString) {
             @try {
                 if (fn(ws, sel, url, @{})) return YES;
             } @catch (id e) { }
+            JBSQuickLog(@"动作：openURL:withOptions: 未打开 %@", urlString);
         }
         SEL sel2 = NSSelectorFromString(@"openSensitiveURL:withOptions:");
         if ([ws respondsToSelector:sel2]) {
@@ -71,6 +91,7 @@ static BOOL JBSOpenURLString(NSString *urlString) {
             @try {
                 if (fn2(ws, sel2, url, @{})) return YES;
             } @catch (id e) { }
+            JBSQuickLog(@"动作：openSensitiveURL 未打开 %@", urlString);
         }
     }
 
@@ -81,13 +102,20 @@ static BOOL JBSOpenURLString(NSString *urlString) {
         if ([app respondsToSelector:s]) {
             void (*fn)(id, SEL, NSURL *, id, id) = (void (*)(id, SEL, NSURL *, id, id))objc_msgSend;
             @try {
-                fn(app, s, url, @{}, ^(BOOL success) { (void)success; });
+                fn(app, s, url, @{}, ^(BOOL success) {
+                    JBSQuickLog(@"动作：UIApplication openURL 完成 success=%d %@", success, urlString);
+                });
                 /* 同步等一个 runloop 周期太贵，这里乐观返回 YES：
                  * 动作已经派发出去，失败用户会看到"应用没反应"，比卡住好。 */
                 return YES;
             } @catch (id e) { }
         }
     }
+    if (JBSSpringBoardOpen(url)) {
+        JBSQuickLog(@"动作：SBSOpenSensitiveURLAndUnlock 打开 %@", urlString);
+        return YES;
+    }
+    JBSQuickLog(@"动作：所有打开方式都失败 %@", urlString);
     return NO;
 }
 
@@ -101,9 +129,14 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
         }
         return YES;
     }
+    JBSQuickLog(@"动作：执行 %@（%@）", action.identifier, action.title);
     for (NSString *scheme in action.urlSchemes) {
-        if (JBSOpenURLString(scheme)) return YES;
+        if (JBSOpenURLString(scheme)) {
+            JBSQuickLog(@"动作：成功 %@", scheme);
+            return YES;
+        }
     }
+    JBSQuickLog(@"动作：失败 %@ —— 没有应用接受这些 scheme", action.identifier);
     return NO;
 }
 
@@ -177,11 +210,17 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                     shared = ((id (*)(id, SEL))objc_msgSend)(cls, s);
             }
             /* 别人的单例先确认类型，别把 selector 发到错类上。 */
+            JBSQuickLog(@"截屏：SBScreenShotter cls=%d shared=%d", cls != nil, shared != nil);
             if (shared && [shared respondsToSelector:NSSelectorFromString(@"saveScreenshot")]) {
                 ((void (*)(id, SEL))objc_msgSend)(shared, NSSelectorFromString(@"saveScreenshot"));
+                JBSQuickLog(@"截屏：调用 saveScreenshot");
             } else if (shared && [shared respondsToSelector:NSSelectorFromString(@"saveScreenshot:")]) {
                 ((void (*)(id, SEL, id))objc_msgSend)(shared,
                     NSSelectorFromString(@"saveScreenshot:"), nil);
+                JBSQuickLog(@"截屏：调用 saveScreenshot:");
+            } else {
+                /* 新系统把截图收进 SBScreenShotter 的别的方法里，退到模拟截图键 */
+                JBSQuickLog(@"截屏：SBScreenShotter 没有可用方法");
             }
         };
         [out addObject:shot];

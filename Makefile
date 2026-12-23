@@ -36,6 +36,8 @@ JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 TWEAK_NAME += JiboQuickPrefs
 JiboQuickPrefs_FILES = Prefs/Prefs.m
 JiboQuickPrefs_FRAMEWORKS = Foundation UIKit
+# 设置页直接读 clip.db（不再引用主插件的类），所以要自己链 sqlite3
+JiboQuickPrefs_LIBRARIES = sqlite3
 JiboQuickPrefs_CFLAGS = -fobjc-arc -fobjc-exceptions \
                         -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
                         -Wno-cast-function-type-mismatch

@@ -334,6 +334,8 @@
         return;
     CGPoint p = [g locationInView:self];
     UIView *hit = [self itemViewAtPoint:p];
+    JBSQuickLog(@"环：点击 (%.0f,%.0f) 命中=%@", p.x, p.y,
+                hit ? ((JBSRingItemView *)hit).action.identifier : @"空白");
     if (!hit) {
         /* 点空白 = 取消。这个反馈很重要：用户点歪了要知道是"关掉了"。 */
         if (self.onCancel) self.onCancel();

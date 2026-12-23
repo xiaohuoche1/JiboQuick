@@ -27,7 +27,9 @@ def main():
     if len(packages) != 1:
         raise SystemExit(f'expected exactly one deb in packages/, found {len(packages)}')
 
-    out = Path(f'dist/JiboQuick_1.0.0_{scheme}.deb')
+    # 版本号以 control 为准，别再写死 —— 每次改版本都要改脚本是上一版的坑
+    version = deb_io.control_field(packages[0], 'Version')
+    out = Path(f'dist/JiboQuick_{version}_{scheme}.deb')
     out.parent.mkdir(exist_ok=True)
 
     with tempfile.TemporaryDirectory() as td:
@@ -71,7 +73,7 @@ def main():
             elif order:
                 lines[order[-1]] += '\n' + line
         lines['Architecture'] = SCHEME_ARCH[scheme]
-        lines['Version'] = '1.0.0'
+        lines['Version'] = version
         lines['Package'] = 'com.jiboteng.quick'
         new = '\n'.join(f'{k}: {lines[k]}' for k in order if k in lines) + '\n'
         control.write_text(new)

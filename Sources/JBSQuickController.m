@@ -92,6 +92,9 @@
 #pragma mark - 场景
 
 - (nullable UIWindowScene *)frontScene {
+    /* 第 0 层兜底：我们自己已经建过的窗口最可靠 */
+    if (self.ringWindow.windowScene) return self.ringWindow.windowScene;
+    if (self.handleWindow.windowScene) return self.handleWindow.windowScene;
     UIWindowScene *fallback = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
@@ -382,9 +385,8 @@
         typeof(self) s = weak;
         if (!s) return;
         [s dismissRingCompletion:^{
-            if (!JBSRunQuickAction(a)) {
-                JBSQuickLog(@"环：动作 %@ 执行失败（没有应用能处理）", a.identifier);
-            }
+            BOOL ok = JBSRunQuickAction(a);
+            JBSQuickLog(@"环：动作 %@ 执行结果=%d", a.identifier, ok);
         }];
     };
     ring.onCancel = ^{
@@ -399,6 +401,9 @@
     UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = UIColor.clearColor;
     w.rootViewController = vc;
+    /* 显式给尺寸：容器是 0 尺寸时子视图照样能画出来，
+     * 但 hitTest 走不进去 —— 表现就是"环看得见、点它没反应"。 */
+    vc.view.frame = screen;
     ring.frame = screen;
     [vc.view addSubview:ring];
     w.hidden = NO;

@@ -4,8 +4,52 @@
 #import <objc/message.h>
 #include <dlfcn.h>
 #import "PSListController.h"
-#import "../Sources/JBSClipStore.h"
 #import "../Sources/JBSQuick.h"
+#import <sqlite3.h>
+
+/* 设置页是独立进程（Preferences），**不能**引用主插件的类：
+ * JBSClipStore 只编进 SpringBoard 的 dylib，Preferences 里没有这个符号，
+ * 1.0.0 表现就是整页 "symbol not found in flat namespace '_OBJC_CLASS_$_JBSClipStore'"。
+ * 这里改成直接读同一个 sqlite 文件，功能一样却不跨进程依赖。 */
+static NSString *const kClipDBPath = @"/var/mobile/Library/JiboQuick/clip.db";
+
+static sqlite3 *JBSClipDBOpen(void) {
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(kClipDBPath.fileSystemRepresentation, &db,
+                        SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
+        if (db) sqlite3_close(db);
+        return NULL;
+    }
+    return db;
+}
+
+static NSInteger JBSClipRowCount(void) {
+    sqlite3 *db = JBSClipDBOpen();
+    if (!db) return 0;
+    NSInteger n = 0;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM clips", -1, &st, NULL) == SQLITE_OK
+        && sqlite3_step(st) == SQLITE_ROW) {
+        n = (NSInteger)sqlite3_column_int64(st, 0);
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    return n;
+}
+
+static unsigned long long JBSClipDiskBytes(void) {
+    NSDictionary *attr = [NSFileManager.defaultManager attributesOfItemAtPath:kClipDBPath error:NULL];
+    return attr ? [attr fileSize] : 0;
+}
+
+static BOOL JBSClipDeleteAll(void) {
+    sqlite3 *db = JBSClipDBOpen();
+    if (!db) return NO;
+    BOOL ok = sqlite3_exec(db, "DELETE FROM clips", NULL, NULL, NULL) == SQLITE_OK;
+    if (ok) sqlite3_exec(db, "VACUUM", NULL, NULL, NULL);
+    sqlite3_close(db);
+    return ok;
+}
 
 /* 设置页。
  * 沿用 JiboSplit 已验证的形态：真正的 PreferenceBundle 可执行文件
@@ -265,7 +309,7 @@ static void message(UIViewController *page, NSString *text) {
  * [target performSelector:NSSelectorFromString(action)]。
  * 所以方法名必须和 Root.plist 里的 action 完全一致，且在运行时可见。 */
 - (void)clearClipboard:(id)sender {
-    NSInteger n = [JBSClipStore.shared count];
+    NSInteger n = JBSClipRowCount();
     if (n == 0) { message(self, @"剪贴板历史已经是空的。"); return; }
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"清空剪贴板历史"
                                                               message:[NSString stringWithFormat:
@@ -273,8 +317,11 @@ static void message(UIViewController *page, NSString *text) {
                                                        preferredStyle:UIAlertControllerStyleActionSheet];
     [a addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive
                                        handler:^(UIAlertAction *act) {
-        [JBSClipStore.shared clearAll];
-        message(self, @"已清空。");
+        if (JBSClipDeleteAll()) {
+            message(self, @"已清空。");
+        } else {
+            message(self, @"清空失败：数据库不可写。可以回桌面点环里的剪贴板，在面板里删。");
+        }
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     /* iPad/横屏下 actionSheet 需要 popover 锚点，否则会崩 */
@@ -285,8 +332,8 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)showStats:(id)sender {
-    NSInteger n = [JBSClipStore.shared count];
-    unsigned long long bytes = [JBSClipStore.shared totalBytes];
+    NSInteger n = JBSClipRowCount();
+    unsigned long long bytes = JBSClipDiskBytes();
     message(self, [NSString stringWithFormat:@"共 %ld 条，占用 %.1f KB。\n上限 200 条 / 2 MB，超出后自动淘汰最老的。",
                    (long)n, bytes / 1024.0]);
 }

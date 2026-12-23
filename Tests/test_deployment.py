@@ -48,7 +48,8 @@ def main():
         return m.group(1).strip() if m else ''
 
     check(field('Package') == 'com.jiboteng.quick', f'Package is {field("Package")!r}')
-    check(field('Version') == '1.0.0', f'Version is {field("Version")!r}')
+    check(re.fullmatch(r'\d+\.\d+\.\d+', field('Version')) is not None,
+          f'Version is {field("Version")!r} (want x.y.z)')
     check(field('Architecture') == 'iphoneos-arm64',
           f'Architecture is {field("Architecture")!r} (rootless expected here; '
           f'roothide is rewritten at package time)')

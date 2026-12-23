@@ -74,7 +74,12 @@ def verify(deb_path, scheme):
     arch = deb_io.control_field(deb, 'Architecture')
     assert arch == exp['arch'], f'{scheme}: Architecture {arch!r} != {exp["arch"]!r}'
     assert deb_io.control_field(deb, 'Package') == 'com.jiboteng.quick'
-    assert deb_io.control_field(deb, 'Version') == '1.0.0'
+    # 版本以仓库 control 为准，不要在脚本里再钉一个数字
+    repo_control = Path(__file__).resolve().parent.parent / 'control'
+    want_version = re.search(r'(?m)^Version:\s*(.+)$',
+                             repo_control.read_text()).group(1).strip()
+    assert deb_io.control_field(deb, 'Version') == want_version, \
+        f'Version {deb_io.control_field(deb, "Version")!r} != control {want_version!r}'
     assert '季伯快捷' in deb_io.control_field(deb, 'Name')
 
     # ---- 归档安全
