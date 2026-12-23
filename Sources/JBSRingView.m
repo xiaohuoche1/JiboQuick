@@ -38,7 +38,11 @@
 @implementation JBSRingItemView
 
 - (instancetype)initWithAction:(JBSQuickAction *)action diameter:(CGFloat)d {
-    if ((self = [super initWithFrame:CGRectMake(0, 0, d, d)])) {
+    /* 这里传进来的 "diameter" 现在当行高用：环改成了贴边的列表卡片，
+     * 每一项是一整行（左边图标、右边文字），不再是一个散落的圆。 */
+    CGFloat rowH = d > 40.0 ? d : 54.0;
+    CGFloat rowW = 194.0;
+    if ((self = [super initWithFrame:CGRectMake(0, 0, rowW, rowH)])) {
         _action = action;
         self.backgroundColor = UIColor.clearColor;
         self.isAccessibilityElement = YES;
@@ -47,53 +51,44 @@
 
         _bubble = [[UIView alloc] initWithFrame:self.bounds];
         _bubble.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        _bubble.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.82];
-        _bubble.layer.cornerRadius = d * 0.5;
+        _bubble.backgroundColor = UIColor.clearColor;
+        _bubble.layer.cornerRadius = 12;
         _bubble.layer.cornerCurve = kCACornerCurveContinuous;
-        _bubble.layer.borderWidth = 0.6;
-        _bubble.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.22].CGColor;
         _bubble.userInteractionEnabled = NO;
         [self addSubview:_bubble];
 
-        CGFloat iconSide = d * 0.46;
-        _glyph = [[UIImageView alloc] initWithFrame:CGRectMake((d - iconSide) / 2, (d - iconSide) / 2,
+        CGFloat iconSide = 26.0;
+        CGFloat iconX = 14.0;
+        _glyph = [[UIImageView alloc] initWithFrame:CGRectMake(iconX, (rowH - iconSide) / 2,
                                                                iconSide, iconSide)];
         _glyph.contentMode = UIViewContentModeScaleAspectFit;
-        _glyph.tintColor = UIColor.whiteColor;
+        _glyph.tintColor = [UIColor colorWithWhite:1 alpha:0.96];
         _glyph.userInteractionEnabled = NO;
         if (action.symbol) {
             UIImage *img = [UIImage systemImageNamed:action.symbol];
             if (img) _glyph.image = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         }
+
+        CGFloat textX = iconX + iconSide + 12.0;
+        _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 0, rowW - textX - 12.0, rowH)];
+        _titleLabel.text = action.title;
+        _titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.96];
+        _titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
+        _titleLabel.userInteractionEnabled = NO;
+
         if (!_glyph.image) {
-            /* 老系统缺符号：退回一个汉字，比空白强。
-             * 注意这里不能用 emoji —— emoji 在 tintColor 下不会被染色。 */
-            [_glyph removeFromSuperview];
-            _fallbackLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, d, d)];
-            _fallbackLabel.text = action.fallback.length ? action.fallback
-                                                          : [action.title substringToIndex:1];
-            _fallbackLabel.textColor = UIColor.whiteColor;
-            _fallbackLabel.font = [UIFont systemFontOfSize:d * 0.40 weight:UIFontWeightMedium];
+            /* 老系统没这个符号：用第一个汉字顶替，别留空 */
+            _fallbackLabel = [[UILabel alloc] initWithFrame:CGRectMake(iconX, (rowH - 22) / 2, 26, 22)];
+            NSString *fb = action.fallback.length ? action.fallback : [action.title substringToIndex:1];
+            _fallbackLabel.text = fb;
+            _fallbackLabel.textColor = [UIColor colorWithWhite:1 alpha:0.96];
+            _fallbackLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
             _fallbackLabel.textAlignment = NSTextAlignmentCenter;
             _fallbackLabel.userInteractionEnabled = NO;
             [self addSubview:_fallbackLabel];
         } else {
             [self addSubview:_glyph];
         }
-
-        /* 标题放在气泡下方：环展开后一眼能看清是哪个动作。
-         * 宽度放到 1.7 倍直径，中文两个字也放得下。 */
-        CGFloat tw = d * 1.7;
-        _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake((d - tw) / 2, d + 1, tw, 14)];
-        _titleLabel.text = action.title;
-        _titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.92];
-        _titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
-        _titleLabel.textAlignment = NSTextAlignmentCenter;
-        _titleLabel.userInteractionEnabled = NO;
-        _titleLabel.layer.shadowColor = UIColor.blackColor.CGColor;
-        _titleLabel.layer.shadowOpacity = 0.75;
-        _titleLabel.layer.shadowRadius = 2.5;
-        _titleLabel.layer.shadowOffset = CGSizeZero;
         [self addSubview:_titleLabel];
         self.accessibilityFrame = UIAccessibilityConvertFrameToScreenCoordinates(self.bounds, self);
     }
@@ -112,11 +107,9 @@
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
         self.bubble.backgroundColor = highlighted
-            ? [UIColor colorWithRed:0.20 green:0.52 blue:1.0 alpha:0.95]
-            : [UIColor colorWithWhite:0.10 alpha:0.82];
-        self.bubble.transform = highlighted ? CGAffineTransformMakeScale(1.10, 1.10)
-                                            : CGAffineTransformIdentity;
-        self.titleLabel.alpha = highlighted ? 1.0 : 0.85;
+            ? [UIColor colorWithWhite:1 alpha:0.16]
+            : UIColor.clearColor;
+        self.titleLabel.alpha = highlighted ? 1.0 : 0.92;
     } completion:nil];
     if (highlighted) {
         UIImpactFeedbackGenerator *fb =
@@ -139,7 +132,8 @@
 @property(nonatomic, strong) NSArray<JBSRingItemView *> *itemViews;
 @property(nonatomic, strong) UIView *hub;
 @property(nonatomic, strong) UIView *tray;      /* 环心的"取消"提示 */
-@property(nonatomic, strong) UIView *backdrop;   /* 环的深色托盘，防止图标压在别人界面的文字上 */
+@property(nonatomic, strong) UIView *panel;      /* 贴边的深色玻璃卡片，所有行都在它里面 */
+@property(nonatomic, strong) UIView *dim;        /* 轻轻压暗背景，点一下等于取消 */
 @property(nonatomic) NSInteger highlighted;
 @end
 
@@ -191,26 +185,34 @@
         self.radius = JBSRingRadius(frame.size.width, frame.size.height,
                                     JBSPrefDouble(@"RingRadius", 86.0));
 
-        /* 托盘：一整块深色半透明圆角底板，所有气泡和标题都落在它上面。
-         * 没有它的话，环展开时会直接压在下面 App 的文字上（真机截图里
-         * 图标和"短柄长度"叠在一起，很难看）。 */
-        _backdrop = [[UIView alloc] initWithFrame:CGRectZero];
-        _backdrop.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.46];
-        _backdrop.layer.cornerRadius = 34;
-        _backdrop.layer.cornerCurve = kCACornerCurveContinuous;
-        _backdrop.layer.borderWidth = 0.6;
-        _backdrop.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
-        _backdrop.userInteractionEnabled = NO;
-        _backdrop.alpha = 0.0;
-        [self addSubview:_backdrop];
+        /* 贴边卡片：不再是散落在屏幕上的气泡，也不再是一大块灰板。
+         * 一块窄长的深色玻璃卡片贴着短柄那一侧，行内左图标右文字，
+         * 视觉上就是"从短柄拉出来的一列快捷方式"。 */
+        _dim = [[UIView alloc] initWithFrame:self.bounds];
+        _dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _dim.backgroundColor = UIColor.blackColor;
+        _dim.alpha = 0.0;
+        _dim.userInteractionEnabled = NO;
+        [self addSubview:_dim];
+
+        _panel = [[UIView alloc] initWithFrame:CGRectZero];
+        _panel.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.80];
+        _panel.layer.cornerRadius = 22;
+        _panel.layer.cornerCurve = kCACornerCurveContinuous;
+        _panel.layer.borderWidth = 0.6;
+        _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
+        _panel.layer.shadowColor = UIColor.blackColor.CGColor;
+        _panel.layer.shadowOpacity = 0.35;
+        _panel.layer.shadowRadius = 18;
+        _panel.layer.shadowOffset = CGSizeMake(0, 6);
+        _panel.alpha = 0.0;
+        [self addSubview:_panel];
 
         NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
         for (JBSQuickAction *a in usable) {
             JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:a diameter:diameter];
-            iv.center = anchor;                       /* 起始位置都在环心 */
-            iv.alpha = 0.0;
-            iv.transform = CGAffineTransformMakeScale(0.35, 0.35);
-            [self addSubview:iv];
+            iv.alpha = 1.0;
+            [_panel addSubview:iv];
             [views addObject:iv];
         }
         self.itemViews = views;
@@ -225,6 +227,7 @@
         _hub.layer.borderWidth = 0.5;
         _hub.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.28].CGColor;
         _hub.alpha = 0.0;
+        _hub.hidden = YES;
         _hub.userInteractionEnabled = NO;
         [self addSubview:_hub];
         [self relayoutPositions];
@@ -243,49 +246,28 @@
 /* 计算所有条目落点并写进 _centers。任何尺寸变化都调这个。 */
 - (void)relayoutPositions {
     if (_count <= 0) return;
-    CGFloat itemD = self.itemViews.firstObject.bounds.size.width;
-    CGFloat itemR = itemD * 0.5;
-    UIEdgeInsets safe = self.safeInsets;
-    JBSRingRect avail = JBSRingRectMake(itemR, safe.top + itemR,
-                                        self.bounds.size.width - itemR,
-                                        self.bounds.size.height - safe.bottom - itemR);
-    /* 标题在气泡下方，往下的条目要少留 12pt，否则字会被安全区切掉 */
-    avail.maxY -= 12.0;
-    double base = JBSRingBaseAngle(self.edgeRight ? 1 : 0);
-    double spread = JBSRingSpreadForCount((int)_count, itemD, self.radius);
-    for (NSInteger i = 0; i < _count; i++) {
-        double angle = JBSRingItemAngle(base, spread, (int)i, (int)_count);
-        JBSRingPoint p = JBSRingItemCenter(self.anchor.x, self.anchor.y, self.radius,
-                                           angle, avail);
-        _centers[i] = p;
-    }
-    [self layoutBackdropWithItemDiameter:itemD];
-}
+    CGFloat rowH = self.itemViews.firstObject.bounds.size.height;
+    CGFloat rowW = self.itemViews.firstObject.bounds.size.width;
+    CGFloat padY = 8.0;
+    CGFloat gap = 2.0;
 
-/* 托盘范围 = 所有落点 + 气泡半径 + 下方标题高度，再留 14pt 内边距。 */
-- (void)layoutBackdropWithItemDiameter:(CGFloat)itemD {
-    if (_count <= 0) { self.backdrop.hidden = YES; return; }
-    self.backdrop.hidden = NO;
-    CGFloat r = itemD * 0.5;
-    CGRect u = CGRectNull;
-    for (NSInteger i = 0; i < _count; i++) {
-        CGRect one = CGRectMake(_centers[i].x - r, _centers[i].y - r,
-                                itemD, itemD + 18.0);
-        u = CGRectIsNull(u) ? one : CGRectUnion(u, one);
-    }
-    CGRect hubRect = CGRectMake(self.anchor.x - r, self.anchor.y - r, itemD, itemD);
-    u = CGRectUnion(u, hubRect);
-    u = CGRectInset(u, -14.0, -14.0);
+    CGFloat panelH = padY * 2 + rowH * _count + gap * (_count - 1);
+    CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
+    CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 8.0) : 8.0;
+    CGFloat y = self.anchor.y - panelH * 0.5;
+    CGFloat minY = self.safeInsets.top + 10.0;
+    CGFloat maxY = self.bounds.size.height - self.safeInsets.bottom - panelH - 10.0;
+    if (maxY < minY) maxY = minY;
+    if (y < minY) y = minY;
+    if (y > maxY) y = maxY;
 
-    /* 夹在安全区内，别顶到刘海或小白条 */
-    CGRect bounds = self.bounds;
-    if (u.origin.x < 6) u.origin.x = 6;
-    if (u.origin.y < self.safeInsets.top + 6) u.origin.y = self.safeInsets.top + 6;
-    if (CGRectGetMaxX(u) > bounds.size.width - 6)
-        u.size.width = bounds.size.width - 6 - u.origin.x;
-    if (CGRectGetMaxY(u) > bounds.size.height - self.safeInsets.bottom - 6)
-        u.size.height = bounds.size.height - self.safeInsets.bottom - 6 - u.origin.y;
-    self.backdrop.frame = u;
+    self.panel.frame = CGRectMake(x, y, panelW, panelH);
+    for (NSInteger i = 0; i < _count; i++) {
+        JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
+        iv.frame = CGRectMake(8.0, padY + i * (rowH + gap), rowW, rowH);
+        CGRect inSelf = [iv convertRect:iv.bounds toView:self];
+        _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
+    }
 }
 
 - (void)relayoutWithAnchor:(CGPoint)anchor edgeRight:(BOOL)edgeRight
@@ -304,21 +286,13 @@
 - (void)revealWithProgress:(CGFloat)progress {
     CGFloat p = MAX(0.0, MIN(1.0, progress));
     CGFloat eased = (CGFloat)JBSRingEase(p);
-    self.hub.alpha = eased * 0.9;
-    self.backdrop.alpha = MIN(1.0, eased) * 0.92;
-    for (NSInteger i = 0; i < _count; i++) {
-        JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-        JBSRingPoint c = _centers[i];
-        /* 从环心插值到落点：过冲由 eased>1 提供，落点本身已夹进安全区，
-         * 过冲最多把条目推出 10% 的距离，不会真正离开屏幕。 */
-        CGFloat x = self.anchor.x + (c.x - self.anchor.x) * eased;
-        CGFloat y = self.anchor.y + (c.y - self.anchor.y) * eased;
-        iv.center = CGPointMake(x, y);
-        iv.alpha = MIN(1.0, eased * 1.25);
-        CGFloat s = 0.35 + 0.65 * MIN(1.0, eased);
-        iv.transform = CGAffineTransformMakeScale(s, s);
-    }
-    self.hub.center = self.anchor;
+    CGFloat a = MIN(1.0, eased);
+
+    self.dim.alpha = 0.22 * a;
+    self.panel.alpha = a;
+    /* 从短柄那一侧推进来 22pt，收起时原路退回，像卡片"贴回"边缘 */
+    CGFloat dx = (self.edgeRight ? 1.0 : -1.0) * 22.0 * (1.0 - a);
+    self.panel.transform = CGAffineTransformMakeTranslation(dx, 0);
 }
 
 - (NSInteger)trackFinger:(CGPoint)finger {
