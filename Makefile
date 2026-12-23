@@ -28,7 +28,7 @@ JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore
 JiboQuick_LIBRARIES = sqlite3
 JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions \
                    -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
-                   -Wno-cast-function-type-mismatch
+                  
 JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 
 # ---- 设置页：真正的 PreferenceBundle 可执行文件 ----

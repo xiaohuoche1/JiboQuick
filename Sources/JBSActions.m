@@ -344,45 +344,87 @@ static BOOL JBSSilentWriteState(BOOL want) {
 
 #pragma mark - 录屏
 
-/* 录屏：SpringBoard 里的屏幕录制服务在不同系统版本上类名不一致
- * （SBScreenRecordingService / SBRecordingManager / …），方法名也两套：
- * start/stopRecording 与 start/stopRecordingWithHandler:。
- * 这里按"候选类 → 候选方法"探测，探测不到再退 ReplayKit 的 RPScreenRecorder。
- * 状态自己记：这些服务的回读不可信，读一次取反就会越点越乱（手电那套踩过）。 */
+/* 录屏：iOS 15/16 的录屏按钮在 SpringBoard 里，服务类名各版本不同，
+ * 而且不在 SpringBoard.framework 主二进制里，得先 dlopen 几个私有框架
+ * （1.3.8 就是没 dlopen、也没扫类名，直接落到 ReplayKit，第二次点
+ *  把 SpringBoard 带崩了 —— 所以这里一律不碰 ReplayKit）。
+ * 探测不到任何服务时，把系统里名字带 Record 的类写进日志，下一版按真名接。 */
 static BOOL gJBSRecordingOn = NO;
 static BOOL gJBSRecordingKnown = NO;
+static BOOL gJBSRecordingScanned = NO;
 
+static void JBSOpenRecordingFrameworks(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (NSString *p in @[@"/System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices",
+                              @"/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices",
+                              @"/System/Library/PrivateFrameworks/ControlCenterUI.framework/ControlCenterUI",
+                              @"/System/Library/PrivateFrameworks/ControlCenterUIKit.framework/ControlCenterUIKit"]) {
+            void *h = dlopen(p.UTF8String, RTLD_LAZY);
+            JBSQuickLog(@"录屏：dlopen %@ = %p", p.lastPathComponent, h);
+        }
+    });
+}
+
+/* 拿一个能开/停录制的对象：优先带单例的类，其次类本身（有的类全是类方法）。 */
 static id JBSScreenRecordingService(void) {
     static id cached = nil;
     static BOOL looked = NO;
     if (looked) return cached;
     looked = YES;
-    for (NSString *name in @[@"SBScreenRecordingService", @"SBRecordingManager",
-                             @"SBScreenRecordingManager", @"SBVideoRecordingManager"]) {
+    JBSOpenRecordingFrameworks();
+    NSArray<NSString *> *names = @[@"SBScreenRecordingService", @"SBRecordingManager",
+                                   @"SBScreenRecordingManager", @"SBVideoRecordingManager",
+                                   @"SBScreenRecorder"];
+    for (NSString *name in names) {
         Class c = objc_getClass(name.UTF8String);
-        if (c && [c respondsToSelector:NSSelectorFromString(@"sharedInstance")]) {
-            cached = ((id (*)(id, SEL))objc_msgSend)((id)c, NSSelectorFromString(@"sharedInstance"));
-            if (cached) { JBSQuickLog(@"录屏：单例来自 %@ +sharedInstance", name); return cached; }
+        if (!c) continue;
+        for (NSString *sel in @[@"sharedInstance", @"sharedInstanceIfExists", @"defaultManager"]) {
+            SEL s = NSSelectorFromString(sel);
+            if (![c respondsToSelector:s]) continue;
+            id v = ((id (*)(id, SEL))objc_msgSend)((id)c, s);
+            if (v) { JBSQuickLog(@"录屏：单例来自 %@ +%@", name, sel); cached = v; return cached; }
         }
-        if (c && [c respondsToSelector:NSSelectorFromString(@"sharedInstanceIfExists")]) {
-            cached = ((id (*)(id, SEL))objc_msgSend)((id)c,
-                                                     NSSelectorFromString(@"sharedInstanceIfExists"));
-            if (cached) { JBSQuickLog(@"录屏：单例来自 %@ +sharedInstanceIfExists", name); return cached; }
-        }
+        JBSQuickLog(@"录屏：%@ 存在但没有单例，按类方法试", name);
+        cached = (id)c;
+        return cached;
     }
-    JBSQuickLog(@"录屏：没找到屏幕录制服务");
     return nil;
+}
+
+/* 一次性把系统里名字带 Record 的类记进日志，用于按真名补实现。 */
+static void JBSLogRecordingClassCandidates(void) {
+    if (gJBSRecordingScanned) return;
+    gJBSRecordingScanned = YES;
+    int count = objc_getClassList(NULL, 0);
+    if (count <= 0) return;
+    Class *classes = (Class *)malloc(sizeof(Class) * (size_t)count);
+    if (!classes) return;
+    count = objc_getClassList(classes, count);
+    NSMutableString *hits = [NSMutableString string];
+    NSInteger n = 0;
+    for (int i = 0; i < count && n < 30; i++) {
+        const char *nm = class_getName(classes[i]);
+        if (!nm) continue;
+        NSString *s = [NSString stringWithUTF8String:nm];
+        if (!s.length) continue;
+        if ([s rangeOfString:@"Record"].location == NSNotFound) continue;
+        [hits appendFormat:@"%@ ", s];
+        n++;
+    }
+    free(classes);
+    JBSQuickLog(@"录屏：系统里带 Record 的类（%ld 个）：%@", (long)n, hits);
 }
 
 static BOOL JBSRecordingReadState(void) {
     id svc = JBSScreenRecordingService();
     if (svc) {
-        for (NSString *n in @[@"isRecording", @"recording"]) {
-            SEL s = NSSelectorFromString(n);
+        for (NSString *name in @[@"isRecording", @"recording", @"isScreenRecording"]) {
+            SEL s = NSSelectorFromString(name);
             if (![svc respondsToSelector:s]) continue;
             @try {
                 BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(svc, s);
-                JBSQuickLog(@"录屏：读状态 -%@ = %d", n, v);
+                JBSQuickLog(@"录屏：读状态 %@ = %d", name, v);
                 return v;
             } @catch (id e) { }
         }
@@ -396,72 +438,40 @@ static BOOL JBSRecordingToggle(void) {
         gJBSRecordingKnown = YES;
     }
     BOOL want = !gJBSRecordingOn;
-
-    /* 1) SpringBoard 自己的录制服务 */
     id svc = JBSScreenRecordingService();
-    if (svc) {
-        NSArray<NSString *> *cands = want
-            ? @[@"startRecording", @"startRecordingWithHandler:", @"startRecordingWithCompletion:",
-                @"toggleRecording"]
-            : @[@"stopRecording", @"stopRecordingWithHandler:", @"stopRecordingWithCompletion:",
-                @"toggleRecording"];
-        for (NSString *n in cands) {
-            SEL s = NSSelectorFromString(n);
-            if (![svc respondsToSelector:s]) continue;
-            @try {
-                if ([n hasSuffix:@":"]) {
-                    ((void (*)(id, SEL, id))objc_msgSend)(svc, s, nil);
-                } else {
-                    ((void (*)(id, SEL))objc_msgSend)(svc, s);
-                }
-                gJBSRecordingOn = want;
-                JBSQuickLog(@"录屏：%@ 走 -%@", want ? @"开始" : @"停止", n);
-                return YES;
-            } @catch (id e) {
-                JBSQuickLog(@"录屏：-%@ 抛异常 %@", n, e);
-            }
-        }
-        JBSQuickLog(@"录屏：服务里没有可用方法 —— %@", JBSDumpMethods(object_getClass(svc)));
+    if (!svc) {
+        JBSLogRecordingClassCandidates();
+        JBSQuickLog(@"录屏：没找到屏幕录制服务");
+        return NO;
     }
-
-    /* 2) ReplayKit 兜底（SpringBoard 里也能起录制） */
-    Class rec = objc_getClass("RPScreenRecorder");
-    @try {
-        if (rec && [rec respondsToSelector:NSSelectorFromString(@"sharedRecorder")]) {
-            id r = ((id (*)(id, SEL))objc_msgSend)((id)rec,
-                                                   NSSelectorFromString(@"sharedRecorder"));
-            if (r) {
-                if (want) {
-                    SEL st = NSSelectorFromString(@"startRecordingWithHandler:");
-                    if ([r respondsToSelector:st]) {
-                        ((void (*)(id, SEL, id))objc_msgSend)(r, st, nil);
-                        gJBSRecordingOn = YES;
-                        JBSQuickLog(@"录屏：ReplayKit 开始");
-                        return YES;
-                    }
-                } else {
-                    SEL sp = NSSelectorFromString(@"stopRecordingWithHandler:");
-                    if ([r respondsToSelector:sp]) {
-                        ((void (*)(id, SEL, id))objc_msgSend)(r, sp, nil);
-                        gJBSRecordingOn = NO;
-                        JBSQuickLog(@"录屏：ReplayKit 停止");
-                        return YES;
-                    }
-                    SEL sp2 = NSSelectorFromString(@"stopRecording");
-                    if ([r respondsToSelector:sp2]) {
-                        ((void (*)(id, SEL))objc_msgSend)(r, sp2);
-                        gJBSRecordingOn = NO;
-                        JBSQuickLog(@"录屏：ReplayKit stopRecording");
-                        return YES;
-                    }
-                }
+    BOOL isClass = object_isClass(svc);
+    NSArray<NSString *> *methods = want
+        ? @[@"startRecording", @"startRecordingWithHandler:", @"startRecordingWithCompletion:",
+            @"toggleRecording"]
+        : @[@"stopRecording", @"stopRecordingWithHandler:", @"stopRecordingWithCompletion:",
+            @"toggleRecording"];
+    for (NSString *name in methods) {
+        SEL s = NSSelectorFromString(name);
+        BOOL has = isClass ? [(Class)svc respondsToSelector:s]
+                           : [svc respondsToSelector:s];
+        if (!has) continue;
+        @try {
+            if ([name hasSuffix:@":"]) {
+                ((void (*)(id, SEL, id))objc_msgSend)(svc, s, nil);
+            } else {
+                ((void (*)(id, SEL))objc_msgSend)(svc, s);
             }
+            gJBSRecordingOn = want;
+            JBSQuickLog(@"录屏：%@ 走 -%@（%@）", want ? @"开始" : @"停止", name,
+                        isClass ? @"类方法" : @"实例方法");
+            return YES;
+        } @catch (id e) {
+            JBSQuickLog(@"录屏：-%@ 抛异常 %@", name, e);
         }
-    } @catch (id e) {
-        JBSQuickLog(@"录屏：ReplayKit 抛异常 %@", e);
     }
-
-    JBSQuickLog(@"录屏：没有可用接口");
+    JBSQuickLog(@"录屏：服务没有可用方法 —— %@",
+                JBSDumpMethods(isClass ? (Class)svc : object_getClass(svc)));
+    JBSLogRecordingClassCandidates();
     return NO;
 }
 
@@ -632,7 +642,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:torch];
     }
 
-    /* 7. 录屏 —— 系统录制服务 + ReplayKit 兜底，状态自己记。 */
+    /* 7. 录屏 —— 系统录制服务（含 dlopen 私有框架 + 类名探测），状态自己记。 */
     if (JBSQuickPrefBool(@"ActionRecord", YES)) {
         JBSQuickAction *record = [JBSQuickAction actionWithIdentifier:@"record"
                                                                 title:@"录屏"

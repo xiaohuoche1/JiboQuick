@@ -846,6 +846,7 @@ static BOOL JBSShowOrderPicker(UIViewController *page, NSArray<NSString *> *sele
 
     JBSOrderPickerController *picker = [JBSOrderPickerController new];
     picker.rows = JBSOrderRowsFromPrefs();
+    JBSPrefsLog(@"排序面板：打开 %lu 项", (unsigned long)picker.rows.count);
     picker.onDone = onDone;
     picker.view.frame = w.bounds;
     picker.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -1155,7 +1156,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.8";
+    if (!ver.length) ver = @"1.3.9";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
