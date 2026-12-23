@@ -64,6 +64,11 @@ static BOOL JBSClipDeleteAll(void) {
 
 static NSString *const kDomain = @"com.jiboteng.quick";
 
+/* 赞助解锁：与主 dylib 共用同一份 JBSLicense.m（各编一份，无跨进程符号依赖）。 */
+extern BOOL JBSLicenseIsUnlocked(void);
+extern void JBSLicenseSetUnlocked(BOOL on);
+extern BOOL JBSLicenseCheckCode(NSString *input);
+
 /* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
  * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
  * symbol not found in flat namespace '_JBSQuickPrefBool'，设置页直接打不开。 */
@@ -482,7 +487,7 @@ static void JBSBuildSections(void) {
     }
 }
 
-/* 顶部信息区：图标 + 名称 + 版本 + 一段精简介绍 + 一张面板实拍缩略图。
+/* 顶部信息区：图标 + 名称 + 版本 + 一段精简介绍。
  * 纯 frame 布局，不用约束，免得又碰上这个宿主里不工作的那套。
  * 介绍文字刻意压到两句，剩下的细节交给下面的分组开关去自解释。 */
 static UIView *JBSHeaderViewFor(CGFloat width) {
@@ -509,7 +514,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.4"];
+                ver.length ? ver : @"1.2.5"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -526,24 +531,6 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     d.numberOfLines = 0;
     [h addSubview:d];
     y += dh + 12;
-
-    /* 面板实拍：横向铺满，居中裁切，只保留中间几行，避免整个面板把首屏全吃掉。 */
-    UIImage *shot = [UIImage imageNamed:@"JiboQuickPanel.png"
-                              inBundle:panelBundle()
-         compatibleWithTraitCollection:nil];
-    if (shot) {
-        CGFloat iw = width - pad * 2, ih = 196.0;
-        UIImageView *pv = [[UIImageView alloc] initWithFrame:CGRectMake(pad, y, iw, ih)];
-        pv.image = shot;
-        pv.contentMode = UIViewContentModeScaleAspectFill;
-        pv.clipsToBounds = YES;
-        pv.layer.cornerRadius = 12;
-        pv.layer.borderWidth = 0.5;
-        pv.layer.borderColor = UIColor.separatorColor.CGColor;
-        [h addSubview:pv];
-        y += ih;
-    }
-    y += 14;
 
     h.frame = CGRectMake(0, 0, width, y);
     return h;
@@ -868,6 +855,103 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
 
 #pragma mark - 赞助与帮助
 
+static UITextField *gJBSLicenseField;
+static UILabel *gJBSLicenseError;
+
+- (void)jbsImpl_activateLicense:(id)sender {
+    if (JBSLicenseIsUnlocked()) {
+        message(self, @"已解锁，全部功能已启用。\n重装或换设备后再次输入解锁码即可。");
+        return;
+    }
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, inner = cw - pad * 2, y = pad;
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 22)];
+    t.text = @"赞助解锁";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 22 + 10;
+
+    NSString *hintText = @"赞助后向作者领取解锁码，输入即可启用全部功能，\n注销桌面一次后生效。";
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 0)];
+    hint.text = hintText;
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.numberOfLines = 0;
+    CGFloat hh = JBSLabelHeight(hintText, inner, hint.font);
+    hint.frame = CGRectMake(pad, y, inner, hh);
+    [card addSubview:hint];
+    y += hh + 14;
+
+    gJBSLicenseField = [[UITextField alloc] initWithFrame:CGRectMake(pad, y, inner, 44)];
+    gJBSLicenseField.placeholder = @"JIBO-XXXX-XXXX-XXXX";
+    gJBSLicenseField.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    gJBSLicenseField.autocorrectionType = UITextAutocorrectionTypeNo;
+    gJBSLicenseField.borderStyle = UITextBorderStyleRoundedRect;
+    gJBSLicenseField.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular];
+    gJBSLicenseField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 8, 0)];
+    gJBSLicenseField.leftViewMode = UITextFieldViewModeAlways;
+    [card addSubview:gJBSLicenseField];
+    y += 44 + 6;
+
+    gJBSLicenseError = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 18)];
+    gJBSLicenseError.text = @"";
+    gJBSLicenseError.font = [UIFont systemFontOfSize:12.5];
+    gJBSLicenseError.textColor = UIColor.systemRedColor;
+    gJBSLicenseError.hidden = YES;
+    [card addSubview:gJBSLicenseError];
+    y += 18 + 10;
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, y, cw, 0.5)];
+    line.backgroundColor = UIColor.separatorColor;
+    [card addSubview:line];
+
+    CGFloat bw = cw / 2;
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(0, y, bw, 46);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:16];
+    [cancel addTarget:self action:@selector(jbsDismissOverlay)
+     forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:cancel];
+
+    UIButton *ok = [UIButton buttonWithType:UIButtonTypeSystem];
+    ok.frame = CGRectMake(bw, y, bw, 46);
+    [ok setTitle:@"解锁" forState:UIControlStateNormal];
+    ok.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [ok addTarget:self action:@selector(jbsLicenseConfirm:)
+     forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:ok];
+
+    UIView *div = [[UIView alloc] initWithFrame:CGRectMake(bw, y + 8, 0.5, 30)];
+    div.backgroundColor = UIColor.separatorColor;
+    [card addSubview:div];
+
+    JBSCardFinish(card, y + 46);
+    [gJBSLicenseField becomeFirstResponder];
+}
+
+- (void)jbsLicenseConfirm:(UIButton *)sender {
+    NSString *code = gJBSLicenseField.text ?: @"";
+    if (JBSLicenseCheckCode(code)) {
+        JBSLicenseSetUnlocked(YES);
+        JBSCloseOverlay();
+        gJBSLicenseField = nil;
+        gJBSLicenseError = nil;
+        message(self, @"解锁成功！注销桌面（respring）后全部功能生效。");
+    } else {
+        JBSPrefsLog(@"解锁码无效：%@", code);
+        gJBSLicenseError.hidden = NO;
+        gJBSLicenseError.text = @"解锁码无效，请核对后重试。";
+        gJBSLicenseField.layer.borderColor = UIColor.systemRedColor.CGColor;
+    }
+}
+
 /* 赞助面板：沿用原来那套"蒙层 + 圆角卡片 + 约束"的结构，
  * 但去掉收款码图片，改成一段说明加两个按钮。
  * 唯一的差别是不用 presentViewController —— 这个宿主里 present 出来的
@@ -905,10 +989,21 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:title];
 
+    UIImage *qrImg = [UIImage imageNamed:@"SponsorQR.png"
+                               inBundle:panelBundle()
+          compatibleWithTraitCollection:nil];
+    UIImageView *qr = [[UIImageView alloc] initWithImage:qrImg];
+    qr.contentMode = UIViewContentModeScaleAspectFit;
+    qr.layer.cornerRadius = 10.0;
+    qr.layer.masksToBounds = YES;
+    qr.translatesAutoresizingMaskIntoConstraints = NO;
+    if (qrImg) [card addSubview:qr];
+
     UILabel *hint = [UILabel new];
-    hint.text = @"插件免费、无广告、不收集任何数据。\n"
-                 "如果它帮你省了事，愿意请作者喝杯饮料随时欢迎；\n"
-                 "不赞助也完全不影响任何功能。";
+    BOOL unlocked = JBSLicenseIsUnlocked();
+    hint.text = unlocked
+        ? @"当前状态：已解锁，全部功能已启用。\n感谢支持，插件不收集任何数据。"
+        : @"赞助后向作者领取解锁码，在「输入赞助解锁码」处填写即可启用全部功能。\n插件不收集任何数据，解锁码不绑定设备。";
     hint.font = [UIFont systemFontOfSize:13];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;
@@ -962,7 +1057,11 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
         [hint.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
         [hint.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20.0],
 
-        [copy.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:18.0],
+        [qr.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:12.0],
+        [qr.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [qr.widthAnchor constraintEqualToConstant:186.0],
+        [qr.heightAnchor constraintEqualToConstant:252.0],
+        [copy.topAnchor constraintEqualToAnchor:qr.bottomAnchor constant:14.0],
         [copy.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18.0],
         [copy.heightAnchor constraintEqualToConstant:44.0],
 
@@ -1016,7 +1115,8 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
 }
 
 - (void)jbsImpl_joinQQGroup:(id)sender {
-    message(self, @"QQ 群：934601686\n点下面「复制群号」，粘到 QQ 里搜一下就进来了。");
+    /* 点这一行就直接把 QQ 拉到群名片，不再先弹一句提示。 */
+    [self jbsImpl_openQQGroup];
 }
 
 #pragma mark - 状态
@@ -1113,6 +1213,17 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
         [self jbsImpl_showSponsor:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 showSponsor 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)activateLicense:(id)sender {
+    JBSPrefsLog(@"动作 activateLicense 开始");
+    @try {
+        [self jbsImpl_activateLicense:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 activateLicense 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }

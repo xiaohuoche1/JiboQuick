@@ -101,8 +101,9 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '查看运行日志', 'action': 'showLog'},
 
     {'cell': 'PSGroupCell', 'label': '说明与帮助',
-     'footerText': '季伯快捷 · 由 季伯腾 制作。赞助完全自愿，不影响任何功能。QQ群：934601686。'},
+     'footerText': '季伯快捷 · 由 季伯腾 制作。赞助后输入解锁码启用全部功能；QQ群：934601686。'},
     {'cell': 'PSButtonCell', 'label': '使用说明', 'action': 'showGuide'},
+    {'cell': 'PSButtonCell', 'label': '输入赞助解锁码', 'action': 'activateLicense'},
     {'cell': 'PSButtonCell', 'label': '支持作者（赞助 / 反馈）', 'action': 'showSponsor'},
     {'cell': 'PSButtonCell', 'label': '加入 QQ 群 934601686', 'action': 'joinQQGroup'},
 ]
@@ -180,6 +181,7 @@ Description: 季伯快捷 —— 屏幕边缘一根短柄，点开是贴边的�
  扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电，一列点哪个执行哪个。
  短柄点按呼出，长按换边，上下拖动调位置，重启后仍记得。
  剪贴板历史常驻记录纯文本与链接，左滑可固定或删除。
+ 赞助解锁：在设置页输入赞助解锁码启用全部功能。
  适配 iOS 15.0 - 17.3.1，无根（Dopamine 等）/ 隐根（roothide）双包可选。
 Maintainer: 季伯腾
 Author: 季伯腾
