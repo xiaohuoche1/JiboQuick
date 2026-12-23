@@ -9,8 +9,8 @@
 //  1) SpringBoard 里不能用 presentViewController —— 所有浮层一律自绘挂窗口。
 //  2) 不能靠 renderInContext / drawViewHierarchy 抓前台 App 的画面：
 //     别的进程的内容在 CALayerHost 里，那些 API 抓出来是空的。
-//     这里走 UIKit 私有的 _UIRenderDisplay（dlsym 拿，符号不存在就不调），
-//     拿不到图就退回系统截图，绝不让功能静默失败。
+//     这里在 SSScreenCapturer 上找返回 UIImage 的方法（签名可校验），
+//     拿不到图就退回系统截图，绝不让功能静默失败，也绝不再调私有 C 函数。
 //
 
 #import "JBSQuick.h"
@@ -22,28 +22,60 @@
 
 #pragma mark - 取图
 
-/* UIKit 私有：把当前显示渲染成 CGImage。
- * 签名 CGImageRef _UIRenderDisplay(CGImageRef *out, CGRect rect, CGFloat scale)，
- * 符号不存在时一律不调用（dlsym 为 NULL 直接返回），避免某些系统上崩。 */
-typedef CGImageRef (*JBSRenderDisplayFn)(CGImageRef *, CGRect, CGFloat);
+/* 取屏幕图像：只走 Objective-C 方法，绝不直接调私有 C 函数。
+ * 1.3.14 用 _UIRenderDisplay 取图，真机点保存直接把 SpringBoard 带崩了，
+ * 那条路是 C 函数、签名对不上就是内存踩坏，没有任何办法兜住。
+ * 这里改成在 SSScreenCapturer 上找"返回对象、无参、名字带 image/snapshot"
+ * 的方法：方法签名能校验返回类型，拿到的对象还要再判是不是 UIImage。 */
+static UIImage *JBSGrabScreenImage(void) {
+    static BOOL dumped = NO;
+    Class cls = objc_getClass("SSScreenCapturer");
+    if (!cls) {
+        dlopen("/System/Library/PrivateFrameworks/ScreenshotService.framework/ScreenshotService",
+               RTLD_NOW);
+        cls = objc_getClass("SSScreenCapturer");
+    }
+    if (!cls) return nil;
 
-static CGImageRef JBSRenderDisplayImage(void) {
-    static JBSRenderDisplayFn fn = NULL;
-    static BOOL looked = NO;
-    if (!looked) {
-        looked = YES;
-        fn = (JBSRenderDisplayFn)dlsym(RTLD_DEFAULT, "_UIRenderDisplay");
-        JBSQuickLog(@"区域截图：_UIRenderDisplay=%p", fn);
+    id target = nil;
+    for (NSString *selName in @[@"sharedInstance", @"mainScreenCapturer",
+                                @"sharedScreenCapturer", @"defaultCapturer"]) {
+        SEL sel = NSSelectorFromString(selName);
+        if (![(id)cls respondsToSelector:sel]) continue;
+        target = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel);
+        if (target) break;
     }
-    if (!fn) return NULL;
-    CGImageRef img = NULL;
-    @try {
-        fn(&img, UIScreen.mainScreen.bounds, UIScreen.mainScreen.scale);
-    } @catch (id e) {
-        JBSQuickLog(@"区域截图：_UIRenderDisplay 抛异常 %@", e);
-        return NULL;
+    if (!target) target = (id)cls;
+
+    unsigned int n = 0;
+    Method *ms = class_copyMethodList(object_getClass(target), &n);
+    if (!dumped && ms) {
+        dumped = YES;
+        NSMutableString *names = [NSMutableString string];
+        for (unsigned int i = 0; i < n; i++) [names appendFormat:@"%s ", sel_getName(method_getName(ms[i]))];
+        JBSQuickLog(@"区域截图：SSScreenCapturer 方法 = %@", names);
     }
-    return img;
+    UIImage *found = nil;
+    for (unsigned int i = 0; i < n && !found; i++) {
+        SEL sel = method_getName(ms[i]);
+        NSString *name = NSStringFromSelector(sel).lowercaseString;
+        if (!([name containsString:@"image"] || [name containsString:@"snapshot"])) continue;
+        char ret[16] = {0};
+        method_getReturnType(ms[i], ret, sizeof(ret));
+        if (ret[0] != '@') continue;
+        if (method_getNumberOfArguments(ms[i]) != 2) continue;   /* 只要无参的 */
+        @try {
+            id r = ((id (*)(id, SEL))objc_msgSend)(target, sel);
+            if ([r isKindOfClass:UIImage.class]) {
+                found = r;
+                JBSQuickLog(@"区域截图：取图走 -%@", name);
+            }
+        } @catch (id e) {
+            JBSQuickLog(@"区域截图：-%@ 抛异常 %@", name, e);
+        }
+    }
+    if (ms) free(ms);
+    return found;
 }
 
 static void JBSTriggerSystemShot(void) {
@@ -64,9 +96,42 @@ static void JBSTriggerSystemShot(void) {
     }
 }
 
-/* 按屏幕坐标的选框裁剪；比例按图像实际尺寸换算，不假设等于屏幕 pt。 */
-static UIImage *JBSCropToRect(CGImageRef cg, CGRect rect, CGSize screen) {
-    if (!cg || screen.width <= 0 || screen.height <= 0) return nil;
+/* 第二手：把当前 scene 里 SpringBoard 自己的窗口按层级画下来。
+ * 桌面、设置页、面板这些场景是完整的（都在本进程里渲染）；
+ * 前台是别的 App 时只有本进程的层，内容会缺，但至少不崩、也有东西可存。
+ * 只用公开的 drawViewHierarchyInRect，不碰任何私有 C 函数。 */
+static UIImage *JBSRenderSceneWindows(CGSize screen) {
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+    fmt.scale = UIScreen.mainScreen.scale;
+    fmt.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:screen
+                                                                              format:fmt];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        NSArray<UIWindow *> *windows = nil;
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+            if (![s isKindOfClass:UIWindowScene.class]) continue;
+            if (s.activationState != UISceneActivationStateForegroundActive) continue;
+            windows = ((UIWindowScene *)s).windows;
+            break;
+        }
+        NSArray<UIWindow *> *sorted = [windows sortedArrayUsingComparator:
+            ^NSComparisonResult(UIWindow *a, UIWindow *b) {
+                if (a.windowLevel == b.windowLevel) return NSOrderedSame;
+                return a.windowLevel < b.windowLevel ? NSOrderedAscending : NSOrderedDescending;
+            }];
+        for (UIWindow *w in sorted) {
+            if (w.hidden || w.alpha < 0.01) continue;
+            [w drawViewHierarchyInRect:w.bounds afterScreenUpdates:NO];
+        }
+    }];
+}
+
+/* 按屏幕坐标的选框裁剪；比例按图像实际尺寸和屏幕 pt 换算，不假设等于 pts*scale。
+ * 入参是 UIImage，先转 CGImage 再切，切完再包回 UIImage。 */
+static UIImage *JBSCropFromImage(UIImage *src, CGRect rect, CGSize screen) {
+    if (!src || screen.width <= 0 || screen.height <= 0) return nil;
+    CGImageRef cg = src.CGImage;
+    if (!cg) return nil;
     CGFloat sx = (CGFloat)CGImageGetWidth(cg) / screen.width;
     CGFloat sy = (CGFloat)CGImageGetHeight(cg) / screen.height;
     CGRect px = CGRectMake(rect.origin.x * sx, rect.origin.y * sy,
@@ -75,8 +140,7 @@ static UIImage *JBSCropToRect(CGImageRef cg, CGRect rect, CGSize screen) {
     if (px.size.width < 1 || px.size.height < 1) return nil;
     CGImageRef crop = CGImageCreateWithImageInRect(cg, px);
     if (!crop) return nil;
-    UIImage *img = [UIImage imageWithCGImage:crop scale:UIScreen.mainScreen.scale
-                                 orientation:UIImageOrientationUp];
+    UIImage *img = [UIImage imageWithCGImage:crop scale:src.scale orientation:src.imageOrientation];
     CGImageRelease(crop);
     return img;
 }
@@ -284,9 +348,12 @@ static JBSRegionShotPanel *gShotPanel = nil;
     /* 先把选框和遮罩撤掉，等一帧再抓图 —— 否则框和黑罩会一起被截进去 */
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        CGImageRef full = JBSRenderDisplayImage();
-        UIImage *cropped = full ? JBSCropToRect(full, rect, screen) : nil;
-        if (full) CGImageRelease(full);
+        UIImage *full = JBSGrabScreenImage();
+        if (!full) {
+            full = JBSRenderSceneWindows(screen);
+            JBSQuickLog(@"区域截图：抓图退到窗口渲染（%@）", full ? @"有成图" : @"也没成");
+        }
+        UIImage *cropped = JBSCropFromImage(full, rect, screen);
 
         if (!cropped) {
             [[JBSQuickController shared] restoreHandleAfterRegionShot];
@@ -314,10 +381,18 @@ static JBSRegionShotPanel *gShotPanel = nil;
 }
 
 - (void)closeUIKeepHandleHidden {
-    gShotPanel = nil;
     UIWindow *w = gShotWindow;
     gShotWindow = nil;
     w.hidden = YES;
+    /* 不要在抬手/回调里立刻把 window 和自身释放掉 —— 手势和动画还挂着引用，
+     * 当场置 nil 是这类"点一下就注销"的经典死法。留 2 秒自然退场。 */
+    JBSRegionShotPanel *panel = gShotPanel;
+    gShotPanel = nil;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        (void)panel;
+        (void)w;
+    });
 }
 
 @end
