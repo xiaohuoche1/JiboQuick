@@ -120,11 +120,16 @@ add_plist(BUNDLE_DIR + '/Info.plist', {
     'NSPrincipalClass': PREFS_CLASS,
 })
 
+# 入口只给 bundle，不写 detail / isController。
+# 写了 detail，注入的 PreferenceLoader 会在 -[PSListController controllerForSpecifier:]
+# 里拿这条老路径自己 NSClassFromString 再实例化；在 roothide + 一堆设置页插件
+# 同进程注入的环境下，这条路径会给一个不完整的对象发消息，落成
+# "doesNotRecognizeSelector → SIGABRT"，表现就是点"季伯快捷"整页闪退。
+# 只给 bundle，Preferences 按 bundle 的 NSPrincipalClass 建控制器 —— 这是第三方
+# 设置面板通用的那条路。
 add_plist(ENTRY_DIR + '/JiboQuick.plist', {'entry': {
     'bundle': 'JiboQuickPrefs',
     'cell': 'PSLinkCell',
-    'detail': PREFS_CLASS,
-    'isController': True,
     'label': '季伯快捷',
     'icon': ICON + '.png',
 }})

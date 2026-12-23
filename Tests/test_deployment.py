@@ -66,11 +66,21 @@ def main():
     # ---- 3) PreferenceLoader 入口
     entry = plistlib.loads(ENTRY.read_bytes())['entry']
     check(entry.get('bundle') == 'JiboQuickPrefs', f'entry bundle = {entry.get("bundle")!r}')
-    check(entry.get('isController') is True, 'entry isController must be true')
     info = plistlib.loads((BUNDLE / 'Info.plist').read_bytes())
-    check(entry.get('detail') == info.get('NSPrincipalClass'),
-          f'entry detail {entry.get("detail")!r} != Info NSPrincipalClass '
-          f'{info.get("NSPrincipalClass")!r} — settings page would open blank')
+    # 两种写法都合法，但只能二选一：
+    #   a) 老写法 detail + isController（PreferenceLoader 自己实例化）
+    #   b) 通用写法只给 bundle（Preferences 按 NSPrincipalClass 实例化）
+    # 现在的约定是 b：a 在 roothide 上会给不完整的对象发消息，一点行就闪退。
+    if entry.get('detail'):
+        check(entry.get('isController') is True,
+              'entry with detail must also set isController')
+        check(entry.get('detail') == info.get('NSPrincipalClass'),
+              f'entry detail {entry.get("detail")!r} != Info NSPrincipalClass')
+    else:
+        check(not entry.get('isController'),
+              'entry without detail must not set isController')
+        check(bool(info.get('NSPrincipalClass')),
+              'bundle Info.plist must declare NSPrincipalClass when entry has no detail')
     check(entry.get('bundle') == BUNDLE.name.replace('.bundle', ''),
           f'entry bundle {entry.get("bundle")!r} must match directory {BUNDLE.name}')
     icon_name = entry.get('icon', '')
