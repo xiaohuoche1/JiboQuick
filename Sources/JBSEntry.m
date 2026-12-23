@@ -4,9 +4,6 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <sys/sysctl.h>
 
-/* 赞助解锁：未授权时主 dylib 不注册通知、不挂短柄与面板。 */
-extern BOOL JBSLicenseIsUnlocked(void);
-
 /* 偏好变更：Darwin 通知从设置页发过来，立刻重读并重排。 */
 static void prefsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                          const void *object, CFDictionaryRef info) {
@@ -40,13 +37,6 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
          * 否则会在 App 里建窗口，表现是"App 里莫名多一根短柄"。 */
         NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
         if (![bundle isEqualToString:@"com.apple.springboard"]) return;
-
-        /* 赞助门控：未填有效解锁码，核心功能一律不挂载。
-         * 解锁在设置页填码后写偏好，需 respring 一次本 dylib 才会重新读到。 */
-        if (!JBSLicenseIsUnlocked()) {
-            JBSQuickLog(@"=== 季伯快捷未授权：跳过挂载（等待解锁码） ===");
-            return;
-        }
 
         JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.2.5");
 
