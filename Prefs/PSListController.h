@@ -5,6 +5,7 @@
 /* 只做编译期声明：PSListController 属于 Preferences framework，
  * 运行时由 dyld 解析。不声明 ivar，避免假设私有布局。 */
 @interface PSListController : UIViewController
+- (id)initForContentSize:(CGSize)size;
 - (NSArray *)loadSpecifiersFromPlistName:(NSString *)name target:(id)target;
 - (NSArray *)specifiers;
 - (void)setSpecifiers:(NSArray *)specifiers;

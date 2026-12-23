@@ -91,6 +91,19 @@ static void JBSPrefsLog(NSString *fmt, ...) {
     }
 }
 
+/* PreferenceLoader / Preferences 在别的进程里给我们发消息，任何未捕获异常
+ * 都等于"设置页点一下就闪退、还查不到原因"。这里装一个兜底：
+ * 崩溃前把异常名、原因（含 unrecognized selector 的目标对象和 selector）
+ * 和调用栈写进 quick.log，用户下次能在「查看运行日志」里看到。 */
+static void JBSPrefsUncaught(NSException *e) {
+    JBSPrefsLog(@"未捕获异常 %@：%@", e.name, e.reason);
+    JBSPrefsLog(@"栈：%@", [e.callStackSymbols componentsJoinedByString:@" | "]);
+}
+
+__attribute__((constructor)) static void JBSPrefsInstallCrashLogger(void) {
+    NSSetUncaughtExceptionHandler(&JBSPrefsUncaught);
+}
+
 static NSString *JBSSegmentDomain(id specifier) {
     NSString *d = [specifier propertyForKey:@"defaults"];
     return d.length ? d : kDomain;
@@ -353,6 +366,25 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 @implementation JBSQuickPrefsController
+
+/* 最后一道保险：万一 Preferences 给我们发了一个没实现的方法，
+ * 默认实现是抛 NSException → 进程直接 abort（就是"设置页点一下闪退"）。
+ * 这里只记日志、不抛，页面还能继续用；日志里带 selector 名，方便事后补实现。 */
+- (void)doesNotRecognizeSelector:(SEL)aSelector {
+    JBSPrefsLog(@"忽略未实现的方法 -%@", NSStringFromSelector(aSelector));
+}
+
+/* 这两条只为留痕：真机日志里出现哪一条，就能确认 Preferences 是用哪条路
+ * 建的控制器。两条都没有却仍闪退，说明消息根本不是发给我们的。 */
+- (instancetype)init {
+    if ((self = [super init])) JBSPrefsLog(@"控制器 -init");
+    return self;
+}
+
+- (instancetype)initForContentSize:(CGSize)size {
+    if ((self = [super initForContentSize:size])) JBSPrefsLog(@"控制器 -initForContentSize");
+    return self;
+}
 
 - (NSArray *)specifiers {
     if (!gJBSSpecifiers) {
