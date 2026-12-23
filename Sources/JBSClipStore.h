@@ -41,9 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)touchEntry:(JBSClipEntry *)entry;
 
 /* 删除。 */
-- (void)deleteEntry:(int64_t)entryId;
+- (BOOL)deleteEntry:(int64_t)entryId;
 /* 固定/取消固定。固定项不参与淘汰。 */
-- (void)setPinned:(BOOL)pinned entryId:(int64_t)entryId;
+- (BOOL)setPinned:(BOOL)pinned entryId:(int64_t)entryId;
 - (void)clearAll;
 
 /* 统计，用于设置页显示。 */

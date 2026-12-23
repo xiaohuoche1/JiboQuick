@@ -199,8 +199,20 @@ forControlEvents:UIControlEventTouchUpInside];
     UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                                       title:@"删除"
                                                                     handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) {
-        [JBSClipStore.shared deleteEntry:e.entryId];
+        BOOL ok = [JBSClipStore.shared deleteEntry:e.entryId];
         [weak reload];
+        /* 删完再查一遍：还在就说明这次写库没落盘，明确告诉用户，
+         * 不要让人以为"点了没反应"。 */
+        if (!ok) {
+            for (JBSClipEntry *x in weak.entries) {
+                if (x.entryId == e.entryId) {
+                    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+                    [fb notificationOccurred:UINotificationFeedbackTypeError];
+                    JBSQuickLog(@"剪贴板：删除后仍在列表里 id=%lld", e.entryId);
+                    break;
+                }
+            }
+        }
         done(YES);
     }];
     UIContextualAction *pin = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
@@ -212,7 +224,9 @@ forControlEvents:UIControlEventTouchUpInside];
         done(YES);
     }];
     pin.backgroundColor = UIColor.systemBlueColor;
-    return [UISwipeActionsConfiguration configurationWithActions:@[del, pin]];
+    UISwipeActionsConfiguration *cfg = [UISwipeActionsConfiguration configurationWithActions:@[del, pin]];
+    cfg.performsFirstActionWithFullSwipe = YES;   /* 一滑到底直接删，少一次点击 */
+    return cfg;
 }
 
 @end
