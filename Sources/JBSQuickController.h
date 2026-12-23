@@ -25,6 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)endScreenshotHiding;
 - (BOOL)screenshotHidingEnabled;
 
+/* 锁屏状态变化（由 JBSEntry 的 Darwin 通知转进来）。 */
+- (void)handleLockStateChanged;
+- (void)startHandleKeeper;
+
 /* 区域截屏用：不管 HideOnScreenshot 开关怎么设，都强制收起/恢复短柄。
  * 选区的画面里出现一根短柄，用户会当成 bug。 */
 - (void)hideHandleForRegionShot;

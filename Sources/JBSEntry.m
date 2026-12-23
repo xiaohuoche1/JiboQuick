@@ -21,8 +21,7 @@ static void prefsChanged(CFNotificationCenterRef center, void *observer, CFStrin
 static void lockStateChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                              const void *object, CFDictionaryRef info) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        JBSQuickLog(@"锁屏状态变化，重排短柄");
-        [[JBSQuickController shared] refreshHandle];
+        [[JBSQuickController shared] handleLockStateChanged];
     });
 }
 
@@ -48,7 +47,7 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
             return;
         }
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.18");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.20");
 
         /* 立刻（不等 3 秒后的 install）注册 dyld 镜像回调：
          * 录屏入口 RPDaemonProxyHook 的实例是 SpringBoard 启动时自己 new 的，

@@ -158,7 +158,8 @@ static NSString *JBSShotPath(void) {
 #pragma mark - 轻提示
 
 /* 这个宿主里 UIAlertController 经常不显示，提示一律自绘。 */
-static void JBSShotToast(NSString *text) {
+/* 全插件共用的一条轻提示（窗口自绘，不走 presentViewController） */
+void JBSToastShow(NSString *text) {
     UIWindowScene *scene = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
@@ -357,7 +358,7 @@ static JBSRegionShotPanel *gShotPanel = nil;
 
         if (!cropped) {
             [[JBSQuickController shared] restoreHandleAfterRegionShot];
-            JBSShotToast(@"这台机器取不到屏幕图像，已改成全屏截图");
+            JBSToastShow(@"这台机器取不到屏幕图像，已改成全屏截图");
             JBSTriggerSystemShot();
             return;
         }
@@ -369,7 +370,7 @@ static JBSRegionShotPanel *gShotPanel = nil;
         JBSQuickLog(@"区域截图：完成 %ld×%ld 落盘=%@ (%d)",
                     (long)llround(cropped.size.width), (long)llround(cropped.size.height), path, wrote);
         [[JBSQuickController shared] restoreHandleAfterRegionShot];
-        JBSShotToast(@"选区已复制到剪贴板");
+        JBSToastShow(@"选区已复制到剪贴板");
     });
 }
 

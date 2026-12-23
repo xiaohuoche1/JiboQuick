@@ -1,4 +1,7 @@
 #import "JBSQuickController.h"
+
+/* 巡检定时器（进程级，一个就够） */
+static dispatch_source_t kJBSHandleKeeper = NULL;
 #import <notify.h>
 #import "JBSRingView.h"
 #import "JBSActions.h"
@@ -143,6 +146,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 
     [self refreshHandle];
     [self scheduleHandleWatchdog];
+    [self startHandleKeeper];
 
     /* 场景变化/屏幕尺寸变化都要重排。用通知而不是轮询：
      * 旋转、分屏、外接显示器都会走这些通知。 */
@@ -183,6 +187,39 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
             [self updateHandleVisibility];
         });
     }
+}
+
+/* 常驻巡检：每 8 秒看一次"短柄该在却在不在"。
+ * 为什么需要它：锁屏/解锁、注销、切 App 之后，只要有一次判断误伤或者那帧
+ * scene 未就绪，短柄就会一直藏着，而下一个能救它的事件可能永远不来
+ * （1.3.17 的看门狗只看前 8 秒，1.3.18 的解锁重试只覆盖解锁瞬间）。
+ * 只在"Enabled 且未锁屏 且 窗口缺失/隐藏/alpha 低"时动手，平时只读一次状态。 */
+- (void)startHandleKeeper {
+    if (kJBSHandleKeeper) return;
+    dispatch_queue_t q = dispatch_get_main_queue();
+    dispatch_source_t t = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, q);
+    if (!t) return;
+    dispatch_source_set_timer(t, dispatch_time(DISPATCH_TIME_NOW, 8ull * NSEC_PER_SEC),
+                              8ull * NSEC_PER_SEC, 1ull * NSEC_PER_SEC);
+    __weak typeof(self) weakSelf = self;
+    dispatch_source_set_event_handler(t, ^{
+        __strong typeof(weakSelf) self2 = weakSelf;
+        if (!self2) return;
+        if (!JBSQuickPrefBool(@"Enabled", YES)) return;
+        if (JBSDeviceLocked()) return;
+        BOOL missing = (!self2.handleWindow || self2.handleWindow.hidden
+                        || self2.handleWindow.alpha < 0.5);
+        if (!missing) return;
+        JBSQuickLog(@"短柄：巡检补建");
+        [self2 refreshHandle];
+        if (self2.handleWindow) {
+            self2.handleWindow.alpha = 1.0;
+            [self2 layoutHandle];
+        }
+        [self2 updateHandleVisibility];
+    });
+    kJBSHandleKeeper = t;
+    dispatch_resume(t);
 }
 
 - (void)reloadPreferences {
@@ -344,16 +381,79 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
  * 不要用 SBLockScreenManager 那套私有接口 —— 之前给它发锁屏请求把系统截图
  * 组合键都卡死过；读状态用 notify state 最干净，也不依赖任何私有类。 */
 static BOOL JBSDeviceLocked(void) {
+    /* 两路都取，且要求"两边都说锁了"才算锁屏。
+     * 1.3.18 只看 notify state：SpringBoard 刚启动/刚解锁时该 state 会抖动，
+     * 解锁后建好的短柄立刻被判成"锁屏中"藏掉，表现就是"锁屏再解锁，短柄没了"。
+     * SBLockScreenManager 只读 isUILocked，绝不发锁屏请求（那个写接口会卡死截图键）。 */
+    BOOL managerKnown = NO, viaManager = NO;
+    Class mgr = objc_getClass("SBLockScreenManager");
+    if (mgr) {
+        SEL shared = NSSelectorFromString(@"sharedInstanceIfExists");
+        if ([mgr respondsToSelector:shared]) {
+            id inst = ((id (*)(id, SEL))objc_msgSend)((id)mgr, shared);
+            SEL q = NSSelectorFromString(@"isUILocked");
+            if (inst && [inst respondsToSelector:q]) {
+                viaManager = ((BOOL (*)(id, SEL))objc_msgSend)(inst, q);
+                managerKnown = YES;
+            }
+        }
+    }
+    BOOL notifyKnown = NO, viaNotify = NO;
     static int token = 0;
     static BOOL registered = NO;
     if (!registered) {
         registered = YES;
         notify_register_check("com.apple.springboard.lockstate", &token);
     }
-    if (!token) return NO;
-    uint64_t state = 0;
-    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK) return NO;
-    return state != 0;
+    if (token) {
+        uint64_t state = 0;
+        if (notify_get_state(token, &state) == NOTIFY_STATUS_OK) {
+            viaNotify = (state != 0);
+            notifyKnown = YES;
+        }
+    }
+    if (!managerKnown && !notifyKnown) return NO;
+    if (managerKnown && notifyKnown) return viaManager && viaNotify;
+    return managerKnown ? viaManager : viaNotify;
+}
+
+/* 锁屏/解锁统一入口。解锁那一帧 scene 常常还没激活，refreshHandle 会
+ * "没有可用 scene，跳过"，之后就没人补 —— 所以解锁必须带重试。 */
+- (void)handleLockStateChanged {
+    BOOL locked = JBSDeviceLocked();
+    JBSQuickLog(@"锁屏状态：%@", locked ? @"已锁定" : @"已解锁");
+    if (locked) {
+        [self dismissRing];
+        /* 只藏不拆：锁屏时把窗口 hidden，解锁后能立刻 unhide 回来。
+         * 早先这里直接 teardownHandle，解锁那帧 scene 还没激活，
+         * refreshHandle 走"没有可用 scene"就跳过，短柄再也回不来。 */
+        self.handleWindow.hidden = YES;
+        return;
+    }
+    [self refreshHandle];
+    [self retryHandleAfterUnlock];
+}
+
+- (void)retryHandleAfterUnlock {
+    NSArray<NSNumber *> *delays = @[@0.5, @1.2, @2.5, @5.0];
+    for (NSNumber *d in delays) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (JBSDeviceLocked()) return;
+            if (self.handleWindow && !self.handleWindow.hidden
+                && self.handleWindow.alpha > 0.5) return;
+            JBSQuickLog(@"短柄：解锁后补建（%.1fs）", d.doubleValue);
+            [self refreshHandle];
+            /* refreshHandle 可能因 scene 未就绪/误判锁屏而没把窗恢复，
+             * 这里再强制拉一次可见性，别让"窗口在但藏起来"这种状态留到下一次事件。 */
+            if (self.handleWindow) {
+                self.handleWindow.alpha = 1.0;
+                self.handleWindow.hidden = !JBSQuickPrefBool(@"Enabled", YES);
+                [self layoutHandle];
+            }
+            [self updateHandleVisibility];
+        });
+    }
 }
 
 - (BOOL)homeVisible {
@@ -375,7 +475,10 @@ static BOOL JBSDeviceLocked(void) {
     /* 用户在设置里指定了"这些应用内不显示短柄"（默认相机），
      * 进到这些应用就把短柄藏掉，免得挡住取景框/全屏内容。 */
     if (shouldShow && JBSHandleShouldHideForFrontApp()) shouldShow = NO;
-    if (shouldShow && JBSDeviceLocked()) shouldShow = NO;
+    if (shouldShow && JBSDeviceLocked()) {
+        shouldShow = NO;
+        JBSQuickLog(@"短柄：判定为锁屏，收起");
+    }
     self.handleWindow.hidden = !shouldShow;
     if (shouldShow) {
         /* alpha 也要拉回来：区域截屏是拿 alpha 收短柄的，中途被打断会留下 0 */

@@ -1,5 +1,9 @@
 #import "JBSRingView.h"
 #import "JBSActions.h"
+#import "JBScreenRecorder.h"
+#import "JBAngel.h"
+
+void JBSToastShow(NSString *text);
 #import "JBSQuickController.h"
 #include <string.h>
 #include <mach-o/dyld.h>
@@ -606,6 +610,56 @@ static BOOL JBSInvokeDaemonRecording(id hook, BOOL want) {
 }
 
 static BOOL JBSRecordingToggle(void) {
+    /* —— 首选：真·系统录屏（控制中心那个按钮走的同一条路）——
+     * RPScreenRecorder + setSystemRecording:YES
+     *                 + startSystemRecordingWithMicrophoneEnabled:handler:
+     *                 + stopSystemRecording:（无参 block）
+     * 1.3.8 那次"第二次点就重启 SpringBoard"，根因是走了公开的
+     * startRecordingWithHandler:：它内部会 present 录屏预览控制器，
+     * 而 SpringBoard 里 presentViewController: 是不显示的（还会带崩进程）。
+     * 系统录屏这条路径不弹预览，视频由 replayd 直接落相册。
+     * 红条交给 ReplayKitAngel（我们不连也照样录，只是没有系统红条）。 */
+    Class cls = objc_getClass("RPScreenRecorder");
+    if (cls) {
+        JBScreenRecorder *rec = [JBScreenRecorder shared];
+        BOOL on = NO;
+        @try { on = rec.isRecording; } @catch (id e) { on = NO; }
+        if (!on && gJBSRecordingOn && gJBSRecordingKnown) on = YES;
+
+        if (on) {
+            JBSQuickLog(@"录屏：停止（系统录屏）");
+            gJBSRecordingOn = NO;
+            gJBSRecordingKnown = YES;
+            [rec stopSystemRecordingWithHandler:^(NSURL *url, NSError *err) {
+                if (err) {
+                    JBSQuickLog(@"录屏：停止返回错误 %@", err.localizedDescription);
+                    JBSToastShow(@"停止录屏出错");
+                } else {
+                    JBSQuickLog(@"录屏：已停止，视频 %@", url.path.length ? url.path : @"(相册)");
+                    JBSToastShow(@"录屏已停止，视频在相册");
+                }
+            }];
+            return YES;
+        }
+
+        JBSQuickLog(@"录屏：开始（系统录屏 mic=0）");
+        gJBSRecordingOn = YES;
+        gJBSRecordingKnown = YES;
+        [rec startSystemRecordingWithMicrophone:NO handler:^(NSError *e) {
+            if (e) {
+                JBSQuickLog(@"录屏：开始失败 %@", e.localizedDescription);
+                gJBSRecordingOn = NO;
+                JBSToastShow(@"录屏启动失败，稍后再试");
+            } else {
+                JBSQuickLog(@"录屏：已开始，红条=%@",
+                            [JBAngel shared].connected ? @"已接管" : @"未连上");
+                JBSToastShow(@"开始录屏，点录屏按钮停止");
+            }
+        }];
+        return YES;
+    }
+
+    /* —— 兜底：老的 RecorderBubble.RPDaemonProxyHook 探测 —— */
     JBSInstallRecordingHookCapture();
     if (!gJBSRecordingKnown) {
         gJBSRecordingOn = JBSRecordingReadState();
