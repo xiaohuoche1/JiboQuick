@@ -679,17 +679,19 @@ static NSDictionary *JBSCycleTable(void) {
 /* 短柄颜色：六个色块弹层。
  * 和 SpringBoard 侧 JBSHandleUIColor() 一一对应，改这里必须同步那边。 */
 static NSArray<NSString *> *JBSHandleColorNames(void) {
-    return @[@"白色", @"蓝色", @"绿色", @"橙色", @"粉色", @"紫色"];
+    return @[@"深灰", @"白色", @"蓝色", @"绿色", @"橙色", @"粉色", @"紫色", @"红色"];
 }
 
 static UIColor *JBSHandleColorSwatch(NSInteger i) {
     switch (i) {
-        case 1: return UIColor.systemBlueColor;
-        case 2: return UIColor.systemGreenColor;
-        case 3: return UIColor.systemOrangeColor;
-        case 4: return UIColor.systemPinkColor;
-        case 5: return UIColor.systemPurpleColor;
-        default: return [UIColor colorWithWhite:1 alpha:0.90];
+        case 1: return [UIColor colorWithWhite:1 alpha:0.95];
+        case 2: return UIColor.systemBlueColor;
+        case 3: return UIColor.systemGreenColor;
+        case 4: return UIColor.systemOrangeColor;
+        case 5: return UIColor.systemPinkColor;
+        case 6: return UIColor.systemPurpleColor;
+        case 7: return UIColor.systemRedColor;
+        default: return [UIColor colorWithWhite:0.16 alpha:1.0];
     }
 }
 
@@ -708,13 +710,13 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     y += 22 + 16;
 
     NSInteger cur = JBSIntPref(@"HandleColorIndex", 0);
-    CGFloat side = 46, gap = 16, cellH = 70;
-    CGFloat totalW = side * 3 + gap * 2;
+    CGFloat side = 44, gap = 14, cellH = 68;
+    CGFloat totalW = side * 4 + gap * 3;
     CGFloat x0 = (cw - totalW) / 2;
     NSArray<NSString *> *names = JBSHandleColorNames();
     for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
-        CGFloat bx = x0 + (i % 3) * (side + gap);
-        CGFloat by = y + (i / 3) * cellH;
+        CGFloat bx = x0 + (i % 4) * (side + gap);
+        CGFloat by = y + (i / 4) * cellH;
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(bx, by, side, side);
         b.backgroundColor = JBSHandleColorSwatch(i);
@@ -761,7 +763,7 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     JBSPostChanged();
     JBSPrefsLog(@"短柄颜色 → %ld", (long)idx);
     JBSCloseOverlay();
-    NSString *name = JBSHandleColorNames()[(NSUInteger)MAX(0, MIN(5, idx))];
+    NSString *name = JBSHandleColorNames()[(NSUInteger)MAX(0, MIN(7, idx))];
     message(self, [NSString stringWithFormat:@"短柄已换成%@，回桌面就能看到。", name]);
 }
 

@@ -12,12 +12,14 @@
 static UIColor *JBSHandleUIColor(void) {
     NSInteger idx = JBSQuickPrefInt(@"HandleColorIndex", 0);
     switch (idx) {
-        case 1: return [UIColor systemBlueColor];
-        case 2: return [UIColor systemGreenColor];
-        case 3: return [UIColor systemOrangeColor];
-        case 4: return [UIColor systemPinkColor];
-        case 5: return [UIColor systemPurpleColor];
-        default: return [UIColor colorWithWhite:1 alpha:0.90];
+        case 1: return [UIColor colorWithWhite:1 alpha:0.95];
+        case 2: return [UIColor systemBlueColor];
+        case 3: return [UIColor systemGreenColor];
+        case 4: return [UIColor systemOrangeColor];
+        case 5: return [UIColor systemPinkColor];
+        case 6: return [UIColor systemPurpleColor];
+        case 7: return [UIColor systemRedColor];
+        default: return [UIColor colorWithWhite:0.16 alpha:0.92];
     }
 }
 
@@ -25,13 +27,24 @@ static UIColor *JBSHandleUIColor(void) {
 @property(nonatomic, weak) UIView *hotView;
 @end
 
+/* 只有屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。 */
+static const CGFloat kJBSHandleEdgeBand = 24.0;
+
 @implementation JBSHandleWindow
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *v = [super hitTest:point withEvent:event];
     if (!v) return nil;
     if (v == self || v == self.rootViewController.view) return nil;   /* 背景穿透 */
-    if (self.hotView && ([v isDescendantOfView:self.hotView] || v == self.hotView)) return v;
-    return nil;
+    if (!self.hotView) return nil;
+    if (!([v isDescendantOfView:self.hotView] || v == self.hotView)) return nil;
+
+    /* 窗口可能只贴在左/右边缘，也可能在拖动时被拉成整条边 ——
+     * 两种情况下窗口朝屏幕中心的那一侧就是"里面"，超出 24pt 就还给 App。 */
+    CGFloat screenW = self.screen.bounds.size.width;
+    BOOL right = (self.frame.origin.x + self.frame.size.width * 0.5) > screenW * 0.5;
+    CGFloat distFromEdge = right ? (self.frame.size.width - point.x) : point.x;
+    if (distFromEdge > kJBSHandleEdgeBand) return nil;
+    return v;
 }
 @end
 
@@ -193,7 +206,8 @@ static UIColor *JBSHandleUIColor(void) {
         hot.backgroundColor = UIColor.clearColor;
 
         UIView *bar = [[UIView alloc] initWithFrame:CGRectZero];
-        bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+        /* 整条短柄就是选中颜色，不再是"深色底 + 一条彩色内芯" */
+        bar.backgroundColor = JBSHandleUIColor();
         bar.layer.borderWidth = 0.5;
         bar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.30].CGColor;
         bar.userInteractionEnabled = NO;   /* 触摸交给 hot */
@@ -201,7 +215,7 @@ static UIColor *JBSHandleUIColor(void) {
 
         /* 视觉上的白色竖条：和 JiboSplit 的短柄同一套语言，用户不用重新学 */
         UIView *inner = [[UIView alloc] initWithFrame:CGRectZero];
-        inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.90];
+        inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.42];
         inner.layer.cornerRadius = 1.5;
         inner.tag = 801;
         inner.userInteractionEnabled = NO;
@@ -283,8 +297,10 @@ static UIColor *JBSHandleUIColor(void) {
     /* 热区要比视觉上的竖条宽得多：52pt 时手指稍微偏一点就落空，
      * 表现为"点了没反应"。视觉条仍然只有 7pt，宽出来的透明区域
      * 只负责接住手指。 */
-    CGFloat hotW = 68.0 * scale;
-    CGFloat hotH = len * scale + 30.0;      /* 上下各留 15pt 误差 */
+    /* 热区宽度只是"窗口"宽度，真正让不让点由 hitTest 的 24pt 边缘带决定。
+     * 之前热区做宽到 68pt 又全部放行，结果把 App 靠边的按钮一起吞了。 */
+    CGFloat hotW = 56.0 * scale;
+    CGFloat hotH = len * scale + 20.0;      /* 上下各留 10pt 误差 */
     CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
                                safe.top, safe.bottom, hotH);
     /* 夹取后回写：用户拖到边界、之后屏幕变小时仍然有效 */
@@ -307,7 +323,9 @@ static UIColor *JBSHandleUIColor(void) {
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;
     UIView *inner = [self.handleBar viewWithTag:801];
-    if (inner) inner.backgroundColor = JBSHandleUIColor();
+    /* 每次排布都按当前偏好重刷一次：设置页改完颜色，回到桌面立刻就是新颜色 */
+    self.handleBar.backgroundColor = JBSHandleUIColor();
+    if (inner) inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.42];
     if (inner) inner.frame = CGRectMake((barW - 3.0) * 0.5, 9.0 * scale,
                                         3.0, MAX(8.0, barH - 18.0 * scale));
 }
