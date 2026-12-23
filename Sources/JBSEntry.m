@@ -48,7 +48,7 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
             return;
         }
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.16");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.17");
 
         /* 立刻（不等 3 秒后的 install）注册 dyld 镜像回调：
          * 录屏入口 RPDaemonProxyHook 的实例是 SpringBoard 启动时自己 new 的，
@@ -88,7 +88,9 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
         });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC),
                        dispatch_get_main_queue(), ^{
-            /* 3 秒那次如果没找到 scene，8 秒这次会补上。install 内部有幂等守卫。 */
+            /* 3 秒那次如果没找到 scene，8 秒这次必须重新排一次短柄。
+             * 注意不能只调 install —— 它内部有幂等守卫，第二次会直接 return。 */
+            [[JBSQuickController shared] refreshHandle];
             [[JBSQuickController shared] install];
         });
     }

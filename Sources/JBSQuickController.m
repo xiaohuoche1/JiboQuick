@@ -141,6 +141,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     [JBSClipStore.shared startMonitoring];
 
     [self refreshHandle];
+    [self scheduleHandleWatchdog];
 
     /* 场景变化/屏幕尺寸变化都要重排。用通知而不是轮询：
      * 旋转、分屏、外接显示器都会走这些通知。 */
@@ -163,6 +164,24 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     [self installScreenshotHooks];
     JBSInstallRecordingHookCapture();
     JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
+}
+
+/* 注销/冷启后这一帧 SpringBoard 的 scene 往往还没激活：install 里那次 refreshHandle
+ * 直接"没有可用 scene，跳过"，之后就再没有任何东西回来补 —— 用户看到的就是
+ * "注销后短柄不见了，得去设置里把开关关一次再开"。三只看门狗专门兜这段时序。 */
+- (void)scheduleHandleWatchdog {
+    NSArray<NSNumber *> *delays = @[@1.5, @4.0, @8.0];
+    for (NSNumber *d in delays) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            BOOL missing = (!self.handleWindow || self.handleWindow.hidden
+                            || self.handleWindow.alpha < 0.5);
+            if (!missing) return;
+            JBSQuickLog(@"短柄：看门狗补建（%.1fs）", d.doubleValue);
+            [self refreshHandle];
+            [self updateHandleVisibility];
+        });
+    }
 }
 
 - (void)reloadPreferences {
@@ -340,7 +359,11 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
      * 进到这些应用就把短柄藏掉，免得挡住取景框/全屏内容。 */
     if (shouldShow && JBSHandleShouldHideForFrontApp()) shouldShow = NO;
     self.handleWindow.hidden = !shouldShow;
-    if (shouldShow) [self layoutHandle];
+    if (shouldShow) {
+        /* alpha 也要拉回来：区域截屏是拿 alpha 收短柄的，中途被打断会留下 0 */
+        self.handleWindow.alpha = 1.0;
+        [self layoutHandle];
+    }
 }
 
 /* 隐藏名单非空时启一个轻量轮询：App 之间来回切时 SpringBoard 不会收
