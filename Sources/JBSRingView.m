@@ -233,15 +233,17 @@ static UIColor *JBSAccentColor(void) {
         _panel = [[UIView alloc] initWithFrame:CGRectZero];
         /* 液态玻璃：一层薄薄的暗色底 + 系统材质模糊 + 顶部高光。
          * 底垫留着，万一某些机型/场景下模糊不渲染，卡片仍然看得见。 */
-        _panel.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.55];
+        /* 底色略加实：太透时毛玻璃会把身后的浅色界面吸到卡片边缘，
+         * 在浅色背景上就成了一圈"白边/白角"，看着像白色阴影。 */
+        _panel.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.72];
         _panel.layer.cornerRadius = 22;
         _panel.layer.cornerCurve = kCACornerCurveContinuous;
-        _panel.layer.borderWidth = 0.6;
-        _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.20].CGColor;
+        _panel.layer.borderWidth = 0.5;
+        _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.10].CGColor;
         _panel.layer.shadowColor = UIColor.blackColor.CGColor;
-        _panel.layer.shadowOpacity = 0.42;
-        _panel.layer.shadowRadius = 26;
-        _panel.layer.shadowOffset = CGSizeMake(0, 10);
+        _panel.layer.shadowOpacity = 0.30;
+        _panel.layer.shadowRadius = 20;
+        _panel.layer.shadowOffset = CGSizeMake(0, 8);
         _panel.alpha = 0.0;
         [self addSubview:_panel];
 
@@ -259,6 +261,11 @@ static UIColor *JBSAccentColor(void) {
         UIView *sheen = [[UIView alloc] initWithFrame:CGRectZero];
         sheen.userInteractionEnabled = NO;
         sheen.tag = 902;
+        /* 高光只贴卡片上沿，自己按圆角裁掉，不然两个上角会露出亮白的直角 */
+        sheen.clipsToBounds = YES;
+        sheen.layer.cornerRadius = 22;
+        sheen.layer.cornerCurve = kCACornerCurveContinuous;
+        sheen.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
         CAGradientLayer *sheenLayer = [CAGradientLayer layer];
         sheenLayer.colors = @[(id)[UIColor colorWithWhite:1 alpha:0.13].CGColor,
                               (id)[UIColor colorWithWhite:1 alpha:0.03].CGColor,
@@ -326,7 +333,10 @@ static UIColor *JBSAccentColor(void) {
     UIView *glass = [self.panel viewWithTag:901];
     glass.frame = self.panel.bounds;
     UIView *sheen = [self.panel viewWithTag:902];
-    sheen.frame = CGRectMake(0, 0, panelW, MAX(24.0, panelH * 0.46));
+    sheen.frame = CGRectMake(0, 0, panelW, MAX(24.0, panelH * 0.40));
+    /* 阴影按圆角路径画：不让系统去算半透明内容的 alpha，边缘更干净 */
+    self.panel.layer.shadowPath =
+        [UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:22].CGPath;
     for (CALayer *l in sheen.layer.sublayers) l.frame = sheen.bounds;
     for (NSInteger i = 0; i < _count; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
