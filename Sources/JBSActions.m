@@ -488,12 +488,116 @@ static BOOL JBSCallNamedRecordingMethod(id target, BOOL wantStart) {
     return ok;
 }
 
+/* 真机日志（1.3.10）把底牌翻开了：
+ *   RecorderBubble.RBManager            —— 纯 Swift 类，ObjC 方法表是空的，调不动
+ *   RecorderBubble.RPDaemonProxyHook    —— 真正的录制入口：
+ *       -startSystemRecordingWithContextID:windowSize:microphoneEnabled:cameraEnabled:withHandler:
+ *       -stopSystemRecordingWithHandler:
+ *   RecorderBubble.SpringBoardHook       —— -initWithTarget: / -applicationDidFinishLaunching:
+ * 这个 hook 实例是 SpringBoard 启动时自己 new 出来的，没有单例可拿，
+ * 于是把它 -initWithTarget: 换掉，谁被创建就把谁记下来。 */
+static id gJBSDaemonProxyHook = nil;
+static id (*gJBSOrigHookInit)(id, SEL, id) = NULL;
+
+static id JBSHookInitWithTarget(id self, SEL _cmd, id target) {
+    id r = gJBSOrigHookInit ? gJBSOrigHookInit(self, _cmd, target) : nil;
+    if (r) {
+        gJBSDaemonProxyHook = r;
+        JBSQuickLog(@"录屏：捕获 RPDaemonProxyHook 实例 %p", r);
+    }
+    return r;
+}
+
+void JBSInstallRecordingHookCapture(void) {
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    Class c = objc_getClass("RecorderBubble.RPDaemonProxyHook");
+    if (!c) { JBSQuickLog(@"录屏：没有 RPDaemonProxyHook"); return; }
+    SEL s = NSSelectorFromString(@"initWithTarget:");
+    Method m = class_getInstanceMethod(c, s);
+    if (!m) { JBSQuickLog(@"录屏：RPDaemonProxyHook 没有 -initWithTarget:"); return; }
+    gJBSOrigHookInit = (id (*)(id, SEL, id))method_getImplementation(m);
+    method_setImplementation(m, (IMP)JBSHookInitWithTarget);
+    JBSQuickLog(@"录屏：已接管 RPDaemonProxyHook -initWithTarget:，重启桌面后捕获实例");
+}
+
+/* 按方法真实类型编码填参数再 invoke —— 参数个数/类型不对会崩，
+ * 所以不用 objc_msgSend 硬拼，交给 NSInvocation 按签名走。 */
+static BOOL JBSInvokeDaemonRecording(id hook, BOOL want) {
+    if (!hook) return NO;
+    SEL sel = NSSelectorFromString(want
+        ? @"startSystemRecordingWithContextID:windowSize:microphoneEnabled:cameraEnabled:withHandler:"
+        : @"stopSystemRecordingWithHandler:");
+    if (![hook respondsToSelector:sel]) return NO;
+    Method m = class_getInstanceMethod(object_getClass(hook), sel);
+    if (m) JBSQuickLog(@"录屏：%@ encoding=%s", want ? @"start" : @"stop",
+                       method_getTypeEncoding(m) ?: "?");
+    NSMethodSignature *sig = [hook methodSignatureForSelector:sel];
+    if (!sig) return NO;
+    NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+    inv.target = hook;
+    inv.selector = sel;
+    NSUInteger total = sig.numberOfArguments;
+    for (NSUInteger i = 2; i < total; i++) {
+        const char *t = [sig getArgumentTypeAtIndex:i];
+        if (!t) return NO;
+        if (t[0] == '@' || t[0] == '^') {
+            id v = nil;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == 'I') {
+            uint32_t v = 0;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == 'Q' || t[0] == 'L') {
+            uint64_t v = 0;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == 'i') {
+            int32_t v = 0;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == 'B' || t[0] == 'c') {
+            BOOL v = NO;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == 'd') {
+            double v = 0;
+            [inv setArgument:&v atIndex:i];
+        } else if (t[0] == '{') {
+            if (strstr(t, "CGSize")) {
+                CGSize v = UIScreen.mainScreen.bounds.size;
+                [inv setArgument:&v atIndex:i];
+            } else if (strstr(t, "CGRect")) {
+                CGRect v = UIScreen.mainScreen.bounds;
+                [inv setArgument:&v atIndex:i];
+            } else {
+                JBSQuickLog(@"录屏：不认识的参数类型 %s", t);
+                return NO;
+            }
+        } else {
+            JBSQuickLog(@"录屏：不认识的参数类型 %s", t);
+            return NO;
+        }
+    }
+    @try {
+        [inv invoke];
+    } @catch (id e) {
+        JBSQuickLog(@"录屏：invoke 抛异常 %@", e);
+        return NO;
+    }
+    JBSQuickLog(@"录屏：已下发 %@", want ? @"开始" : @"停止");
+    return YES;
+}
+
 static BOOL JBSRecordingToggle(void) {
+    JBSInstallRecordingHookCapture();
     if (!gJBSRecordingKnown) {
         gJBSRecordingOn = JBSRecordingReadState();
         gJBSRecordingKnown = YES;
     }
     BOOL want = !gJBSRecordingOn;
+    if (gJBSDaemonProxyHook && JBSInvokeDaemonRecording(gJBSDaemonProxyHook, want)) {
+        gJBSRecordingOn = want;
+        gJBSRecordingKnown = YES;
+        return YES;
+    }
     id svc = JBSScreenRecordingService();
     if (!svc) {
         JBSLogRecordingClassCandidates();

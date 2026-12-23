@@ -161,6 +161,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
                name:UIApplicationWillResignActiveNotification object:nil];
     [self refreshHideTimer];
     [self installScreenshotHooks];
+    JBSInstallRecordingHookCapture();
     JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
 }
 

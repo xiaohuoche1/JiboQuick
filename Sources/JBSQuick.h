@@ -26,6 +26,10 @@ extern NSString *const kJBSQuickPrefsChanged;
 /* 运行日志（写到 /var/mobile/Library/JiboQuick/quick.log，失败就静默）。 */
 void JBSQuickLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
+/* 接管 RecorderBubble 的 RPDaemonProxyHook -initWithTarget:，捕获录制入口实例。
+ * 必须在 SpringBoard 启动早期（install）就装，晚了实例已经建好了。 */
+void JBSInstallRecordingHookCapture(void);
+
 /* 剪贴板历史面板。 */
 BOOL JBSQuickOpenClipboardHistory(void);
 
