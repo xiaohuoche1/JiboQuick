@@ -1,5 +1,7 @@
 #import "JBSQuickController.h"
 
+void JBSShowSponsorNoticeIfNeeded(void);
+
 /* 巡检定时器（进程级，一个就够） */
 static dispatch_source_t kJBSHandleKeeper = NULL;
 #import <notify.h>
@@ -169,6 +171,9 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     [self installScreenshotHooks];
     JBSInstallRecordingHookCapture();
     JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
+    /* 未激活时首启弹一次赞助说明（只弹一次，SponsorNoticeShown 记住）。
+     * 放在 install 里而不是 constructor：那会儿 scene 还没起来，窗口挂不上去。 */
+    JBSShowSponsorNoticeIfNeeded();
 }
 
 /* 注销/冷启后这一帧 SpringBoard 的 scene 往往还没激活：install 里那次 refreshHandle
