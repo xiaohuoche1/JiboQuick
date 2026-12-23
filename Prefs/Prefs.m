@@ -6,6 +6,7 @@
 #import "PSListController.h"
 #import "../Sources/JBSQuick.h"
 #import <sqlite3.h>
+#include <stdarg.h>
 
 /* 设置页是独立进程（Preferences），**不能**引用主插件的类：
  * JBSClipStore 只编进 SpringBoard 的 dylib，Preferences 里没有这个符号，
@@ -62,6 +63,33 @@ static BOOL JBSClipDeleteAll(void) {
  */
 
 static NSString *const kDomain = @"com.jiboteng.quick";
+static NSString *const kLogPath = @"/var/mobile/Library/JiboQuick/quick.log";
+
+/* 设置页自己的日志：和主插件写同一个文件，这样"设置项一闪退"时
+ * 用户还能从「查看运行日志」看到崩溃前的最后一句。 */
+static void JBSPrefsLog(NSString *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    NSString *body = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    NSString *line = [NSString stringWithFormat:@"[prefs] %@\n", body];
+    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if (![fm fileExistsAtPath:kLogPath]) {
+        [fm createDirectoryAtPath:[kLogPath stringByDeletingLastPathComponent]
+      withIntermediateDirectories:YES attributes:nil error:NULL];
+    }
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:kLogPath];
+    if (fh) {
+        @try {
+            [fh seekToEndOfFile];
+            [fh writeData:data];
+            [fh closeFile];
+        } @catch (id e) { }
+    } else {
+        [data writeToFile:kLogPath atomically:NO];
+    }
+}
 
 static NSString *JBSSegmentDomain(id specifier) {
     NSString *d = [specifier propertyForKey:@"defaults"];
@@ -285,6 +313,41 @@ static void message(UIViewController *page, NSString *text) {
     [page presentViewController:a animated:YES completion:nil];
 }
 
+/* 按钮动作的异常保护壳。
+ * Preferences 里一个未捕获的 NSException 就是直接闪退，用户只看到"设置项闪退"，
+ * 拿不到任何信息。这里把每个 PSButtonCell 的 target/action 换成本壳，
+ * 任何异常都转成一条日志 + 一句提示。 */
+@interface JBSSafeAction : NSObject
+@property (nonatomic, weak) UIViewController *owner;
+@property (nonatomic, assign) SEL action;
+@end
+
+@implementation JBSSafeAction
+
+- (void)fire:(id)specifier {
+    if (!self.owner) return;
+    NSMethodSignature *sig = [self.owner methodSignatureForSelector:self.action];
+    if (!sig) {
+        JBSPrefsLog(@"动作 %@ 不存在", NSStringFromSelector(self.action));
+        return;
+    }
+    @try {
+        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+        inv.target = self.owner;
+        inv.selector = self.action;
+        id arg = specifier;
+        [inv setArgument:&arg atIndex:2];
+        [inv invoke];
+        JBSPrefsLog(@"动作 %@ 完成", NSStringFromSelector(self.action));
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 %@ 抛异常：%@ %@", NSStringFromSelector(self.action), e.name, e.reason);
+        message(self.owner, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                             e.reason ?: @"未知原因"]);
+    }
+}
+
+@end
+
 @implementation JBSQuickPrefsController
 
 - (NSArray *)specifiers {
@@ -293,12 +356,34 @@ static void message(UIViewController *page, NSString *text) {
         /* Root.plist 用 PSSegmentCell / PSSliderCell 声明，这里把它们映射到自绘类。
          * 逐个替换 class 比改 plist 稳：plist 里保留标准名字，系统自身也能解析。 */
         for (id spec in _specifiers) {
-            NSString *cell = [spec propertyForKey:@"cell"];
-            if ([cell isEqualToString:@"PSSegmentCell"])
-                [spec setProperty:@"JBSSegmentCell" forKey:@"cellClass"];
-            else if ([cell isEqualToString:@"PSSliderCell"])
-                [spec setProperty:@"JBSSliderCell" forKey:@"cellClass"];
+            @try {
+                NSString *cell = [spec propertyForKey:@"cell"];
+                if ([cell isEqualToString:@"PSSegmentCell"])
+                    [spec setProperty:@"JBSSegmentCell" forKey:@"cellClass"];
+                else if ([cell isEqualToString:@"PSSliderCell"])
+                    [spec setProperty:@"JBSSliderCell" forKey:@"cellClass"];
+            } @catch (NSException *e) {
+                JBSPrefsLog(@"映射 cell 失败：%@", e.reason);
+            }
         }
+        /* 所有按钮都过一遍异常保护壳：动作抛异常不再直接闪退 */
+        static NSMutableArray *shells = nil;
+        if (!shells) shells = [NSMutableArray array];
+        for (id spec in _specifiers) {
+            @try {
+                NSString *act = [spec propertyForKey:@"action"];
+                if (!act.length) continue;
+                JBSSafeAction *shell = [JBSSafeAction new];
+                shell.owner = self;
+                shell.action = NSSelectorFromString(act);
+                [shells addObject:shell];
+                [spec setTarget:shell];
+                [spec setProperty:@"fire:" forKey:@"action"];
+            } @catch (NSException *e) {
+                JBSPrefsLog(@"挂保护壳失败：%@", e.reason);
+            }
+        }
+        JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)[_specifiers count]);
     }
     return _specifiers;
 }
