@@ -114,6 +114,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 @property(nonatomic) CGSize lastScreenSize;
 @property(nonatomic) BOOL installed;
 @property(nonatomic) BOOL dragging;
+@property(nonatomic) BOOL swipeFired;   /* 本次手势已经当轻扫处理过，别再走拖动/再呼出 */
 @property(nonatomic) CGFloat handleCenterY;
 @property(nonatomic) BOOL centerLoaded;
 @property(nonatomic) CGFloat dragStartY;
@@ -605,18 +606,9 @@ static BOOL JBSDeviceLocked(void) {
         tap.cancelsTouchesInView = NO;
         [hot addGestureRecognizer:tap];
 
-        /* 轻扫呼出：从屏幕边缘往里划。
-         * 只在设置里开了 SwipeToOpen 时才参与识别 —— 默认关，保持"点一下就出"
-         * 的老手感，也避免和 App 自己的边缘手势打架。 */
-        UISwipeGestureRecognizer *swipe =
-            [[UISwipeGestureRecognizer alloc] initWithTarget:self
-                                                      action:@selector(handleSwiped:)];
-        swipe.direction = JBSQuickPrefBool(@"HandleEdgeRight", YES)
-                            ? UISwipeGestureRecognizerDirectionLeft
-                            : UISwipeGestureRecognizerDirectionRight;
-        swipe.cancelsTouchesInView = YES;
-        swipe.name = @"JBSHandleSwipe";
-        [hot addGestureRecognizer:swipe];
+        /* 轻扫呼出不用 UISwipeGestureRecognizer：它要求更直的滑动、还会被
+         * 同一视图上的 pan 抢先后，真机上基本识别不到。改成在 pan 里按
+         * "向内侧的水平位移/速度"判（见 handlePanned:），触摸一定是我们的。 */
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handlePanned:)];
@@ -660,17 +652,6 @@ static BOOL JBSDeviceLocked(void) {
     UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
 
     BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
-
-    /* 换边之后轻扫方向要跟着翻：右侧短柄向左划，左侧向右划。
-     * 手势是建窗时挂上去的，只在这里同步方向最省事。 */
-    for (UIGestureRecognizer *gr in self.hotView.gestureRecognizers) {
-        if ([gr isKindOfClass:UISwipeGestureRecognizer.class] &&
-            [gr.name isEqualToString:@"JBSHandleSwipe"]) {
-            ((UISwipeGestureRecognizer *)gr).direction =
-                right ? UISwipeGestureRecognizerDirectionLeft
-                      : UISwipeGestureRecognizerDirectionRight;
-        }
-    }
 
     CGFloat len = JBSQuickPrefDouble(@"HandleLength", 140.0);
     len = JBSEdgeLength(len);                     /* 复用 JiboSplit 的夹取策略 */
@@ -754,16 +735,6 @@ static BOOL JBSDeviceLocked(void) {
     [self presentRingFromHandle];
 }
 
-/* 轻扫呼出。方向已经按"短柄在哪一边"设好了：右侧短柄向左划，左侧向右划。 */
-- (void)handleSwiped:(UISwipeGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateEnded) return;
-    if (!JBSQuickPrefBool(@"SwipeToOpen", NO)) return;
-    JBSQuickLog(@"短柄：轻扫呼出");
-    UIImpactFeedbackGenerator *fb =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [fb impactOccurred];
-    [self presentRingFromHandle];
-}
 
 - (void)handlePanned:(UIPanGestureRecognizer *)g {
     CGPoint t = [g translationInView:self.handleWindow];
@@ -771,12 +742,36 @@ static BOOL JBSDeviceLocked(void) {
     UIEdgeInsets safe = self.handleWindow.rootViewController.view.safeAreaInsets;
     CGFloat hotH = self.hotView.bounds.size.height;
 
+    /* 轻扫呼出的判据全放在这里：pan 是唯一一定能拿到触摸的手势，
+     * 而且热区只有 56pt 宽，用"向内水平位移"比系统 swipe 稳得多。 */
+    BOOL swipeOn = JBSQuickPrefBool(@"SwipeToOpen", NO);
+    BOOL rightEdge = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+    CGFloat inward = rightEdge ? -t.x : t.x;          /* 往屏幕里为正 */
+
     if (g.state == UIGestureRecognizerStateBegan) {
+        self.swipeFired = NO;
         /* 这里不能马上进入拖动：一进入就会把短柄窗口拉成整条边缘，
          * 布局变化会把同时进行的 tap 取消掉 —— 这正是"点一下经常没反应"的主因。 */
         return;
     }
     if (g.state == UIGestureRecognizerStateChanged) {
+        /* 轻扫：向内划够距离就呼出。位移 26pt 起步，或者划得快（>550pt/s）
+         * 只要 12pt 也算 —— 手轻的人不用把手指拖到屏幕中间。 */
+        if (swipeOn && !self.swipeFired && !self.dragging) {
+            CGPoint v = [g velocityInView:self.handleWindow];
+            CGFloat inwardV = rightEdge ? -v.x : v.x;
+            if (inward > fabs(t.y) * 1.2 &&
+                (inward > 26.0 || (inward > 12.0 && inwardV > 550.0))) {
+                self.swipeFired = YES;
+                JBSQuickLog(@"短柄：轻扫呼出 inward=%.0f dy=%.0f v=%.0f", inward, t.y, inwardV);
+                UIImpactFeedbackGenerator *fb =
+                    [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+                [fb impactOccurred];
+                [self presentRingFromHandle];
+                return;
+            }
+        }
+        if (self.swipeFired) return;
         /* 只在明显纵向移动时才当"调位置"，否则留给别的动作 */
         if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 6.0) {
             if (!self.dragging) {
@@ -797,15 +792,28 @@ static BOOL JBSDeviceLocked(void) {
         return;
     }
     if (g.state == UIGestureRecognizerStateEnded) {
+        BOOL wasDrag = self.dragging;
         self.dragging = NO;
         self.dragStartLoaded = NO;
         [self layoutHandle];
-        JBSQuickSetPref(@"HandleCenterY", @((double)self.handleCenterY));
+        /* 没真拖动就别写 HandleCenterY：每划一下都写一次会让
+         * 偏好通知刷屏，SpringBoard 跟着白重排一次。 */
+        if (wasDrag) JBSQuickSetPref(@"HandleCenterY", @((double)self.handleCenterY));
+        self.swipeFired = NO;
     } else if (g.state == UIGestureRecognizerStateCancelled ||
                g.state == UIGestureRecognizerStateFailed) {
+        /* 被系统边缘手势抢走触摸时会收到 Cancelled：位移够就补一次呼出，
+         * 否则用户会觉得"划了但没反应"。 */
+        if (swipeOn && !self.swipeFired && !self.dragging &&
+            inward > 30.0 && inward > fabs(t.y)) {
+            self.swipeFired = YES;
+            JBSQuickLog(@"短柄：轻扫呼出（Cancelled 兜底）inward=%.0f", inward);
+            [self presentRingFromHandle];
+        }
         self.dragging = NO;
         self.dragStartLoaded = NO;
         [self layoutHandle];
+        self.swipeFired = NO;
     }
 }
 
