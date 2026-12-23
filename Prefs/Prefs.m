@@ -94,22 +94,32 @@ static void JBSPrefsLog(NSString *fmt, ...) {
     NSString *body = [[NSString alloc] initWithFormat:fmt arguments:ap];
     va_end(ap);
     NSString *line = [NSString stringWithFormat:@"[prefs] %@\n", body];
-    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
-    NSFileManager *fm = NSFileManager.defaultManager;
-    if (![fm fileExistsAtPath:kLogPath]) {
-        [fm createDirectoryAtPath:[kLogPath stringByDeletingLastPathComponent]
-      withIntermediateDirectories:YES attributes:nil error:NULL];
-    }
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:kLogPath];
-    if (fh) {
-        @try {
-            [fh seekToEndOfFile];
-            [fh writeData:data];
-            [fh closeFile];
-        } @catch (id e) { }
-    } else {
-        [data writeToFile:kLogPath atomically:NO];
-    }
+
+    /* 日志一律后台串行写。以前是在调用点同步 open/seek/write/close，
+     * 激活码这种一次要打四五条日志的路径上，就是四五次同步文件 I/O 压在主线程。 */
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("com.jiboteng.quick.prefslog", DISPATCH_QUEUE_SERIAL);
+    });
+    dispatch_async(q, ^{
+        NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
+        NSFileManager *fm = NSFileManager.defaultManager;
+        if (![fm fileExistsAtPath:kLogPath]) {
+            [fm createDirectoryAtPath:[kLogPath stringByDeletingLastPathComponent]
+          withIntermediateDirectories:YES attributes:nil error:NULL];
+        }
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:kLogPath];
+        if (fh) {
+            @try {
+                [fh seekToEndOfFile];
+                [fh writeData:data];
+                [fh closeFile];
+            } @catch (id e) { }
+        } else {
+            [data writeToFile:kLogPath atomically:NO];
+        }
+    });
 }
 
 /* PreferenceLoader / Preferences 在别的进程里给我们发消息，任何未捕获异常
@@ -186,6 +196,9 @@ static void JBSCloseOverlay(void) {
     UIView *v = gJBSOverlay;
     gJBSOverlay = nil;
     if (!v) return;
+    /* 淡出的这 0.15s 里遮罩还是一个 UIControl：不关掉交互，它会把点在
+     * 新卡片上的第一下吃掉（还会顺着 target 把新卡片一起关掉）。 */
+    v.userInteractionEnabled = NO;
     [UIView animateWithDuration:0.15 animations:^{ v.alpha = 0; }
                      completion:^(BOOL finished) { [v removeFromSuperview]; }];
 }
@@ -1158,7 +1171,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.21";
+    if (!ver.length) ver = @"1.3.22";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1735,31 +1748,56 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     [card addSubview:div];
 
     JBSCardFinish(card, y + 46);
-    [gJBSLicenseField becomeFirstResponder];
+    /* 键盘放到下一拍再弹：卡片自己的 0.18s 淡入动画还没跑完就喊键盘，
+     * 两条动画一起抢主线程，越狱机上第一次弹第三方键盘会明显顿一下。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [gJBSLicenseField becomeFirstResponder];
+    });
 }
 
 - (void)jbsLicenseConfirm:(UIButton *)sender {
     CFTimeInterval t0 = CACurrentMediaTime();
-    NSString *code = gJBSLicenseField.text ?: @"";
-    if (JBSLicenseCheckCode(code)) {
-        JBSLicenseSetUnlocked(YES);
-        CFTimeInterval t1 = CACurrentMediaTime();
-        /* 先收键盘再拆卡片：键盘还挂着就换视图，系统要重排两遍，肉眼就是一顿 */
-        [gJBSLicenseField resignFirstResponder];
-        [self.view endEditing:YES];
-        JBSCloseOverlay();
-        gJBSLicenseField = nil;
-        gJBSLicenseError = nil;
-        message(self, @"解锁成功！注销桌面（respring）后全部功能生效。");
-        JBSPrefsLog(@"激活：校验%.0fms 收键盘%.0fms 提示%.0fms",
-                    (t1 - t0) * 1000.0, (t1 - t0) * 1000.0,
-                    (CACurrentMediaTime() - t1) * 1000.0);
-    } else {
-        JBSPrefsLog(@"激活码无效：%@", code);
+    UITextField *field = gJBSLicenseField;
+    NSString *code = field.text ?: @"";
+    BOOL pass = JBSLicenseCheckCode(code);
+    CFTimeInterval t1 = CACurrentMediaTime();
+    JBSPrefsLog(@"激活：校验 %.1fms 结果=%@", (t1 - t0) * 1000.0, pass ? @"通过" : @"不通过");
+
+    if (!pass) {
         gJBSLicenseError.hidden = NO;
         gJBSLicenseError.text = @"激活码无效，请核对后重试。";
-        gJBSLicenseField.layer.borderColor = UIColor.systemRedColor.CGColor;
+        field.layer.borderColor = UIColor.systemRedColor.CGColor;
+        return;
     }
+
+    /* 关键：先摘掉静态引用，避免键盘还在收的时候用户又点一次“解锁”重入。 */
+    gJBSLicenseField = nil;
+
+    /* 写授权只碰内存缓存，真正的 CFPreferences 写盘在 JBSLicense.m 里丢到
+     * 后台队列 —— 这一步以前是主线程同步 XPC 到 cfprefsd，设置页在这一下
+     * 是硬卡的（越狱机上 cfprefsd 正被一堆插件读，偶尔要等几百毫秒）。 */
+    JBSLicenseSetUnlocked(YES);
+    CFTimeInterval t2 = CACurrentMediaTime();
+    JBSPrefsLog(@"激活：写授权 %.1fms", (t2 - t1) * 1000.0);
+
+    /* 收键盘只做一次。以前 resignFirstResponder + endEditing:YES 连着来，
+     * 第三方键盘（搜狗/百度）会跑两遍收起动画、两次跨进程通知，
+     * 真机上就是"点完解锁整个屏幕冻住一两秒"。 */
+    [field resignFirstResponder];
+
+    /* 拆旧卡、建“解锁成功”提示卡再往后推一拍：这一帧主线程要处理键盘的
+     * 跨进程消息，同时再拆一层全屏遮罩、建一层新的，UIKit 会重排好几次，
+     * 触摸事件全排在后面，表现就是点了没反应。推到下一 RunLoop 就顺了。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        CFTimeInterval t3 = CACurrentMediaTime();
+        JBSCloseOverlay();
+        gJBSLicenseError = nil;
+        message(self, @"解锁成功！注销桌面（respring）后全部功能生效。");
+        JBSPrefsLog(@"激活：拆卡+提示 %.1fms 总耗时 %.1fms（校验后）",
+                    (CACurrentMediaTime() - t3) * 1000.0, (CACurrentMediaTime() - t1) * 1000.0);
+    });
 }
 
 /* 赞助面板：沿用原来那套"蒙层 + 圆角卡片 + 约束"的结构，
