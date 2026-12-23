@@ -72,6 +72,7 @@ extern BOOL JBSLicenseCheckCode(NSString *input);
 /* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字、顶部卡片要用主色 */
 static NSArray<NSString *> *JBSHandleColorNames(void);
 static UIColor *JBSHandleColorSwatch(NSInteger i);
+static UIColor *JBSPanelAccent(void);
 
 /* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
  * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
@@ -635,6 +636,228 @@ static BOOL JBSShowAppPicker(UIViewController *page, NSArray<NSDictionary *> *ap
     return YES;
 }
 
+#pragma mark - 面板按钮顺序
+
+/* 面板里能出现的动作（和 JBSActions 的 identifier 一一对应）。
+ * 顺序编辑只改这个列表的先后，启用与否仍由各自动作开关控制。 */
+static NSArray<NSDictionary *> *JBSActionCatalog(void) {
+    return @[
+        @{@"id": @"scan", @"name": @"扫一扫", @"key": @"ActionScan", @"sym": @"qrcode.viewfinder"},
+        @{@"id": @"pay", @"name": @"付款码", @"key": @"ActionPay", @"sym": @"creditcard.fill"},
+        @{@"id": @"transit", @"name": @"乘车码", @"key": @"ActionTransit", @"sym": @"tram.fill"},
+        @{@"id": @"clipboard", @"name": @"剪贴板", @"key": @"ActionClipboard",
+          @"sym": @"doc.on.clipboard"},
+        @{@"id": @"screenshot", @"name": @"截屏", @"key": @"ActionScreenshot",
+          @"sym": @"camera.viewfinder"},
+        @{@"id": @"torch", @"name": @"手电", @"key": @"ActionTorch", @"sym": @"flashlight.on.fill"},
+        @{@"id": @"record", @"name": @"录屏", @"key": @"ActionRecord", @"sym": @"record.circle"},
+        @{@"id": @"mute", @"name": @"静音", @"key": @"ActionMute", @"sym": @"bell.slash.fill"},
+        @{@"id": @"settings", @"name": @"设置", @"key": @"ActionSettings", @"sym": @"gearshape.fill"},
+    ];
+}
+
+/* 当前顺序：ActionOrder 里有的按它排，没提到的接在后面。 */
+static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
+    NSArray<NSDictionary *> *cat = JBSActionCatalog();
+    NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("ActionOrder"),
+                                                           (__bridge CFStringRef)kDomain);
+    NSString *order = [v isKindOfClass:NSString.class] ? v : @"";
+    if (order.length) {
+        for (NSString *raw in [order componentsSeparatedByString:@","]) {
+            NSString *t = [raw stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!t.length) continue;
+            for (NSDictionary *d in cat) {
+                if ([d[@"id"] isEqualToString:t] && ![rows containsObject:d]) [rows addObject:d];
+            }
+        }
+    }
+    for (NSDictionary *d in cat) if (![rows containsObject:d]) [rows addObject:d];
+    return rows;
+}
+
+@interface JBSOrderPickerController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic, strong) NSMutableArray<NSDictionary *> *rows;
+@property(nonatomic, strong) UITableView *table;
+@property(nonatomic, copy, nullable) void (^onDone)(NSArray<NSString *> *);
+@end
+
+static JBSOrderPickerController *gJBSOrderPicker;
+
+@implementation JBSOrderPickerController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.clearColor;
+
+    UIControl *mask = [[UIControl alloc] initWithFrame:self.view.bounds];
+    mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    mask.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    [mask addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:mask];
+
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat cw = MIN(340.0, w - 32.0);
+    CGFloat ch = MIN(560.0, h - 64.0 - 260.0);
+    if (ch < 340.0) ch = MIN(340.0, h - 80.0);
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((w - cw) / 2, MAX(48.0, 60.0), cw, ch)];
+    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius = 20;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.clipsToBounds = YES;
+    [self.view addSubview:card];
+
+    CGFloat pad = 16;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(pad, 14, cw - pad * 2, 22)];
+    title.text = @"面板按钮顺序";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:title];
+
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, 38, cw - pad * 2, 16)];
+    hint.text = @"点右侧 ↑ ↓ 调整，面板按这个顺序显示";
+    hint.font = [UIFont systemFontOfSize:11.5];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:hint];
+
+    CGFloat btnH = 46;
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 62, cw, ch - 62 - btnH)
+                                              style:UITableViewStylePlain];
+    self.table.backgroundColor = UIColor.clearColor;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.rowHeight = 52;
+    self.table.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+    [card addSubview:self.table];
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, ch - btnH, cw, 0.5)];
+    line.backgroundColor = UIColor.separatorColor;
+    [card addSubview:line];
+
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(0, ch - btnH, cw / 2, btnH);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:16];
+    [cancel addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:cancel];
+
+    UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem];
+    save.frame = CGRectMake(cw / 2, ch - btnH, cw / 2, btnH);
+    [save setTitle:@"保存" forState:UIControlStateNormal];
+    save.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [save addTarget:self action:@selector(save) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:save];
+
+    UIView *vline = [[UIView alloc] initWithFrame:CGRectMake(cw / 2, ch - btnH + 8, 0.5, btnH - 16)];
+    vline.backgroundColor = UIColor.separatorColor;
+    [card addSubview:vline];
+}
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.rows.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *reuse = @"jbs_order_row";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:reuse];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
+                                      reuseIdentifier:reuse];
+        cell.textLabel.font = [UIFont systemFontOfSize:16];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.backgroundColor = UIColor.clearColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    }
+    NSDictionary *d = self.rows[(NSUInteger)ip.row];
+    cell.textLabel.text = d[@"name"];
+    BOOL on = JBSPanelPrefBool(d[@"key"], YES);
+    cell.detailTextLabel.text = on ? @"显示中" : @"已关闭（顺序仍保留）";
+
+    UIImageSymbolConfiguration *cfg =
+        [UIImageSymbolConfiguration configurationWithPointSize:15
+                                                        weight:UIImageSymbolWeightSemibold];
+    UIImage *sym = [UIImage systemImageNamed:d[@"sym"] withConfiguration:cfg];
+    cell.imageView.image = sym ? [sym imageWithTintColor:JBSPanelAccent()
+                                           renderingMode:UIImageRenderingModeAlwaysOriginal] : nil;
+
+    /* 右侧两个小按钮：这个宿主里拖拽排序不可靠，用点击上下移最稳 */
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 84, 34)];
+    for (NSInteger i = 0; i < 2; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.frame = CGRectMake(i * 44, 0, 38, 34);
+        b.tag = (NSInteger)ip.row * 10 + i;      /* 十位=行，个位=方向 */
+        UIImageSymbolConfiguration *bc =
+            [UIImageSymbolConfiguration configurationWithPointSize:15
+                                                            weight:UIImageSymbolWeightSemibold];
+        [b setImage:[UIImage systemImageNamed:(i ? @"chevron.down" : @"chevron.up")
+                            withConfiguration:bc]
+           forState:UIControlStateNormal];
+        b.tintColor = JBSPanelAccent();
+        b.enabled = i ? (ip.row + 1 < (NSInteger)self.rows.count) : (ip.row > 0);
+        b.alpha = b.enabled ? 1.0 : 0.25;
+        [b addTarget:self action:@selector(moveTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [box addSubview:b];
+    }
+    cell.accessoryView = box;
+    return cell;
+}
+
+- (void)moveTapped:(UIButton *)b {
+    NSInteger row = b.tag / 10;
+    NSInteger dir = b.tag % 10 == 0 ? -1 : 1;
+    NSInteger to = row + dir;
+    if (row < 0 || row >= (NSInteger)self.rows.count) return;
+    if (to < 0 || to >= (NSInteger)self.rows.count) return;
+    [self.rows exchangeObjectAtIndex:(NSUInteger)row withObjectAtIndex:(NSUInteger)to];
+    [self.table reloadData];
+}
+
+- (void)save {
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (NSDictionary *d in self.rows) [ids addObject:d[@"id"]];
+    NSString *joined = [ids componentsJoinedByString:@","];
+    CFPreferencesSetAppValue(CFSTR("ActionOrder"),
+                             (__bridge CFPropertyListRef)(joined.length ? joined : nil),
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+    JBSPrefsLog(@"面板按钮顺序 = %@", joined);
+    void (^cb)(NSArray<NSString *> *) = self.onDone;
+    [self close];
+    if (cb) cb(ids);
+}
+
+- (void)close {
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
+    gJBSOrderPicker = nil;
+}
+
+@end
+
+static BOOL JBSShowOrderPicker(UIViewController *page, NSArray<NSString *> *selected,
+                               void (^onDone)(NSArray<NSString *> *)) {
+    UIWindow *w = JBSHostWindow(page);
+    if (!w) return NO;
+    JBSCloseOverlay();
+
+    JBSOrderPickerController *picker = [JBSOrderPickerController new];
+    picker.rows = JBSOrderRowsFromPrefs();
+    picker.onDone = onDone;
+    picker.view.frame = w.bounds;
+    picker.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    gJBSOrderPicker = picker;
+    [w addSubview:picker.view];
+
+    picker.view.alpha = 0;
+    [UIView animateWithDuration:0.18 animations:^{ picker.view.alpha = 1; }];
+    (void)selected;
+    return YES;
+}
+
 /* 整页文字（运行日志）。白底不透明，顶部一行标题和关闭。 */
 static void JBSShowText(UIViewController *page, NSString *title, NSString *text) {
     UIWindow *w = JBSHostWindow(page);
@@ -932,7 +1155,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.6";
+    if (!ver.length) ver = @"1.3.8";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1405,6 +1628,16 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     }
 }
 
+/* 面板按钮顺序：上下移 + 保存到 ActionOrder，SpringBoard 侧下次构建动作集时生效。 */
+- (void)jbsImpl_editOrder:(id)sender {
+    __weak typeof(self) weakSelf = self;
+    BOOL ok = JBSShowOrderPicker(self, nil, ^(NSArray<NSString *> *ids) {
+        message(weakSelf, [NSString stringWithFormat:@"已保存 %lu 个按钮的顺序，回桌面点短柄就能看到。",
+                           (unsigned long)ids.count]);
+    });
+    if (!ok) message(self, @"打不开排序面板，已记进运行日志。");
+}
+
 - (void)jbsImpl_resetHandlePosition:(id)sender {
     CFPreferencesSetAppValue(CFSTR("HandleCenterY"), NULL, (__bridge CFStringRef)kDomain);
     CFPreferencesSetAppValue(CFSTR("HandleEdgeRight"), (__bridge CFPropertyListRef)@YES,
@@ -1757,6 +1990,17 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
         [self jbsImpl_editHideApps:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 editHideApps 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)editOrder:(id)sender {
+    JBSPrefsLog(@"动作 editOrder 开始");
+    @try {
+        [self jbsImpl_editOrder:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 editOrder 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }

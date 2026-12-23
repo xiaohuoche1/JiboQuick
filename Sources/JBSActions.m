@@ -243,101 +243,6 @@ static void JBSTakeScreenshot(void) {
     JBSQuickLog(@"截屏：全部失败");
 }
 
-#pragma mark - 锁屏
-
-/* 锁屏：SpringBoard 的 SBLockScreenManager。
- * 真机（iOS 16.5）没有 -lockDevice / -lockDeviceAnimated:，16 起是
- * -lockUIFromSource:withOptions:。
- *
- * 这里有两个刻意的小心：
- *  1) source 用 0（未知来源）而不是 1（LockButton）。按 1 走的是"物理电源键"
- *     那条路径，会让 SpringBoard 的硬件键状态机以为电源键还按着，
- *     之后 电源键 + 音量上 的截图组合键就被吞掉。
- *  2) options 给一个 SBUILockScreenRequestOptions 实例（拿不到就空字典），
- *     传 nil 会让锁屏请求停在待决状态。
- * 调用后读一次锁屏状态核对，没锁上再退回老接口。 */
-static int JBSLockStateOf(id mgr) {
-    for (NSString *n in @[@"isUILocked", @"isLocked", @"isLockScreenVisible"]) {
-        SEL s = NSSelectorFromString(n);
-        if (![mgr respondsToSelector:s]) continue;
-        @try {
-            BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, s);
-            JBSQuickLog(@"锁屏：状态 -%@ = %d", n, v);
-            return v ? 1 : 0;
-        } @catch (id e) { }
-    }
-    return -1;
-}
-
-static BOOL JBSLockViaManager(void) {
-    Class cls = objc_getClass("SBLockScreenManager");
-    if (!cls) {
-        dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard", RTLD_LAZY);
-        cls = objc_getClass("SBLockScreenManager");
-    }
-    if (!cls) { JBSQuickLog(@"锁屏：没有 SBLockScreenManager"); return NO; }
-    id mgr = nil;
-    for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
-        SEL s = NSSelectorFromString(name);
-        if (![cls respondsToSelector:s]) continue;
-        mgr = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
-        if (mgr) break;
-    }
-    if (!mgr) { JBSQuickLog(@"锁屏：拿不到单例"); return NO; }
-
-    /* 1) iOS 16+：只发一次，source=0（软件请求），带 options 实例 */
-    SEL newLock = NSSelectorFromString(@"lockUIFromSource:withOptions:");
-    if ([mgr respondsToSelector:newLock]) {
-        id opts = nil;
-        Class oc = objc_getClass("SBUILockScreenRequestOptions");
-        SEL nw = NSSelectorFromString(@"new");
-        /* 类可能不存在（不同系统版本）：连 respondsToSelector 一起放进同一条件 */
-        if (oc && [oc respondsToSelector:nw]) {
-            @try { opts = ((id (*)(id, SEL))objc_msgSend)((id)oc, nw); } @catch (id e) { }
-        }
-        if (!opts) opts = @{};
-        @try {
-            ((void (*)(id, SEL, unsigned int, id))objc_msgSend)(mgr, newLock, 0u, opts);
-            JBSQuickLog(@"锁屏：-lockUIFromSource:0 已下发（options=%@）",
-                        [opts class]);
-            usleep(300 * 1000);
-            int st = JBSLockStateOf(mgr);
-            if (st == 1) { JBSQuickLog(@"锁屏：已锁上"); return YES; }
-            if (st == 0) JBSQuickLog(@"锁屏：下发后仍未锁，继续试老接口");
-        } @catch (id e) {
-            JBSQuickLog(@"锁屏：-lockUIFromSource 抛异常 %@", e);
-        }
-    }
-
-    /* 2) 老接口（15 及以前） */
-    for (NSString *name in @[@"lockDeviceAnimated:", @"lockScreenAnimated:",
-                             @"_lockDeviceAnimated:", @"_lockScreenAnimated:"]) {
-        SEL s = NSSelectorFromString(name);
-        if (![mgr respondsToSelector:s]) continue;
-        @try {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
-            JBSQuickLog(@"锁屏：-%@ 完成", name);
-            return YES;
-        } @catch (id e) { JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e); }
-    }
-    for (NSString *name in @[@"lockDevice", @"_lockDevice", @"requestLock"]) {
-        SEL s = NSSelectorFromString(name);
-        if (![mgr respondsToSelector:s]) continue;
-        @try {
-            ((void (*)(id, SEL))objc_msgSend)(mgr, s);
-            JBSQuickLog(@"锁屏：-%@ 完成", name);
-            return YES;
-        } @catch (id e) { JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e); }
-    }
-
-    JBSQuickLog(@"锁屏：SBLockScreenManager 没有可用方法 —— %@", JBSDumpMethods(cls));
-    return NO;
-}
-
-static BOOL JBSLockDevice(void) {
-    return JBSLockViaManager();
-}
-
 #pragma mark - 静音
 
 /* 静音（响铃/静音）：真机日志证明 SBSilentMode、SBRingerControl 在 iOS 16.5 上都不存在。
@@ -434,6 +339,129 @@ static BOOL JBSSilentWriteState(BOOL want) {
         JBSQuickLog(@"静音：已恢复响铃（音量 %.2f）", target);
         return YES;
     }
+    return NO;
+}
+
+#pragma mark - 录屏
+
+/* 录屏：SpringBoard 里的屏幕录制服务在不同系统版本上类名不一致
+ * （SBScreenRecordingService / SBRecordingManager / …），方法名也两套：
+ * start/stopRecording 与 start/stopRecordingWithHandler:。
+ * 这里按"候选类 → 候选方法"探测，探测不到再退 ReplayKit 的 RPScreenRecorder。
+ * 状态自己记：这些服务的回读不可信，读一次取反就会越点越乱（手电那套踩过）。 */
+static BOOL gJBSRecordingOn = NO;
+static BOOL gJBSRecordingKnown = NO;
+
+static id JBSScreenRecordingService(void) {
+    static id cached = nil;
+    static BOOL looked = NO;
+    if (looked) return cached;
+    looked = YES;
+    for (NSString *name in @[@"SBScreenRecordingService", @"SBRecordingManager",
+                             @"SBScreenRecordingManager", @"SBVideoRecordingManager"]) {
+        Class c = objc_getClass(name.UTF8String);
+        if (c && [c respondsToSelector:NSSelectorFromString(@"sharedInstance")]) {
+            cached = ((id (*)(id, SEL))objc_msgSend)((id)c, NSSelectorFromString(@"sharedInstance"));
+            if (cached) { JBSQuickLog(@"录屏：单例来自 %@ +sharedInstance", name); return cached; }
+        }
+        if (c && [c respondsToSelector:NSSelectorFromString(@"sharedInstanceIfExists")]) {
+            cached = ((id (*)(id, SEL))objc_msgSend)((id)c,
+                                                     NSSelectorFromString(@"sharedInstanceIfExists"));
+            if (cached) { JBSQuickLog(@"录屏：单例来自 %@ +sharedInstanceIfExists", name); return cached; }
+        }
+    }
+    JBSQuickLog(@"录屏：没找到屏幕录制服务");
+    return nil;
+}
+
+static BOOL JBSRecordingReadState(void) {
+    id svc = JBSScreenRecordingService();
+    if (svc) {
+        for (NSString *n in @[@"isRecording", @"recording"]) {
+            SEL s = NSSelectorFromString(n);
+            if (![svc respondsToSelector:s]) continue;
+            @try {
+                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(svc, s);
+                JBSQuickLog(@"录屏：读状态 -%@ = %d", n, v);
+                return v;
+            } @catch (id e) { }
+        }
+    }
+    return gJBSRecordingOn;
+}
+
+static BOOL JBSRecordingToggle(void) {
+    if (!gJBSRecordingKnown) {
+        gJBSRecordingOn = JBSRecordingReadState();
+        gJBSRecordingKnown = YES;
+    }
+    BOOL want = !gJBSRecordingOn;
+
+    /* 1) SpringBoard 自己的录制服务 */
+    id svc = JBSScreenRecordingService();
+    if (svc) {
+        NSArray<NSString *> *cands = want
+            ? @[@"startRecording", @"startRecordingWithHandler:", @"startRecordingWithCompletion:",
+                @"toggleRecording"]
+            : @[@"stopRecording", @"stopRecordingWithHandler:", @"stopRecordingWithCompletion:",
+                @"toggleRecording"];
+        for (NSString *n in cands) {
+            SEL s = NSSelectorFromString(n);
+            if (![svc respondsToSelector:s]) continue;
+            @try {
+                if ([n hasSuffix:@":"]) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(svc, s, nil);
+                } else {
+                    ((void (*)(id, SEL))objc_msgSend)(svc, s);
+                }
+                gJBSRecordingOn = want;
+                JBSQuickLog(@"录屏：%@ 走 -%@", want ? @"开始" : @"停止", n);
+                return YES;
+            } @catch (id e) {
+                JBSQuickLog(@"录屏：-%@ 抛异常 %@", n, e);
+            }
+        }
+        JBSQuickLog(@"录屏：服务里没有可用方法 —— %@", JBSDumpMethods(object_getClass(svc)));
+    }
+
+    /* 2) ReplayKit 兜底（SpringBoard 里也能起录制） */
+    Class rec = objc_getClass("RPScreenRecorder");
+    @try {
+        if (rec && [rec respondsToSelector:NSSelectorFromString(@"sharedRecorder")]) {
+            id r = ((id (*)(id, SEL))objc_msgSend)((id)rec,
+                                                   NSSelectorFromString(@"sharedRecorder"));
+            if (r) {
+                if (want) {
+                    SEL st = NSSelectorFromString(@"startRecordingWithHandler:");
+                    if ([r respondsToSelector:st]) {
+                        ((void (*)(id, SEL, id))objc_msgSend)(r, st, nil);
+                        gJBSRecordingOn = YES;
+                        JBSQuickLog(@"录屏：ReplayKit 开始");
+                        return YES;
+                    }
+                } else {
+                    SEL sp = NSSelectorFromString(@"stopRecordingWithHandler:");
+                    if ([r respondsToSelector:sp]) {
+                        ((void (*)(id, SEL, id))objc_msgSend)(r, sp, nil);
+                        gJBSRecordingOn = NO;
+                        JBSQuickLog(@"录屏：ReplayKit 停止");
+                        return YES;
+                    }
+                    SEL sp2 = NSSelectorFromString(@"stopRecording");
+                    if ([r respondsToSelector:sp2]) {
+                        ((void (*)(id, SEL))objc_msgSend)(r, sp2);
+                        gJBSRecordingOn = NO;
+                        JBSQuickLog(@"录屏：ReplayKit stopRecording");
+                        return YES;
+                    }
+                }
+            }
+        }
+    } @catch (id e) {
+        JBSQuickLog(@"录屏：ReplayKit 抛异常 %@", e);
+    }
+
+    JBSQuickLog(@"录屏：没有可用接口");
     return NO;
 }
 
@@ -604,16 +632,16 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:torch];
     }
 
-    /* 7. 锁屏 —— 走 SBLockScreenManager，不解锁、不亮屏。 */
-    if (JBSQuickPrefBool(@"ActionLock", YES)) {
-        JBSQuickAction *lock = [JBSQuickAction actionWithIdentifier:@"lock"
-                                                              title:@"锁屏"
-                                                             symbol:@"lock.fill"];
-        lock.fallback = @"锁";
-        lock.handler = ^{
-            if (!JBSLockDevice()) JBSAlert(@"锁屏", @"这台机器上没有可用的锁屏接口");
+    /* 7. 录屏 —— 系统录制服务 + ReplayKit 兜底，状态自己记。 */
+    if (JBSQuickPrefBool(@"ActionRecord", YES)) {
+        JBSQuickAction *record = [JBSQuickAction actionWithIdentifier:@"record"
+                                                                title:@"录屏"
+                                                               symbol:@"record.circle"];
+        record.fallback = @"录";
+        record.handler = ^{
+            if (!JBSRecordingToggle()) JBSAlert(@"录屏", @"系统没有接受录屏请求，可能这台机器没有这个接口");
         };
-        [out addObject:lock];
+        [out addObject:record];
     }
 
     /* 8. 静音开关 —— 状态自己记，按目标值下发。 */
@@ -643,6 +671,34 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                          @[@"prefs:root=General"], YES);
         set.fallback = @"设";
         [out addObject:set];
+    }
+
+    /* 用户自定义顺序：ActionOrder 里列出的按它的先后排，没列到的接在后面。
+     * 空字符串 = 用默认顺序。设置页「面板按钮顺序」写这个键。 */
+    NSString *order = JBSQuickPrefString(@"ActionOrder", @"");
+    if (order.length) {
+        NSMutableArray<NSString *> *ids = [NSMutableArray array];
+        for (NSString *raw in [order componentsSeparatedByString:@","]) {
+            NSString *t = [raw stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (t.length) [ids addObject:t];
+        }
+        if (ids.count) {
+            NSMutableArray<JBSQuickAction *> *sorted = [NSMutableArray array];
+            for (NSString *ident in ids) {
+                for (JBSQuickAction *act in out) {
+                    if ([act.identifier isEqualToString:ident] && ![sorted containsObject:act]) {
+                        [sorted addObject:act];
+                        break;
+                    }
+                }
+            }
+            for (JBSQuickAction *act in out) {
+                if (![sorted containsObject:act]) [sorted addObject:act];
+            }
+            out = sorted;
+            JBSQuickLog(@"动作顺序：按自定义排序 %lu 项", (unsigned long)sorted.count);
+        }
     }
 
     return out;

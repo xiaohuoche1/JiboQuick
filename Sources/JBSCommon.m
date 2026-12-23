@@ -26,6 +26,15 @@ BOOL JBSQuickPrefBool(NSString *key, BOOL fallback) {
     return fallback;
 }
 
+NSString *JBSQuickPrefString(NSString *key, NSString *fallback) {
+    if (!key.length) return fallback;
+    CFPreferencesAppSynchronize(CFSTR("com.jiboteng.quick"));
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                           CFSTR("com.jiboteng.quick"));
+    if ([v isKindOfClass:NSString.class]) return v;
+    return fallback;
+}
+
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback) {
     id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
                                                            (__bridge CFStringRef)kJBSQuickDomain);
@@ -125,7 +134,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionClipboard",    @YES},
         {"ActionScreenshot",   @YES},
         {"ActionTorch",        @NO},
-        {"ActionLock",         @YES},
+        {"ActionRecord",       @YES},
         {"ActionMute",         @YES},
         {"ActionSettings",     @NO},
         {"HideInApps",         @"com.apple.camera"},

@@ -17,6 +17,7 @@ extern NSString *const kJBSQuickDomain;
 CGFloat JBSQuickPrefDouble(NSString *key, CGFloat fallback);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
+NSString * _Nullable JBSQuickPrefString(NSString *key, NSString * _Nullable fallback);
 void JBSQuickSetPref(NSString *key, id _Nullable value);
 
 /* 所有偏好变更都通过这个 Darwin 通知广播，SpringBoard 侧立刻重读。 */

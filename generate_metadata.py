@@ -71,6 +71,7 @@ ROOT_ITEMS = [
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'
                    '会按屏幕短边自动夹在合理区间内。'},
     {'cell': 'PSButtonCell', 'label': '行高：46', 'action': 'cycleItemDiameter'},
+    {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；'
@@ -81,7 +82,7 @@ ROOT_ITEMS = [
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
-    b({'label': '锁屏', 'key': 'ActionLock', 'default': True}),
+    b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
 
@@ -183,7 +184,7 @@ Version: {VERSION}
 Architecture: iphoneos-arm64
 Description: 此为赞助插件进群找群主获取激活码，不限赞助金额，随意即可。
  季伯快捷 —— 屏幕边缘一根短柄，点开是贴边的快捷面板：
- 扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电 / 锁屏 / 静音，一列点哪个执行哪个。
+ 扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电 / 录屏 / 静音，一列点哪个执行哪个。
  短柄点按呼出，长按换边，上下拖动调位置，重启后仍记得；
  可指定在某些应用（默认相机）里自动隐藏短柄。
  剪贴板历史常驻记录纯文本与链接，左滑可固定或删除。
