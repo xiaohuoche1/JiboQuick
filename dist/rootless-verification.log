@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 215, in <module>
+    sys.exit(verify(*sys.argv[1:]))
+             ~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 134, in verify
+    assert sliders, 'Root.plist has no sliders'
+           ^^^^^^^
+AssertionError: Root.plist has no sliders
