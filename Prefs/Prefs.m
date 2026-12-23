@@ -420,6 +420,16 @@ static void JBSBuildSections(void) {
     JBSBuildSections();
     if (!self.title.length) self.title = @"季伯快捷";
     JBSPrefsLog(@"自绘面板就绪：%lu 节", (unsigned long)gJBSSections.count);
+
+    /* 万一根目录没读到，宁可显示一行能点的错误，也不要给用户看白屏 ——
+     * "空白页"这个现象已经折腾了好几轮，至少让它自己说出原因。 */
+    if (gJBSSections.count == 0) {
+        gJBSSections = @[@{@"header": @"", @"footer": @"",
+                           @"rows": @[@{@"cell": @"PSButtonCell",
+                                        @"label": @"配置没读到，点这里重试",
+                                        @"action": @"reloadPanel"}]}];
+        JBSPrefsLog(@"Root.plist 没读到，显示兜底行");
+    }
 }
 
 #pragma mark - 数据源
@@ -566,6 +576,12 @@ static NSDictionary *JBSCycleTable(void) {
     NSInteger next = [steps[(idx + 1) % steps.count] integerValue];
     JBSSetIntPref(info[@"key"], next);
     JBSPrefsLog(@"档位 %@ → %ld", info[@"key"], (long)next);
+}
+
+- (void)reloadPanel:(id)sender {
+    JBSPrefsLog(@"兜底行被点：重新读配置");
+    JBSBuildSections();
+    [(UITableView *)self.view reloadData];
 }
 
 - (void)cycleHandleLength:(id)sender { [self cycleValueForAction:@"cycleHandleLength"]; }
