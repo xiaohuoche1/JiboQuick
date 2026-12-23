@@ -105,9 +105,46 @@ static BOOL JBSOpenURLString(NSString *urlString) {
 }
 
 
+
+/* 把一个手电控制器实例上所有可能与开关有关的方法名写进日志。
+ * 私有类的方法名各版本不同，与其猜，不如让日志把答案带回来。 */
+static void JBSTorchDump(id dev) {
+    unsigned int n = 0;
+    Method *ms = class_copyMethodList([dev class], &n);
+    NSMutableArray *hits = [NSMutableArray array];
+    for (unsigned int i = 0; i < n && hits.count < 24; i++) {
+        NSString *sel = NSStringFromSelector(method_getName(ms[i]));
+        NSString *low = sel.lowercaseString;
+        if ([low containsString:@"flash"] || [low containsString:@"level"]
+            || [low containsString:@"torch"] || [low hasSuffix:@"on"] || [low hasSuffix:@"on:"]) {
+            [hits addObject:sel];
+        }
+    }
+    if (ms) free(ms);
+    JBSQuickLog(@"手电：%@ 可用方法=%@", [dev class], hits);
+}
+
+/* 失败时说一句人话，而不是继续静默。 */
+static void JBSTorchToast(NSString *text) {
+    JBSQuickLog(@"手电：%@", text);
+    @try {
+        UIWindow *k = UIApplication.sharedApplication.keyWindow;
+        UIViewController *vc = k.rootViewController;
+        if (!vc) return;
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"手电筒"
+                                                                  message:text
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"知道了"
+                                              style:UIAlertActionStyleCancel
+                                            handler:nil]];
+        [vc presentViewController:a animated:YES completion:nil];
+    } @catch (NSException *e) {}
+}
+
 /* 把一个手电控制器实例开/关一次，并把试过的方法写日志。
  * 各家私有类的方法名不一致，所以按"读状态 → 反着设"来做。 */
 static void JBSTorchDrive(id dev) {
+    JBSTorchDump(dev);
     BOOL cur = NO;
     for (NSString *k in @[@"isFlashlightOn", @"flashlightOn"]) {
         @try {
@@ -131,7 +168,17 @@ static void JBSTorchDrive(id dev) {
 
     if ([dev respondsToSelector:setLvl]) {
         ((void (*)(id, SEL, float))objc_msgSend)(dev, setLvl, want ? 1.0f : 0.0f);
-        JBSQuickLog(@"手电：setFlashlightLevel:%.0f（%@）", want ? 1.0 : 0.0, [dev class]);
+        float after = -1.0f;
+        @try {
+            id v = [dev valueForKey:@"flashlightLevel"];
+            if ([v respondsToSelector:@selector(floatValue)]) after = [v floatValue];
+        } @catch (NSException *e) {}
+        JBSQuickLog(@"手电：setFlashlightLevel:%.0f（%@）回读=%.2f",
+                    want ? 1.0 : 0.0, [dev class], after);
+        if (after >= 0.0f && (after > 0.01f) != want) {
+            JBSTorchToast([NSString stringWithFormat:@"已调用 %@，但系统没接受（回读 %.2f）",
+                           [dev class], after]);
+        }
         return;
     }
     if ([dev respondsToSelector:anim]) {
@@ -159,7 +206,7 @@ static void JBSTorchDrive(id dev) {
         JBSQuickLog(@"手电：toggleFlashlight（%@）", [dev class]);
         return;
     }
-    JBSQuickLog(@"手电：%@ 上找不到可用方法", [dev class]);
+    JBSTorchToast([NSString stringWithFormat:@"这个控制器上没有可用的开关方法（%@）", [dev class]]);
 }
 
 BOOL JBSRunQuickAction(JBSQuickAction *action) {
@@ -378,10 +425,16 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
             }
             if (cls) {
                 SEL shared = sel_registerName("sharedInstance");
+                SEL alt = sel_registerName("sharedFlashlightController");
+                id o = nil;
                 if (cls && [cls respondsToSelector:shared]) {
-                    id o = ((id (*)(id, SEL))objc_msgSend)((id)cls, shared);
-                    if (o) { JBSTorchDrive(o); return; }
+                    o = ((id (*)(id, SEL))objc_msgSend)((id)cls, shared);
                 }
+                if (!o && cls && [cls respondsToSelector:alt]) {
+                    o = ((id (*)(id, SEL))objc_msgSend)((id)cls, alt);
+                }
+                if (o) { JBSTorchDrive(o); return; }
+                JBSQuickLog(@"手电：SBUIFlashlightController 取不到实例");
             }
 
             /* 再退一层：CBFlashlight（CoreBrightness）。 */
@@ -405,7 +458,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                     if (o) { JBSTorchDrive(o); return; }
                 }
             }
-            JBSQuickLog(@"手电：三种控制器都取不到实例");
+            JBSTorchToast(@"没找到系统的手电控制器");
         };
         [out addObject:torch];
     }

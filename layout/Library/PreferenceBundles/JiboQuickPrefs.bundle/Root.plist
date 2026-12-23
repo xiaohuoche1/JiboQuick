@@ -34,7 +34,7 @@
 			<key>label</key>
 			<string>短柄</string>
 			<key>footerText</key>
-			<string>桌面边缘那根短柄。点一下弹出环形菜单；长按换边；上下拖动调位置。</string>
+			<string>桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -62,23 +62,15 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>环形菜单尺寸</string>
+			<string>快捷面板样式</string>
 			<key>footerText</key>
-			<string>半径和按钮直径都是近似值，会按屏幕短边自动缩放并夹在合理区间内。</string>
+			<string>面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，会按屏幕短边自动夹在合理区间内。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>环半径：86</string>
-			<key>action</key>
-			<string>cycleRingRadius</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>按钮直径：56</string>
+			<string>行高：46</string>
 			<key>action</key>
 			<string>cycleItemDiameter</string>
 		</dict>
@@ -86,7 +78,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>环里的动作</string>
+			<string>面板里的动作</string>
 			<key>footerText</key>
 			<string>关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；对应应用没装就不会有反应，属正常。</string>
 		</dict>
@@ -266,7 +258,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>立即弹出环形菜单</string>
+			<string>立即弹出快捷面板</string>
 			<key>action</key>
 			<string>openNow</string>
 		</dict>

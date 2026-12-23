@@ -115,7 +115,7 @@ void JBSQuickSeedDefaults(void) {
         {"HandleLength",       @140},
         {"HandleEdgeRight",    @YES},
         {"RingRadius",         @86},
-        {"RingItemDiameter",   @56},
+        {"RingItemDiameter",   @46},
         {"RevealThreshold",    @28},
         {"ActionScan",         @YES},
         {"ScanWeixinFirst",    @YES},   /* 扫一扫默认微信打头 */

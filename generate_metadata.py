@@ -60,16 +60,16 @@ ROOT_ITEMS = [
     b({'label': '启用季伯快捷', 'key': 'Enabled', 'default': True}),
 
     {'cell': 'PSGroupCell', 'label': '短柄',
-     'footerText': '桌面边缘那根短柄。点一下弹出环形菜单；长按换边；上下拖动调位置。'},
+     'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
 
-    {'cell': 'PSGroupCell', 'label': '环形菜单尺寸',
-     'footerText': '半径和按钮直径都是近似值，会按屏幕短边自动缩放并夹在合理区间内。'},
-    {'cell': 'PSButtonCell', 'label': '环半径：86', 'action': 'cycleRingRadius'},
-    {'cell': 'PSButtonCell', 'label': '按钮直径：56', 'action': 'cycleItemDiameter'},
+    {'cell': 'PSGroupCell', 'label': '快捷面板样式',
+     'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'
+                   '会按屏幕短边自动夹在合理区间内。'},
+    {'cell': 'PSButtonCell', 'label': '行高：46', 'action': 'cycleItemDiameter'},
 
-    {'cell': 'PSGroupCell', 'label': '环里的动作',
+    {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；'
                    '对应应用没装就不会有反应，属正常。'},
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
@@ -95,7 +95,7 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '清空剪贴板历史', 'action': 'clearClipboard'},
 
     {'cell': 'PSGroupCell', 'label': '操作'},
-    {'cell': 'PSButtonCell', 'label': '立即弹出环形菜单', 'action': 'openNow'},
+    {'cell': 'PSButtonCell', 'label': '立即弹出快捷面板', 'action': 'openNow'},
     {'cell': 'PSButtonCell', 'label': '恢复短柄默认位置', 'action': 'resetHandlePosition'},
     {'cell': 'PSButtonCell', 'label': '查看运行日志', 'action': 'showLog'},
 
@@ -175,8 +175,8 @@ CONTROL = f'''Package: com.jiboteng.quick
 Name: 季伯快捷
 Version: {VERSION}
 Architecture: iphoneos-arm64
-Description: 季伯快捷 —— 桌面边缘一根短柄，点开就是环形快捷菜单：扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏。
- 环上的动作点哪个执行哪个，点空白处收起。
+Description: 季伯快捷 —— 桌面边缘一根短柄，点开就是贴边的快捷面板：扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电。
+ 面板里的动作点哪个执行哪个，点空白处收起。
  短柄：点按呼出，长按换边，上下拖动调位置，位置自动记住。
  扫一扫：微信 weixin://dl/scan，支付宝 alipayqr://...saId=10000007 逐级尝试。
  付款码：微信 weixin://dl/offlinepay，支付宝 saId=20000056。
@@ -184,7 +184,7 @@ Description: 季伯快捷 —— 桌面边缘一根短柄，点开就是环形�
  剪贴板历史：常驻记录纯文本与链接，列表里点一条即写回剪贴板；
  左滑可固定或删除。图片、文件、密码管理器内容、验证码形态的数字都不记录。
  截屏：直接调系统截屏，省一次组合键。
- 环的落点按屏幕尺寸与安全区计算，从 4.7 寸到 6.7 寸、横竖屏、上下分屏都做过离线穷举断言。
+ 面板落点按屏幕尺寸与安全区计算，从 4.7 寸到 6.7 寸、横竖屏、上下分屏都做过离线穷举断言。
  适配 iOS 15.0 - 17.3.1，无根（Dopamine 等）与隐根（roothide）双包可选。
 Maintainer: 季伯腾
 Author: 季伯腾

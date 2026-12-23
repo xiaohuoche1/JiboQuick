@@ -41,7 +41,7 @@
     /* 这里传进来的 "diameter" 现在当行高用：环改成了贴边的列表卡片，
      * 每一项是一整行（左边图标、右边文字），不再是一个散落的圆。 */
     CGFloat rowH = d > 40.0 ? d : 54.0;
-    CGFloat rowW = 194.0;
+    CGFloat rowW = 164.0;
     if ((self = [super initWithFrame:CGRectMake(0, 0, rowW, rowH)])) {
         _action = action;
         self.backgroundColor = UIColor.clearColor;
@@ -52,13 +52,13 @@
         _bubble = [[UIView alloc] initWithFrame:self.bounds];
         _bubble.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _bubble.backgroundColor = UIColor.clearColor;
-        _bubble.layer.cornerRadius = 12;
+        _bubble.layer.cornerRadius = 10;
         _bubble.layer.cornerCurve = kCACornerCurveContinuous;
         _bubble.userInteractionEnabled = NO;
         [self addSubview:_bubble];
 
-        CGFloat iconSide = 26.0;
-        CGFloat iconX = 14.0;
+        CGFloat iconSide = 22.0;
+        CGFloat iconX = 12.0;
         _glyph = [[UIImageView alloc] initWithFrame:CGRectMake(iconX, (rowH - iconSide) / 2,
                                                                iconSide, iconSide)];
         _glyph.contentMode = UIViewContentModeScaleAspectFit;
@@ -69,16 +69,16 @@
             if (img) _glyph.image = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         }
 
-        CGFloat textX = iconX + iconSide + 12.0;
+        CGFloat textX = iconX + iconSide + 10.0;
         _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 0, rowW - textX - 12.0, rowH)];
         _titleLabel.text = action.title;
         _titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.96];
-        _titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightRegular];
+        _titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightRegular];
         _titleLabel.userInteractionEnabled = NO;
 
         if (!_glyph.image) {
             /* 老系统没这个符号：用第一个汉字顶替，别留空 */
-            _fallbackLabel = [[UILabel alloc] initWithFrame:CGRectMake(iconX, (rowH - 22) / 2, 26, 22)];
+            _fallbackLabel = [[UILabel alloc] initWithFrame:CGRectMake(iconX, (rowH - 20) / 2, 22, 20)];
             NSString *fb = action.fallback.length ? action.fallback : [action.title substringToIndex:1];
             _fallbackLabel.text = fb;
             _fallbackLabel.textColor = [UIColor colorWithWhite:1 alpha:0.96];
@@ -179,9 +179,9 @@
         }
         if (usable.count > 12) [usable removeObjectsInRange:NSMakeRange(12, usable.count - 12)];
 
-        CGFloat diameter = JBSPrefDouble(@"RingItemDiameter", 56.0);
-        if (diameter < 40.0) diameter = 40.0;
-        if (diameter > 76.0) diameter = 76.0;
+        CGFloat diameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
+        if (diameter < 36.0) diameter = 36.0;
+        if (diameter > 60.0) diameter = 60.0;
         self.radius = JBSRingRadius(frame.size.width, frame.size.height,
                                     JBSPrefDouble(@"RingRadius", 86.0));
 
@@ -197,7 +197,7 @@
 
         _panel = [[UIView alloc] initWithFrame:CGRectZero];
         _panel.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.80];
-        _panel.layer.cornerRadius = 22;
+        _panel.layer.cornerRadius = 18;
         _panel.layer.cornerCurve = kCACornerCurveContinuous;
         _panel.layer.borderWidth = 0.6;
         _panel.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.16].CGColor;
@@ -248,11 +248,11 @@
     if (_count <= 0) return;
     CGFloat rowH = self.itemViews.firstObject.bounds.size.height;
     CGFloat rowW = self.itemViews.firstObject.bounds.size.width;
-    CGFloat padY = 8.0;
-    CGFloat gap = 2.0;
+    CGFloat padY = 6.0;
+    CGFloat gap = 1.0;
 
     CGFloat panelH = padY * 2 + rowH * _count + gap * (_count - 1);
-    CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
+    CGFloat panelW = rowW + 12.0;                 /* 左右各 6pt 内边距 */
     CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 8.0) : 8.0;
     CGFloat y = self.anchor.y - panelH * 0.5;
     CGFloat minY = self.safeInsets.top + 10.0;
@@ -264,7 +264,7 @@
     self.panel.frame = CGRectMake(x, y, panelW, panelH);
     for (NSInteger i = 0; i < _count; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-        iv.frame = CGRectMake(8.0, padY + i * (rowH + gap), rowW, rowH);
+        iv.frame = CGRectMake(6.0, padY + i * (rowH + gap), rowW, rowH);
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
         _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
     }

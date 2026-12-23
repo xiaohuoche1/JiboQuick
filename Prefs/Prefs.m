@@ -594,7 +594,7 @@ static NSDictionary *JBSCycleTable(void) {
                                     @"steps": @[@(90), @(140), @(200)]},
             @"cycleRingRadius":   @{@"key": @"RingRadius", @"name": @"环半径",
                                     @"steps": @[@(72), @(86), @(110)]},
-            @"cycleItemDiameter": @{@"key": @"RingItemDiameter", @"name": @"按钮直径",
+            @"cycleItemDiameter": @{@"key": @"RingItemDiameter", @"name": @"行高",
                                     @"steps": @[@(44), @(56), @(68)]},
             @"cycleClipMax":      @{@"key": @"ClipMaxEntries", @"name": @"保留条数上限",
                                     @"steps": @[@(100), @(200), @(500)]},
