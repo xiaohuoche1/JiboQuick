@@ -304,40 +304,43 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                              symbol:@"flashlight.on.fill"];
         torch.fallback = @"灯";
         torch.handler = ^{
+            /* 只走 SpringBoard 自己的手电控制器。
+             * 之前还留了一条 AVCaptureDevice 兜底：在那条路上关闭手电是
+             * setTorchModeOnWithLevel:0，SB 里没有相机权限，真机上"开一下
+             * 再关"直接让 SpringBoard 崩掉（用户看到的就是自动注销）。
+             * 这条兜底已删，宁可不开也不要有一次崩溃。 */
             Class cls = objc_getClass("SBFlashlightController");
-            static BOOL on = NO;
-            on = !on;
+            id shared = nil;
             if (cls) {
                 SEL s = NSSelectorFromString(@"sharedInstance");
-                id shared = [cls respondsToSelector:s]
-                    ? ((id (*)(id, SEL))objc_msgSend)(cls, s) : nil;
-                SEL set = NSSelectorFromString(@"setFlashlightOn:");
-                if (shared && [shared respondsToSelector:set]) {
-                    ((void (*)(id, SEL, BOOL))objc_msgSend)(shared, set, on);
-                    return;
-                }
+                if ([cls respondsToSelector:s])
+                    shared = ((id (*)(id, SEL))objc_msgSend)(cls, s);
             }
-            /* 回落：AVCaptureDevice 的 torch。真实签名是
-             * (BOOL)lockForConfiguration:(NSError **) 和
-             * (BOOL)setTorchModeOnWithLevel:(float)error:(NSError **)，
-             * 按方法名猜类型一定会错（0.9.0 的教训）。 */
-            Class dev = objc_getClass("AVCaptureDevice");
-            if (dev) {
-                SEL dflt = NSSelectorFromString(@"defaultDeviceWithMediaType:");
-                if ([dev respondsToSelector:dflt]) {
-                    id d = ((id (*)(id, SEL, id))objc_msgSend)(dev, dflt, @"vide");
-                    SEL lock = NSSelectorFromString(@"lockForConfiguration:");
-                    SEL setLevel = NSSelectorFromString(@"setTorchModeOnWithLevel:error:");
-                    SEL unlock = NSSelectorFromString(@"unlockForConfiguration");
-                    if (d && [d respondsToSelector:lock] && [d respondsToSelector:setLevel]) {
-                        NSError *err = nil;
-                        ((BOOL (*)(id, SEL, NSError **))objc_msgSend)(d, lock, &err);
-                        ((BOOL (*)(id, SEL, float, NSError **))objc_msgSend)(d, setLevel,
-                                                                            on ? 1.0f : 0.0f, &err);
-                        if ([d respondsToSelector:unlock])
-                            ((void (*)(id, SEL))objc_msgSend)(d, unlock);
-                    }
-                }
+            if (!shared) {
+                JBSQuickLog(@"手电：这台机器上没有 SBFlashlightController");
+                return;
+            }
+
+            BOOL cur = NO;
+            @try {
+                id v = [shared valueForKey:@"isFlashlightOn"];
+                if ([v respondsToSelector:@selector(boolValue)]) cur = [v boolValue];
+            } @catch (NSException *e) {}
+
+            SEL toggle = NSSelectorFromString(@"toggleFlashlight");
+            SEL setOn = NSSelectorFromString(@"setFlashlightOn:");
+            SEL setAnimated = NSSelectorFromString(@"setFlashlightOn:animated:");
+            if ([shared respondsToSelector:toggle]) {
+                ((void (*)(id, SEL))objc_msgSend)(shared, toggle);
+                JBSQuickLog(@"手电：toggle");
+            } else if ([shared respondsToSelector:setOn]) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(shared, setOn, !cur);
+                JBSQuickLog(@"手电：setFlashlightOn:%d", !cur);
+            } else if ([shared respondsToSelector:setAnimated]) {
+                ((void (*)(id, SEL, BOOL, BOOL))objc_msgSend)(shared, setAnimated, !cur, YES);
+                JBSQuickLog(@"手电：setFlashlightOn:%d animated", !cur);
+            } else {
+                JBSQuickLog(@"手电：控制器上没有可用的开关方法");
             }
         };
         [out addObject:torch];

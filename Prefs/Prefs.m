@@ -118,7 +118,7 @@ static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr
 /* 这里同样不声明 ivar：PSListController 只是编译期声明，按它算出来的 ivar
  * 偏移跟系统真实的 PSListController 对不上，写进去就是内存损坏。
  * 设置页进程里只会有一个控制器实例，用静态变量缓存 specifier 就够了。 */
-@interface JBSQuickPrefsController : PSListController
+@interface JBSQuickPrefsController : PSListController <UITableViewDataSource, UITableViewDelegate>
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -325,40 +325,66 @@ static void message(UIViewController *page, NSString *text) {
     JBSShowCard(page, @"季伯快捷", text, @[@"好"], nil);
 }
 
+static NSInteger JBSIntPref(NSString *key, NSInteger fallback);
+static NSDictionary *JBSCycleTable(void);
+
 @implementation JBSQuickPrefsController
 
-/* 最后一道保险：万一 Preferences 给我们发了一个没实现的方法，
- * 默认实现是抛 NSException → 进程直接 abort（就是"设置页点一下闪退"）。
- * 这里只记日志、不抛，页面还能继续用；日志里带 selector 名，方便事后补实现。 */
+/* ------------------------------------------------------------------
+ * 这张设置页不再交给 PSListController 的表格。
+ *
+ * 1.0.9~1.1.1 一路卡在同一个坑：能进页面、日志显示 specifier 加载了
+ * 29/32 条，但只要"用过一次功能"整页就变空白，退出重进才恢复。
+ * 触发点都是任何一次表格刷新（reloadSpecifier / setSpecifiers），
+ * 说明这台机器上预装的「季伯归类」等 hook 会打乱 PSListController
+ * 私有的 specifier 存储。
+ *
+ * 所以索性不要它那套：loadView 自己建 UITableView，数据源就是
+ * Root.plist 的 items（保持一份数据），点击自己分发。整页没有任何
+ * 依赖 PSListController 内部状态的地方，空白问题从根上消失。
+ * ------------------------------------------------------------------ */
+
+/* 类里不放 ivar（父类只有编译期桩，见 experience/
+ * prefs-no-ivars-with-stubbed-superclass.md），数据放静态变量。 */
+static NSArray *gJBSSections;
+static UITableView *gJBSTable;
+
+static void JBSBuildSections(void) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSBundle *b = panelBundle();
+    NSDictionary *root = [NSDictionary dictionaryWithContentsOfFile:
+                          [b pathForResource:@"Root" ofType:@"plist"]];
+    NSArray *items = root[@"items"];
+    JBSPrefsLog(@"自绘面板读 Root.plist：%lu 条", (unsigned long)items.count);
+
+    NSMutableDictionary *cur = nil;
+    for (NSDictionary *it in items) {
+        if (![it isKindOfClass:NSDictionary.class]) continue;
+        NSString *cell = it[@"cell"];
+        if ([cell isEqualToString:@"PSGroupCell"]) {
+            cur = [@{@"header": it[@"label"] ?: @"",
+                     @"footer": it[@"footerText"] ?: @"",
+                     @"rows": [NSMutableArray array]} mutableCopy];
+            [out addObject:cur];
+            continue;
+        }
+        if (!cur) {
+            cur = [@{@"header": @"", @"footer": @"", @"rows": [NSMutableArray array]} mutableCopy];
+            [out addObject:cur];
+        }
+        [(NSMutableArray *)cur[@"rows"] addObject:it];
+    }
+    gJBSSections = out;
+}
+
 - (void)jbsDismissOverlay {
     JBSCloseOverlay();
-}
-
-/* 重新开页、或者点完一项回来时，把 specifier 再写回系统一遍。
- * 现象：用完功能后设置页变成空白，退出去重进才恢复。 */
-- (void)jbsEnsureSpecifiers {
-    if (!gJBSSpecifiers.count) return;
-    @try { [self setSpecifiers:gJBSSpecifiers]; } @catch (NSException *e) {}
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    /* 从别的页面回来时偶尔会整页空白，这里只在表格确实是 0 行时补一次 */
-    UITableView *tv = nil;
-    @try { tv = [self table]; } @catch (NSException *e) {}
-    if (tv && gJBSSpecifiers.count && [tv numberOfRowsInSection:0] == 0) {
-        JBSPrefsLog(@"表格是空的，重新喂一次 specifier");
-        [self jbsEnsureSpecifiers];
-        @try { [self reloadSpecifiers]; } @catch (NSException *e) {}
-    }
 }
 
 - (void)doesNotRecognizeSelector:(SEL)aSelector {
     JBSPrefsLog(@"忽略未实现的方法 -%@", NSStringFromSelector(aSelector));
 }
 
-/* 这两条只为留痕：真机日志里出现哪一条，就能确认 Preferences 是用哪条路
- * 建的控制器。两条都没有却仍闪退，说明消息根本不是发给我们的。 */
 - (instancetype)init {
     if ((self = [super init])) {
         if (!gJBSSponsorHolder) gJBSSponsorHolder = [NSMutableArray array];
@@ -368,49 +394,129 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (instancetype)initForContentSize:(CGSize)size {
-    if ((self = [super initForContentSize:size])) {
+    if ((self = [super init])) {
         if (!gJBSSponsorHolder) gJBSSponsorHolder = [NSMutableArray array];
         JBSPrefsLog(@"控制器 -initForContentSize");
     }
     return self;
 }
 
-/* loadSpecifiersFromPlistName: 读的是 self.bundle —— 由 Preferences 注入。
- * 但我们是 PreferenceLoader 用 detail 直接 alloc/init 出来的，self.bundle 是 nil，
- * 于是 Root.plist 找不到、页面全空（1.0.8 真机就是这个现象）。
- * 这里自己把 bundle 指向真正的 .bundle 目录，bundle 定了 plist 就能读到。 */
-- (NSBundle *)bundle {
-    NSBundle *b = panelBundle();
-    if (b) return b;
-    return [super bundle];
+- (void)loadView {
+    UITableView *tv = [[UITableView alloc] initWithFrame:UIScreen.mainScreen.bounds
+                                                   style:UITableViewStyleInsetGrouped];
+    tv.dataSource = self;
+    tv.delegate = self;
+    tv.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    tv.rowHeight = 48;
+    gJBSTable = tv;
+    self.view = tv;
+    JBSPrefsLog(@"loadView：自绘表格已建");
 }
 
-- (NSArray *)specifiers {
-    if (gJBSSpecifiers) return gJBSSpecifiers;
-    static BOOL loading = NO;
-    if (loading) return gJBSSpecifiers;
-    loading = YES;
+- (void)viewDidLoad {
+    /* 故意不调 [super viewDidLoad]：PSListController 会在这时去装载
+     * 它自己那套 specifier，还会把 table 换成它自己的——正是要绕开的东西。
+     * UIViewController 的 viewDidLoad 默认实现是空的，不调没有副作用。 */
+    JBSBuildSections();
+    if (!self.title.length) self.title = @"季伯快捷";
+    JBSPrefsLog(@"自绘面板就绪：%lu 节", (unsigned long)gJBSSections.count);
+}
 
-    NSBundle *b = self.bundle;
-    JBSPrefsLog(@"面板 bundle=%@ root=%@", b.bundlePath,
-                [b pathForResource:@"Root" ofType:@"plist"]);
-    /* 拖进来的控制器没有 bundle，靠上面重写的 -bundle 兜住；名字用 Root */
-    NSArray *loaded = [self loadSpecifiersFromPlistName:@"Root" target:self];
-    gJBSSpecifiers = loaded ?: @[];
+#pragma mark - 数据源
 
-    /* 关键：PSListController 的表格数据源读的是它自己的 ivar，
-     * 不是 -specifiers 这个 getter。只重写 getter 的话，日志里会看到
-     * "载入 29 个 specifier"，界面上却一片空白（1.0.8 真机现象）。
-     * 所以必须回写一次 setSpecifiers:，让系统内部状态也拿到这份数组。 */
-    @try {
-        [self setSpecifiers:gJBSSpecifiers];
-    } @catch (NSException *e) {
-        JBSPrefsLog(@"setSpecifiers 失败：%@", e.reason);
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv {
+    return (NSInteger)gJBSSections.count;
+}
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)[(NSArray *)gJBSSections[(NSUInteger)section][@"rows"] count];
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)section {
+    NSString *h = gJBSSections[(NSUInteger)section][@"header"];
+    return h.length ? h : nil;
+}
+
+- (NSString *)tableView:(UITableView *)tv titleForFooterInSection:(NSInteger)section {
+    NSString *f = gJBSSections[(NSUInteger)section][@"footer"];
+    return f.length ? f : nil;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    BOOL isSwitch = [it[@"cell"] isEqualToString:@"PSSwitchCell"];
+    NSString *reuse = isSwitch ? @"jbs_switch" : @"jbs_button";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:reuse];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1
+                                      reuseIdentifier:reuse];
+        cell.textLabel.font = [UIFont systemFontOfSize:17];
     }
-    JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)gJBSSpecifiers.count);
-    loading = NO;
-    [self syncCycleLabels];
-    return gJBSSpecifiers;
+
+    cell.textLabel.text = it[@"label"];
+    cell.textLabel.textColor = isSwitch ? UIColor.labelColor : UIColor.linkColor;
+    cell.detailTextLabel.text = nil;
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.selectionStyle = isSwitch ? UITableViewCellSelectionStyleNone
+                                   : UITableViewCellSelectionStyleDefault;
+
+    if (isSwitch) {
+        UISwitch *sw = [[UISwitch alloc] init];
+        NSString *key = it[@"key"];
+        sw.on = JBSQuickPrefBool(key, [it[@"default"] boolValue]);
+        objc_setAssociatedObject(sw, "jbs_key", key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [sw addTarget:self action:@selector(jbsSwitchChanged:)
+     forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+    } else {
+        NSDictionary *info = JBSCycleTable()[it[@"action"] ?: @""];
+        if (info) {
+            NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld", (long)v];
+        }
+    }
+    return cell;
+}
+
+#pragma mark - 交互
+
+- (void)jbsSwitchChanged:(UISwitch *)sw {
+    NSString *key = objc_getAssociatedObject(sw, "jbs_key");
+    if (!key.length) return;
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)(sw.isOn ? @YES : @NO),
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+    JBSPrefsLog(@"开关 %@ = %d", key, sw.isOn);
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    NSString *action = it[@"action"];
+    if (!action.length) return;
+
+    JBSPrefsLog(@"点击 action=%@", action);
+    if (JBSCycleTable()[action]) {
+        [self cycleValueForAction:action];
+        [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+        return;
+    }
+
+    SEL sel = NSSelectorFromString([action stringByAppendingString:@":"]);
+    if (![self respondsToSelector:sel]) {
+        JBSPrefsLog(@"没有实现 -%@:（按钮没接上）", action);
+        message(self, [NSString stringWithFormat:@"按钮「%@」还没接上，已记进运行日志。",
+                       it[@"label"] ?: action]);
+        return;
+    }
+    @try {
+        ((void (*)(id, SEL, id))objc_msgSend)(self, sel, nil);
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 %@ 抛异常：%@ %@", action, e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@", e.reason ?: @"未知原因"]);
+    }
 }
 
 #pragma mark - 档位按钮（滑杆在此 Preferences 里拖不动，改成点一下切档）
@@ -430,7 +536,7 @@ static void JBSSetIntPref(NSString *key, NSInteger value) {
     JBSPostChanged();
 }
 
-/* action 名 → (偏好键, 中文名, 档位)。标题和取值都从这里来，避免两处写死不同的数字。 */
+/* action 名 → (偏好键, 中文名, 档位) */
 static NSDictionary *JBSCycleTable(void) {
     static NSDictionary *table;
     if (!table) {
@@ -448,31 +554,9 @@ static NSDictionary *JBSCycleTable(void) {
     return table;
 }
 
-static void JBSSetSpecLabel(id spec, NSString *label) {
-    /* 编译期直接写 [spec setProperty:forKey:] 会和 UIKit 里的同名方法签名打架，
-     * 用 objc_msgSend 发出去就绕开了 */
-    ((void (*)(id, SEL, id, id))objc_msgSend)(spec, NSSelectorFromString(@"setProperty:forKey:"),
-                                              label, @"label");
-}
-
-static NSString *JBSCycleLabel(NSDictionary *info, NSInteger value) {
-    return [NSString stringWithFormat:@"%@：%ld（点一下切换）",
-            info[@"name"], (long)value];
-}
-
-- (void)syncCycleLabels {
-    for (id spec in gJBSSpecifiers) {
-        NSString *action = [spec propertyForKey:@"action"];
-        NSDictionary *info = JBSCycleTable()[action ?: @""];
-        if (!info) continue;
-        NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
-        JBSSetSpecLabel(spec, JBSCycleLabel(info, v));
-    }
-}
-
-- (NSString *)cycleValueForAction:(NSString *)action specifier:(id)spec {
+- (void)cycleValueForAction:(NSString *)action {
     NSDictionary *info = JBSCycleTable()[action];
-    if (!info) return nil;
+    if (!info) return;
     NSArray *steps = info[@"steps"];
     NSInteger cur = JBSIntPref(info[@"key"], [steps[1] integerValue]);
     NSUInteger idx = 0;
@@ -482,56 +566,12 @@ static NSString *JBSCycleLabel(NSDictionary *info, NSInteger value) {
     NSInteger next = [steps[(idx + 1) % steps.count] integerValue];
     JBSSetIntPref(info[@"key"], next);
     JBSPrefsLog(@"档位 %@ → %ld", info[@"key"], (long)next);
-    NSString *label = JBSCycleLabel(info, next);
-    JBSSetSpecLabel(spec, label);
-    return label;
 }
 
-- (void)cycleHandleLength:(id)sender { [self cycleValueForAction:@"cycleHandleLength" specifier:sender]; }
-- (void)cycleRingRadius:(id)sender   { [self cycleValueForAction:@"cycleRingRadius" specifier:sender]; }
-- (void)cycleItemDiameter:(id)sender { [self cycleValueForAction:@"cycleItemDiameter" specifier:sender]; }
-- (void)cycleClipMax:(id)sender      { [self cycleValueForAction:@"cycleClipMax" specifier:sender]; }
-
-#pragma mark - 点击分发
-
-/* 真机日志（1.0.9）证明：进了页面、29 个 specifier 都在，但点任何按钮
- * quick.log 里一行痕迹都没有 —— 点根本没到我们身上。
- * 同机的「季伯归类」JBOOrganizer 挂在 PSListController 的
- * tableView:didSelectRowAtIndexPath: 上（崩溃栈里见过它），会把面板里的
- * 行拦下来。这里自己接管：带 action 的行直接分发，不进 super，
- * 第三方 hook 就拿不到这一下。 */
-- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
-    id spec = nil;
-    @try { spec = [self specifierAtIndexPath:indexPath]; } @catch (NSException *e) {}
-    NSString *action = [spec propertyForKey:@"action"];
-    if (!action.length) {
-        [super tableView:tableView didSelectRowAtIndexPath:indexPath];
-        return;
-    }
-
-    [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    JBSPrefsLog(@"点击 action=%@", action);
-
-    /* 档位按钮自带一套逻辑，直接走 */
-    if (JBSCycleTable()[action]) {
-        [self cycleValueForAction:action specifier:spec];
-        return;
-    }
-
-    SEL sel = NSSelectorFromString([action stringByAppendingString:@":"]);
-    if (![self respondsToSelector:sel]) {
-        JBSPrefsLog(@"没有实现 -%@:（按钮没接上）", action);
-        message(self, [NSString stringWithFormat:@"按钮「%@」还没接上，已记进运行日志。",
-                       [spec propertyForKey:@"label"] ?: action]);
-        return;
-    }
-    @try {
-        ((void (*)(id, SEL, id))objc_msgSend)(self, sel, spec);
-    } @catch (NSException *e) {
-        JBSPrefsLog(@"动作 %@ 抛异常：%@ %@", action, e.name, e.reason);
-        message(self, [NSString stringWithFormat:@"这个操作出错了：%@", e.reason ?: @"未知原因"]);
-    }
-}
+- (void)cycleHandleLength:(id)sender { [self cycleValueForAction:@"cycleHandleLength"]; }
+- (void)cycleRingRadius:(id)sender   { [self cycleValueForAction:@"cycleRingRadius"]; }
+- (void)cycleItemDiameter:(id)sender { [self cycleValueForAction:@"cycleItemDiameter"]; }
+- (void)cycleClipMax:(id)sender      { [self cycleValueForAction:@"cycleClipMax"]; }
 
 #pragma mark - 按钮动作
 

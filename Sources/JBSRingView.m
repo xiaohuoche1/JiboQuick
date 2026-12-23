@@ -137,7 +137,9 @@
 @property(nonatomic) CGPoint anchor;
 @property(nonatomic) CGFloat radius;
 @property(nonatomic, strong) NSArray<JBSRingItemView *> *itemViews;
-@property(nonatomic, strong) UIView *hub;      /* 环心的"取消"提示 */
+@property(nonatomic, strong) UIView *hub;
+@property(nonatomic, strong) UIView *tray;      /* 环心的"取消"提示 */
+@property(nonatomic, strong) UIView *backdrop;   /* 环的深色托盘，防止图标压在别人界面的文字上 */
 @property(nonatomic) NSInteger highlighted;
 @end
 
@@ -188,6 +190,19 @@
         if (diameter > 76.0) diameter = 76.0;
         self.radius = JBSRingRadius(frame.size.width, frame.size.height,
                                     JBSPrefDouble(@"RingRadius", 86.0));
+
+        /* 托盘：一整块深色半透明圆角底板，所有气泡和标题都落在它上面。
+         * 没有它的话，环展开时会直接压在下面 App 的文字上（真机截图里
+         * 图标和"短柄长度"叠在一起，很难看）。 */
+        _backdrop = [[UIView alloc] initWithFrame:CGRectZero];
+        _backdrop.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.46];
+        _backdrop.layer.cornerRadius = 34;
+        _backdrop.layer.cornerCurve = kCACornerCurveContinuous;
+        _backdrop.layer.borderWidth = 0.6;
+        _backdrop.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
+        _backdrop.userInteractionEnabled = NO;
+        _backdrop.alpha = 0.0;
+        [self addSubview:_backdrop];
 
         NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
         for (JBSQuickAction *a in usable) {
@@ -244,6 +259,33 @@
                                            angle, avail);
         _centers[i] = p;
     }
+    [self layoutBackdropWithItemDiameter:itemD];
+}
+
+/* 托盘范围 = 所有落点 + 气泡半径 + 下方标题高度，再留 14pt 内边距。 */
+- (void)layoutBackdropWithItemDiameter:(CGFloat)itemD {
+    if (_count <= 0) { self.backdrop.hidden = YES; return; }
+    self.backdrop.hidden = NO;
+    CGFloat r = itemD * 0.5;
+    CGRect u = CGRectNull;
+    for (NSInteger i = 0; i < _count; i++) {
+        CGRect one = CGRectMake(_centers[i].x - r, _centers[i].y - r,
+                                itemD, itemD + 18.0);
+        u = CGRectIsNull(u) ? one : CGRectUnion(u, one);
+    }
+    CGRect hubRect = CGRectMake(self.anchor.x - r, self.anchor.y - r, itemD, itemD);
+    u = CGRectUnion(u, hubRect);
+    u = CGRectInset(u, -14.0, -14.0);
+
+    /* 夹在安全区内，别顶到刘海或小白条 */
+    CGRect bounds = self.bounds;
+    if (u.origin.x < 6) u.origin.x = 6;
+    if (u.origin.y < self.safeInsets.top + 6) u.origin.y = self.safeInsets.top + 6;
+    if (CGRectGetMaxX(u) > bounds.size.width - 6)
+        u.size.width = bounds.size.width - 6 - u.origin.x;
+    if (CGRectGetMaxY(u) > bounds.size.height - self.safeInsets.bottom - 6)
+        u.size.height = bounds.size.height - self.safeInsets.bottom - 6 - u.origin.y;
+    self.backdrop.frame = u;
 }
 
 - (void)relayoutWithAnchor:(CGPoint)anchor edgeRight:(BOOL)edgeRight
@@ -263,6 +305,7 @@
     CGFloat p = MAX(0.0, MIN(1.0, progress));
     CGFloat eased = (CGFloat)JBSRingEase(p);
     self.hub.alpha = eased * 0.9;
+    self.backdrop.alpha = MIN(1.0, eased) * 0.92;
     for (NSInteger i = 0; i < _count; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
         JBSRingPoint c = _centers[i];
