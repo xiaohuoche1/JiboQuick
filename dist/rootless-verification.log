@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 210, in <module>
+    sys.exit(verify(*sys.argv[1:]))
+             ~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 141, in verify
+    assert e['detail'] == info['NSPrincipalClass'], 'entry detail != NSPrincipalClass'
+           ~^^^^^^^^^^
+KeyError: 'detail'
