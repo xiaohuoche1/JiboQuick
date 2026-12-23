@@ -238,10 +238,15 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
      * 的错误页（真机反馈），所以 weixin://scanqrcode 放第一位，它才是直开扫一扫。
      * 支付宝：alipays://platformapi/startapp?saId=10000007 是扫一扫（alipayqr 为旧域名）。 */
     if (JBSQuickPrefBool(@"ActionScan", YES)) {
+        /* 顺序由设置页「扫一扫优先用微信」决定，另一家留作兜底 */
+        NSArray *wxScan = @[@"weixin://scanqrcode", @"weixin://dl/scan"];
+        NSArray *aliScan = @[@"alipays://platformapi/startapp?saId=10000007",
+                             @"alipayqr://platformapi/startapp?saId=10000007"];
+        NSArray *scanURLs = JBSQuickPrefBool(@"ScanWeixinFirst", YES)
+            ? [wxScan arrayByAddingObjectsFromArray:aliScan]
+            : [aliScan arrayByAddingObjectsFromArray:wxScan];
         JBSQuickAction *scan = JBSMakeURL(@"scan", @"扫一扫", @"qrcode.viewfinder",
-            @[@"weixin://scanqrcode", @"weixin://dl/scan",
-              @"alipays://platformapi/startapp?saId=10000007",
-              @"alipayqr://platformapi/startapp?saId=10000007"], NO);
+                                          scanURLs, NO);
         scan.fallback = @"扫";
         [out addObject:scan];
     }
@@ -250,12 +255,15 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
      * 微信：weixin://dl/offlinepay（收付款）
      * 支付宝：alipays://platformapi/startapp?saId=20000056（付款码） */
     if (JBSQuickPrefBool(@"ActionPay", YES)) {
-        JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard",
-            /* 微信 8.0.8x 已经不给"收付款"深链了（dl/offlinepay 只会把微信打开到首页），
-             * 所以付款码默认走支付宝，微信放后面聊胜于无。 */
-            @[@"alipays://platformapi/startapp?saId=20000056",
-              @"alipayqr://platformapi/startapp?saId=20000056",
-              @"weixin://dl/offlinepay"], NO);
+        /* 微信 8.0.8x 起 dl/offlinepay 基本只会把微信打开到首页，
+         * 所以默认支付宝打头；想先试微信的在设置页把开关打开即可。 */
+        NSArray *aliPay = @[@"alipays://platformapi/startapp?saId=20000056",
+                            @"alipayqr://platformapi/startapp?saId=20000056"];
+        NSArray *wxPay = @[@"weixin://dl/offlinepay"];
+        NSArray *payURLs = JBSQuickPrefBool(@"PayWeixinFirst", NO)
+            ? [wxPay arrayByAddingObjectsFromArray:aliPay]
+            : [aliPay arrayByAddingObjectsFromArray:wxPay];
+        JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", payURLs, NO);
         pay.fallback = @"付";
         [out addObject:pay];
     }

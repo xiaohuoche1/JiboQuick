@@ -208,7 +208,129 @@ static void message(UIViewController *page, NSString *text) {
     }
     JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)gJBSSpecifiers.count);
     loading = NO;
+    [self syncCycleLabels];
     return gJBSSpecifiers;
+}
+
+#pragma mark - 档位按钮（滑杆在此 Preferences 里拖不动，改成点一下切档）
+
+static NSInteger JBSIntPref(NSString *key, NSInteger fallback) {
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                            (__bridge CFStringRef)kDomain);
+    if ([v respondsToSelector:@selector(integerValue)]) return [v integerValue];
+    return fallback;
+}
+
+static void JBSSetIntPref(NSString *key, NSInteger value) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)@(value),
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+}
+
+/* action 名 → (偏好键, 中文名, 档位)。标题和取值都从这里来，避免两处写死不同的数字。 */
+static NSDictionary *JBSCycleTable(void) {
+    static NSDictionary *table;
+    if (!table) {
+        table = @{
+            @"cycleHandleLength": @{@"key": @"HandleLength", @"name": @"短柄长度",
+                                    @"steps": @[@(90), @(140), @(200)]},
+            @"cycleRingRadius":   @{@"key": @"RingRadius", @"name": @"环半径",
+                                    @"steps": @[@(72), @(86), @(110)]},
+            @"cycleItemDiameter": @{@"key": @"RingItemDiameter", @"name": @"按钮直径",
+                                    @"steps": @[@(44), @(56), @(68)]},
+            @"cycleClipMax":      @{@"key": @"ClipMaxEntries", @"name": @"保留条数上限",
+                                    @"steps": @[@(100), @(200), @(500)]},
+        };
+    }
+    return table;
+}
+
+static void JBSSetSpecLabel(id spec, NSString *label) {
+    /* 编译期直接写 [spec setProperty:forKey:] 会和 UIKit 里的同名方法签名打架，
+     * 用 objc_msgSend 发出去就绕开了 */
+    ((void (*)(id, SEL, id, id))objc_msgSend)(spec, NSSelectorFromString(@"setProperty:forKey:"),
+                                              label, @"label");
+}
+
+static NSString *JBSCycleLabel(NSDictionary *info, NSInteger value) {
+    return [NSString stringWithFormat:@"%@：%ld（点一下切换）",
+            info[@"name"], (long)value];
+}
+
+- (void)syncCycleLabels {
+    for (id spec in gJBSSpecifiers) {
+        NSString *action = [spec propertyForKey:@"action"];
+        NSDictionary *info = JBSCycleTable()[action ?: @""];
+        if (!info) continue;
+        NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
+        JBSSetSpecLabel(spec, JBSCycleLabel(info, v));
+        /* 表格还没建时 reloadSpecifier 没有意义，也可能踩到半初始化的视图 */
+        if (self.isViewLoaded) { @try { [self reloadSpecifier:spec]; } @catch (NSException *e) {} }
+    }
+}
+
+- (void)cycleValueForAction:(NSString *)action specifier:(id)spec {
+    NSDictionary *info = JBSCycleTable()[action];
+    if (!info) return;
+    NSArray *steps = info[@"steps"];
+    NSInteger cur = JBSIntPref(info[@"key"], [steps[1] integerValue]);
+    NSUInteger idx = 0;
+    for (NSUInteger i = 0; i < steps.count; i++) {
+        if ([steps[i] integerValue] == cur) { idx = i; break; }
+    }
+    NSInteger next = [steps[(idx + 1) % steps.count] integerValue];
+    JBSSetIntPref(info[@"key"], next);
+    JBSPrefsLog(@"档位 %@ → %ld", info[@"key"], (long)next);
+    JBSSetSpecLabel(spec, JBSCycleLabel(info, next));
+    @try { [self reloadSpecifier:spec]; } @catch (NSException *e) {}
+}
+
+- (void)cycleHandleLength:(id)sender { [self cycleValueForAction:@"cycleHandleLength" specifier:sender]; }
+- (void)cycleRingRadius:(id)sender   { [self cycleValueForAction:@"cycleRingRadius" specifier:sender]; }
+- (void)cycleItemDiameter:(id)sender { [self cycleValueForAction:@"cycleItemDiameter" specifier:sender]; }
+- (void)cycleClipMax:(id)sender      { [self cycleValueForAction:@"cycleClipMax" specifier:sender]; }
+
+#pragma mark - 点击分发
+
+/* 真机日志（1.0.9）证明：进了页面、29 个 specifier 都在，但点任何按钮
+ * quick.log 里一行痕迹都没有 —— 点根本没到我们身上。
+ * 同机的「季伯归类」JBOOrganizer 挂在 PSListController 的
+ * tableView:didSelectRowAtIndexPath: 上（崩溃栈里见过它），会把面板里的
+ * 行拦下来。这里自己接管：带 action 的行直接分发，不进 super，
+ * 第三方 hook 就拿不到这一下。 */
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    id spec = nil;
+    @try { spec = [self specifierAtIndexPath:indexPath]; } @catch (NSException *e) {}
+    NSString *action = [spec propertyForKey:@"action"];
+    if (!action.length) {
+        [super tableView:tableView didSelectRowAtIndexPath:indexPath];
+        return;
+    }
+
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    JBSPrefsLog(@"点击 action=%@", action);
+
+    /* 档位按钮自带一套逻辑，直接走 */
+    if (JBSCycleTable()[action]) {
+        [self cycleValueForAction:action specifier:spec];
+        return;
+    }
+
+    SEL sel = NSSelectorFromString([action stringByAppendingString:@":"]);
+    if (![self respondsToSelector:sel]) {
+        JBSPrefsLog(@"没有实现 -%@:（按钮没接上）", action);
+        message(self, [NSString stringWithFormat:@"按钮「%@」还没接上，已记进运行日志。",
+                       [spec propertyForKey:@"label"] ?: action]);
+        return;
+    }
+    @try {
+        ((void (*)(id, SEL, id))objc_msgSend)(self, sel, spec);
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 %@ 抛异常：%@ %@", action, e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@", e.reason ?: @"未知原因"]);
+    }
 }
 
 #pragma mark - 按钮动作
@@ -397,6 +519,7 @@ static void message(UIViewController *page, NSString *text) {
 #pragma mark - 异常保护包装
 
 - (void)clearClipboard:(id)sender {
+    JBSPrefsLog(@"动作 clearClipboard 开始");
     @try {
         [self jbsImpl_clearClipboard:sender];
     } @catch (NSException *e) {
@@ -407,6 +530,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)showStats:(id)sender {
+    JBSPrefsLog(@"动作 showStats 开始");
     @try {
         [self jbsImpl_showStats:sender];
     } @catch (NSException *e) {
@@ -417,6 +541,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)showLog:(id)sender {
+    JBSPrefsLog(@"动作 showLog 开始");
     @try {
         [self jbsImpl_showLog:sender];
     } @catch (NSException *e) {
@@ -427,6 +552,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)resetHandlePosition:(id)sender {
+    JBSPrefsLog(@"动作 resetHandlePosition 开始");
     @try {
         [self jbsImpl_resetHandlePosition:sender];
     } @catch (NSException *e) {
@@ -437,6 +563,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)openNow:(id)sender {
+    JBSPrefsLog(@"动作 openNow 开始");
     @try {
         [self jbsImpl_openNow:sender];
     } @catch (NSException *e) {
@@ -447,6 +574,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)showSponsor:(id)sender {
+    JBSPrefsLog(@"动作 showSponsor 开始");
     @try {
         [self jbsImpl_showSponsor:sender];
     } @catch (NSException *e) {
@@ -457,6 +585,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)showGuide:(id)sender {
+    JBSPrefsLog(@"动作 showGuide 开始");
     @try {
         [self jbsImpl_showGuide:sender];
     } @catch (NSException *e) {
@@ -467,6 +596,7 @@ static void message(UIViewController *page, NSString *text) {
 }
 
 - (void)joinQQGroup:(id)sender {
+    JBSPrefsLog(@"动作 joinQQGroup 开始");
     @try {
         [self jbsImpl_joinQQGroup:sender];
     } @catch (NSException *e) {

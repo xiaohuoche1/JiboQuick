@@ -51,22 +51,12 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>短柄长度</string>
-			<key>key</key>
-			<string>HandleLength</string>
-			<key>default</key>
-			<integer>140</integer>
-			<key>min</key>
-			<integer>60</integer>
-			<key>max</key>
-			<integer>220</integer>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>短柄长度：140</string>
+			<key>action</key>
+			<string>cycleHandleLength</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -77,40 +67,20 @@
 			<string>半径和按钮直径都是近似值，会按屏幕短边自动缩放并夹在合理区间内。</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>环半径</string>
-			<key>key</key>
-			<string>RingRadius</string>
-			<key>default</key>
-			<integer>86</integer>
-			<key>min</key>
-			<integer>64</integer>
-			<key>max</key>
-			<integer>132</integer>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>环半径：86</string>
+			<key>action</key>
+			<string>cycleRingRadius</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>按钮直径</string>
-			<key>key</key>
-			<string>RingItemDiameter</string>
-			<key>default</key>
-			<integer>56</integer>
-			<key>min</key>
-			<integer>40</integer>
-			<key>max</key>
-			<integer>76</integer>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>按钮直径：56</string>
+			<key>action</key>
+			<string>cycleItemDiameter</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -222,6 +192,42 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>扫一扫 / 付款码 用哪个 App</string>
+			<key>footerText</key>
+			<string>扫一扫和付款码两个动作各自可以选微信或支付宝打头，选中的那个排第一，另一个留作兜底（深链失败时自动换下一个）。乘车码只有支付宝提供。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>扫一扫优先用微信（关掉=优先支付宝）</string>
+			<key>key</key>
+			<string>ScanWeixinFirst</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>付款码优先用微信（关掉=优先支付宝）</string>
+			<key>key</key>
+			<string>PayWeixinFirst</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>剪贴板历史</string>
 			<key>footerText</key>
 			<string>只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。</string>
@@ -241,22 +247,12 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>保留条数上限</string>
-			<key>key</key>
-			<string>ClipMaxEntries</string>
-			<key>default</key>
-			<integer>200</integer>
-			<key>min</key>
-			<integer>20</integer>
-			<key>max</key>
-			<integer>500</integer>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>保留条数上限：200</string>
+			<key>action</key>
+			<string>cycleClipMax</string>
 		</dict>
 		<dict>
 			<key>cell</key>

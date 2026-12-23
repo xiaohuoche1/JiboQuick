@@ -11,6 +11,8 @@
 - (void)setSpecifiers:(NSArray *)specifiers;
 - (NSBundle *)bundle;
 - (id)specifierForID:(NSString *)identifier;
+- (id)specifierAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath;
 - (void)reloadSpecifier:(id)specifier;
 - (void)reloadSpecifiers;
 - (id)readPreferenceValue:(id)specifier;
@@ -19,6 +21,7 @@
 
 @interface PSSpecifier : NSObject
 - (id)propertyForKey:(NSString *)key;
+- (void)setProperty:(id)value forKey:(NSString *)key;
 @end
 
 @interface PSTableCell : UITableViewCell

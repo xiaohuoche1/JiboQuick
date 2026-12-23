@@ -62,15 +62,12 @@ ROOT_ITEMS = [
     {'cell': 'PSGroupCell', 'label': '短柄',
      'footerText': '桌面边缘那根短柄。点一下弹出环形菜单；长按换边；上下拖动调位置。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
-    dict(label='短柄长度', key='HandleLength', default=140, min=60, max=220,
-         cell='PSSliderCell', defaults=DOMAIN, PostNotification=NOTIFY),
+    {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
 
     {'cell': 'PSGroupCell', 'label': '环形菜单尺寸',
      'footerText': '半径和按钮直径都是近似值，会按屏幕短边自动缩放并夹在合理区间内。'},
-    dict(label='环半径', key='RingRadius', default=86, min=64, max=132,
-         cell='PSSliderCell', defaults=DOMAIN, PostNotification=NOTIFY),
-    dict(label='按钮直径', key='RingItemDiameter', default=56, min=40, max=76,
-         cell='PSSliderCell', defaults=DOMAIN, PostNotification=NOTIFY),
+    {'cell': 'PSButtonCell', 'label': '环半径：86', 'action': 'cycleRingRadius'},
+    {'cell': 'PSButtonCell', 'label': '按钮直径：56', 'action': 'cycleItemDiameter'},
 
     {'cell': 'PSGroupCell', 'label': '环里的动作',
      'footerText': '关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；'
@@ -83,12 +80,17 @@ ROOT_ITEMS = [
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
 
+    {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',
+     'footerText': '扫一扫和付款码两个动作各自可以选微信或支付宝打头，选中的那个排第一，'
+                   '另一个留作兜底（深链失败时自动换下一个）。乘车码只有支付宝提供。'},
+    b({'label': '扫一扫优先用微信（关掉=优先支付宝）', 'key': 'ScanWeixinFirst', 'default': True}),
+    b({'label': '付款码优先用微信（关掉=优先支付宝）', 'key': 'PayWeixinFirst', 'default': False}),
+
     {'cell': 'PSGroupCell', 'label': '剪贴板历史',
      'footerText': '只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、'
                    '验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。'},
     b({'label': '记录剪贴板历史', 'key': 'ClipHistoryEnabled', 'default': True}),
-    dict(label='保留条数上限', key='ClipMaxEntries', default=200, min=20, max=500,
-         cell='PSSliderCell', defaults=DOMAIN, PostNotification=NOTIFY),
+    {'cell': 'PSButtonCell', 'label': '保留条数上限：200', 'action': 'cycleClipMax'},
     {'cell': 'PSButtonCell', 'label': '查看已存条数与占用', 'action': 'showStats'},
     {'cell': 'PSButtonCell', 'label': '清空剪贴板历史', 'action': 'clearClipboard'},
 
