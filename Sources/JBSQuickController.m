@@ -185,6 +185,20 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     return JBSQuickPrefBool(@"HideOnScreenshot", YES);
 }
 
+- (void)hideHandleForRegionShot {
+    [self dismissRing];
+    if (self.handleWindow && !self.handleWindow.hidden) {
+        self.handleWindow.alpha = 0.0;
+        JBSQuickLog(@"区域截图：收起短柄");
+    }
+}
+
+- (void)restoreHandleAfterRegionShot {
+    if (self.handleWindow) self.handleWindow.alpha = 1.0;
+    [self updateHandleVisibility];
+    JBSQuickLog(@"区域截图：恢复短柄");
+}
+
 - (void)beginScreenshotHiding {
     if (![self screenshotHidingEnabled]) return;
     if (self.hiddenForShot) return;

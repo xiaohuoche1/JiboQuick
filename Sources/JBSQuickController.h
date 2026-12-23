@@ -25,6 +25,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)endScreenshotHiding;
 - (BOOL)screenshotHidingEnabled;
 
+/* 区域截屏用：不管 HideOnScreenshot 开关怎么设，都强制收起/恢复短柄。
+ * 选区的画面里出现一根短柄，用户会当成 bug。 */
+- (void)hideHandleForRegionShot;
+- (void)restoreHandleAfterRegionShot;
+
 /* 呼出环（点按短柄）。 */
 - (void)presentRingFromHandle;
 - (void)dismissRing;
