@@ -35,26 +35,20 @@ jobs:
           python3 generate_metadata.py | tee dist/metadata.log
           sh Tests/run.sh | tee dist/portable-tests.log
 
-      - name: Packaging tools (no bottles needed)
+      - name: Tools (ldid only, no brew)
         run: |
           set -euo pipefail
           # macos-15-intel 在 Homebrew 属 Tier 3：ldid / dpkg 都没有 bottle，
-          # --force-bottle 会直接报 "has no bottle" 退出。ldid 改走 Procursus 预编译，
-          # dpkg-deb 用镜像自带的那份（JiboSplit / JiboDeskDancer 同款路径）。
+          # brew 只能源码编，dpkg 一棵依赖树要 16 分钟，把 30 分钟预算吃光。
+          # 现在 deb 的读写全部由 Tests/deb_io.py 纯 python 完成，只要一份 ldid。
           mkdir -p "$RUNNER_TEMP/tools"
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/tools:$PATH"
-          curl -fL --retry 3 --connect-timeout 20 -o "$RUNNER_TEMP/tools/ldid" \
+          curl -fL --retry 3 --connect-timeout 20 --max-time 120 \
+            -o "$RUNNER_TEMP/tools/ldid" \
             https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
           chmod +x "$RUNNER_TEMP/tools/ldid"
-          if ! command -v dpkg-deb >/dev/null; then
-            echo "镜像里没有 dpkg-deb，源码编一份" | tee dist/packaging-tools.log
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
-              brew install dpkg 2>&1 | tee -a dist/packaging-tools.log
-            echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-          fi
-          { command -v ldid; command -v dpkg-deb; dpkg-deb --version | head -1; } \
-            | tee -a dist/packaging-tools.log
+          { command -v ldid; python3 --version; } | tee dist/packaging-tools.log
 
       - name: Pinned RootHide Theos and Apple SDK
         run: |

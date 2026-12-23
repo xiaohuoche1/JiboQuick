@@ -7,23 +7,15 @@
   bundle 内名为 JiboQuickPrefs 的可执行文件。Theos 没有"把 tweak 装进 bundle"
   的开关，所以在包生成后搬一次，并删掉注入副本（不然 Preferences 会 dlopen 它）。
 """
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deb_io  # noqa: E402  纯 python 读写 deb，不依赖 dpkg-deb
+
 SCHEME_ARCH = {'rootless': 'iphoneos-arm64', 'roothide': 'iphoneos-arm64e'}
 SCHEME_PREFIX = {'rootless': 'var/jb', 'roothide': ''}
-
-
-def run(*args, check=True):
-    print('$', ' '.join(map(str, args)), flush=True)
-    r = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if r.stdout.strip():
-        print(r.stdout.strip(), flush=True)
-    if check:
-        r.check_returncode()
-    return r
 
 
 def main():
@@ -40,7 +32,8 @@ def main():
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        run('dpkg-deb', '-R', str(packages[0]), str(root))
+        print('$ deb_io.extract', packages[0], '->', root, flush=True)
+        deb_io.extract(packages[0], root)
 
         prefix = root / SCHEME_PREFIX[scheme] if SCHEME_PREFIX[scheme] else root
         lib = prefix / 'Library/MobileSubstrate/DynamicLibraries'
@@ -104,18 +97,22 @@ exit 0
         prerm.write_text('#!/bin/sh\nset -e\nexit 0\n')
         prerm.chmod(0o755)
 
-        run('dpkg-deb', '--root-owner-group', '-Zgzip', '-b', str(root), str(out))
+        print('$ deb_io.build', root, '->', out, flush=True)
+        deb_io.build(root, out)
 
     # ---- 校验：重打包后字节内容必须完全一致（只允许 control 变）
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-        run('dpkg-deb', '-R', str(packages[0]), a)
-        run('dpkg-deb', '-R', str(out), b)
+        deb_io.extract(packages[0], a)
+        deb_io.extract(out, b)
         def snap(base):
             root = Path(base)
             return {str(p.relative_to(root)): p.stat().st_size
                     for p in root.rglob('*') if p.is_file()}
         before, after = snap(a), snap(b)
-        skipped = {'DEBIAN/control'}
+        # 有意改动：control 被重写；设置面板 dylib 搬进 bundle 并删掉注入副本和它的过滤器
+        skipped = {'DEBIAN/control',
+                   f'{SCHEME_PREFIX[scheme]}/Library/MobileSubstrate/DynamicLibraries/JiboQuickPrefs.dylib',
+                   f'{SCHEME_PREFIX[scheme]}/Library/MobileSubstrate/DynamicLibraries/JiboQuickPrefs.plist'}
         for k in before:
             if k in skipped:
                 continue

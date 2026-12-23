@@ -23,6 +23,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deb_io  # noqa: E402  纯 python 读 deb，不依赖 dpkg-deb（macOS Intel 托管机没有）
+
 EXPECTED = {
     'rootless': {'arch': 'iphoneos-arm64', 'prefix': 'var/jb'},
     'roothide': {'arch': 'iphoneos-arm64e', 'prefix': ''},
@@ -68,14 +71,14 @@ def verify(deb_path, scheme):
     exp = EXPECTED[scheme]
 
     # ---- 1) 架构
-    arch = run('dpkg-deb', '-f', str(deb), 'Architecture').strip()
+    arch = deb_io.control_field(deb, 'Architecture')
     assert arch == exp['arch'], f'{scheme}: Architecture {arch!r} != {exp["arch"]!r}'
-    assert run('dpkg-deb', '-f', str(deb), 'Package').strip() == 'com.jiboteng.quick'
-    assert run('dpkg-deb', '-f', str(deb), 'Version').strip() == '1.0.0'
-    assert '季伯快捷' in run('dpkg-deb', '-f', str(deb), 'Name').strip()
+    assert deb_io.control_field(deb, 'Package') == 'com.jiboteng.quick'
+    assert deb_io.control_field(deb, 'Version') == '1.0.0'
+    assert '季伯快捷' in deb_io.control_field(deb, 'Name')
 
     # ---- 归档安全
-    raw = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', str(deb)])
+    raw = deb_io.fsys_tar_bytes(deb)
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as tar:
         members = tar.getmembers()
         assert members, 'empty archive'
@@ -87,7 +90,7 @@ def verify(deb_path, scheme):
             assert not m.issym() and not m.islnk(), f'link in archive: {m.name}'
 
     with tempfile.TemporaryDirectory() as td:
-        run('dpkg-deb', '-x', str(deb), td)
+        deb_io.extract(deb, td)
         root = Path(td) / exp['prefix'] if exp['prefix'] else Path(td)
 
         lib = root / 'Library/MobileSubstrate/DynamicLibraries'
