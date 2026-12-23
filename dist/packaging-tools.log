@@ -1,0 +1,108 @@
+镜像里没有 dpkg-deb，源码编一份
+::warning::You are using macOS on Intel x86_64.%0AWe do not provide support for this platform (as-of September 2026, announced August 2025).%0A%0AApple have dropped Intel x86_64 support in macOS Golden Gate (27).%0AGitHub Actions are dropping macOS Intel x86_64 runners in 2027.%0AHomebrew is a non-profit project run entirely by volunteers, not employees.%0AIf the biggest companies in the world cannot support macOS Intel x86_64%0Aany longer, sadly neither can we.%0A%0AHomebrew no longer builds bottles for this configuration.%0AConsider MacPorts, which provides binary packages for this macOS version:%0A  https://www.macports.org
+
+[34m==>[0m [1mWould install 1 formula:[0m
+dpkg 1.23.12
+[34m==>[0m [1mWould install 3 dependencies for dpkg:[0m
+gpatch  2.8.1
+libmd   1.3.0
+po4a    0.74_2
+[34m==>[0m [1mWould upgrade 4 dependencies for dpkg:[0m
+gnu-tar       1.35  -> 1.35_1
+xz            5.8.3 -> 5.8.5
+libunistring  1.4.2 -> 1.5
+pkgconf       3.0.6 -> 3.0.11
+[34m==>[0m [1m7 homebrew/core formulae that would build from source[0m
+dpkg
+gnu-tar
+gpatch
+libmd
+xz
+libunistring
+pkgconf
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/g/gnu-tar.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/4efd531380bea719c12603aa580b7d18f078ea62223080451cc6039fb8218636--gnu-tar.rb
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/g/gpatch.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/21f90f3f76a65c5fa1dd62fe722a006b77f583cebb29bd06a84a3c79be3b7c23--gpatch.rb
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/lib/libmd.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/0e04355c938d3411cf1490c5ed423df305e1bf1ccf720ba902ccd6caec119374--libmd.rb
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/x/xz.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/ba53c0ee38e90065b71796c51822a77eb47f11b8b2c32853a6abde9b0bb2f256--xz.rb
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/lib/libunistring.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/c3312e7f2458413e31604269c0702dafe8872af7ca0ec9ccdf2cd86e88cbad3d--libunistring.rb
+[34m==>[0m [1mDownloading https://raw.githubusercontent.com/Homebrew/homebrew-core/a96624b97ecc9b9e113c3ffcfe053fcfcc556fea/Formula/p/pkgconf.rb[0m
+Already downloaded: /Users/runner/Library/Caches/Homebrew/downloads/c825ab579dc2404901f3a5e0013d61f7be66c969150566968797cfefa2e4c16d--pkgconf.rb
+[32m==>[0m [1mFetching downloads for: [32mdpkg[39m[0m
+✔︎ API Source dpkg.rb
+✔︎ API Source gnu-tar.rb
+✔︎ Formula gnu-tar (1.35)
+✔︎ API Source gpatch.rb
+✔︎ Formula gpatch (2.8.1)
+✔︎ API Source libmd.rb
+✔︎ Formula libmd (1.3.0)
+✔︎ API Source xz.rb
+✔︎ Formula xz (5.8.5)
+✔︎ API Source libunistring.rb
+✔︎ Formula libunistring (1.5)
+✔︎ API Source pkgconf.rb
+✔︎ Formula dpkg (1.23.12)
+✔︎ Bottle Manifest po4a (0.74_2)
+✔︎ Formula pkgconf (3.0.11)
+✔︎ Bottle po4a (0.74_2)
+[32m==>[0m [1mInstalling dependencies for dpkg:[0m [32mlibunistring[39m, [32mpkgconf[39m, [32mpo4a[39m, [32mgnu-tar[39m, [32mgpatch[39m, [32mlibmd[39m and [32mxz[39m[0m
+[32m==>[0m [1mUpgrading dpkg dependency: [32mlibunistring[39m (1.4.2 -> 1.5)[0m
+[34m==>[0m [1m./configure --disable-silent-rules[0m
+[34m==>[0m [1mmake[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/libunistring/1.5: 59 files, 5.9MB, built in 6 minutes
+[32m==>[0m [1mUpgrading dpkg dependency: [32mpkgconf[39m (3.0.6 -> 3.0.11)[0m
+[34m==>[0m [1m./configure --disable-silent-rules --with-pkg-config-dir=/usr/local/lib/pkgc[0m
+[34m==>[0m [1mmake[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/pkgconf/3.0.11: 35 files, 608.2KB, built in 37 seconds
+[32m==>[0m [1mInstalling dpkg dependency: [32mpo4a[39m (0.74_2)[0m
+[34m==>[0m [1mPouring po4a--0.74_2.sonoma.bottle.tar.gz[0m
+🍺  /usr/local/Cellar/po4a/0.74_2: 781 files, 6.2MB
+[32m==>[0m [1mUpgrading dpkg dependency: [32mgnu-tar[39m (1.35 -> 1.35_1)[0m
+[34m==>[0m [1m./configure --mandir=/usr/local/Cellar/gnu-tar/1.35_1/share/man --disable-nl[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/gnu-tar/1.35_1: 17 files, 1.9MB, built in 2 minutes 42 seconds
+[32m==>[0m [1mInstalling dpkg dependency: [32mgpatch[39m (2.8.1)[0m
+[34m==>[0m [1m./configure --program-prefix=g[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/gpatch/2.8.1: 12 files, 382.7KB, built in 1 minute 16 seconds
+[32m==>[0m [1mInstalling dpkg dependency: [32mlibmd[39m (1.3.0)[0m
+[34m==>[0m [1m./configure --disable-silent-rules[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/libmd/1.3.0: 138 files, 1.1MB, built in 30 seconds
+[32m==>[0m [1mUpgrading dpkg dependency: [32mxz[39m (5.8.3 -> 5.8.5)[0m
+[34m==>[0m [1m./configure --disable-silent-rules --disable-nls[0m
+[34m==>[0m [1mmake check[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/xz/5.8.5: 96 files, 2.6MB, built in 1 minute 30 seconds
+[32m==>[0m [1mInstalling [32mdpkg[39m[0m
+[34m==>[0m [1mPatching[0m
+[34m==>[0m [1mApplying embedded DATA patch[0m
+[34m==>[0m [1m./configure --disable-dselect --disable-silent-rules --disable-start-stop-da[0m
+[34m==>[0m [1mmake[0m
+[34m==>[0m [1mmake install[0m
+🍺  /usr/local/Cellar/dpkg/1.23.12: 643 files, 12MB, built in 1 minute 44 seconds
+[32m==>[0m [1mCaveats[0m
+[34m==>[0m [1mgnu-tar[0m
+GNU "tar" has been installed as "gtar".
+If you need to use it as "tar", you can add a "gnubin" directory
+to your PATH from your bashrc like:
+
+    PATH="/usr/local/opt/gnu-tar/libexec/gnubin:$PATH"
+[34m==>[0m [1mdpkg[0m
+This installation of dpkg is not configured to install software, so
+commands such as `dpkg -i`, `dpkg --configure` will fail.
+
+This is a Tier 3 configuration:
+  [4mhttps://docs.brew.sh/Support-Tiers#tier-3[24m
+Please do not file Homebrew issues for problems specific to Tier 3.
+Ask the community on Homebrew Discussions:
+  [4mhttps://github.com/orgs/Homebrew/discussions[24m
+/Users/runner/work/_temp/tools/ldid
+/usr/local/bin/dpkg-deb
+dpkg-deb version 1.23.12 (darwin-amd64)
