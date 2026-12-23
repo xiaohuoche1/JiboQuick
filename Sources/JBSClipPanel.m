@@ -15,6 +15,9 @@
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) NSArray<JBSClipEntry *> *entries;
 @property(nonatomic, strong) UILabel *emptyLabel;
+@property(nonatomic, assign) BOOL pinOnly;
+@property(nonatomic, strong) UIButton *allButton;
+@property(nonatomic, strong) UIButton *pinButton;
 @property(nonatomic, copy) void (^onClose)(void);
 @end
 
@@ -52,7 +55,18 @@
         [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:close];
 
-        UITableView *table = [[UITableView alloc] initWithFrame:CGRectMake(0, 44, cardW, cardH - 44)
+        /* 全部 / 收藏 两个自绘小胶囊。不用 UISegmentedControl：
+         * 这个宿主里系统控件偶发不渲染，胶囊自己画最省事。 */
+        UIButton *all = [self filterButton:@"全部" index:0];
+        all.frame = CGRectMake(18, 42, 66, 28);
+        [card addSubview:all];
+        self.allButton = all;
+        UIButton *pin = [self filterButton:@"收藏" index:1];
+        pin.frame = CGRectMake(90, 42, 66, 28);
+        [card addSubview:pin];
+        self.pinButton = pin;
+
+        UITableView *table = [[UITableView alloc] initWithFrame:CGRectMake(0, 80, cardW, cardH - 80)
                                                           style:UITableViewStylePlain];
         table.dataSource = self;
         table.delegate = self;
@@ -78,6 +92,33 @@
     return self;
 }
 
+- (UIButton *)filterButton:(NSString *)title index:(NSInteger)index {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b setTitle:title forState:UIControlStateNormal];
+    b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    b.layer.cornerRadius = 9;
+    b.layer.cornerCurve = kCACornerCurveContinuous;
+    b.tag = index;
+    [b addTarget:self action:@selector(filterTapped:)
+forControlEvents:UIControlEventTouchUpInside];
+    [self styleFilter:b selected:(index == 0)];
+    return b;
+}
+
+- (void)styleFilter:(UIButton *)b selected:(BOOL)sel {
+    b.backgroundColor = sel ? [UIColor.systemBlueColor colorWithAlphaComponent:0.16]
+                            : UIColor.clearColor;
+    [b setTitleColor:(sel ? UIColor.systemBlueColor : UIColor.secondaryLabelColor)
+            forState:UIControlStateNormal];
+}
+
+- (void)filterTapped:(UIButton *)sender {
+    self.pinOnly = (sender.tag == 1);
+    [self styleFilter:self.allButton selected:!self.pinOnly];
+    [self styleFilter:self.pinButton selected:self.pinOnly];
+    [self reload];
+}
+
 - (void)backgroundTapped:(UITapGestureRecognizer *)g {
     CGPoint p = [g locationInView:self];
     UIView *card = [self viewWithTag:7001];
@@ -91,8 +132,18 @@
 
 - (void)reload {
     JBSClipStore *store = JBSClipStore.shared;
-    self.entries = [store recentEntries:60];
+    NSArray<JBSClipEntry *> *all = [store recentEntries:60];
+    if (self.pinOnly) {
+        NSMutableArray *only = [NSMutableArray array];
+        for (JBSClipEntry *e in all) if (e.pinned) [only addObject:e];
+        self.entries = only;
+    } else {
+        self.entries = all;
+    }
     self.emptyLabel.hidden = self.entries.count > 0;
+    self.emptyLabel.text = self.pinOnly
+        ? @"还没有收藏\n左滑任意一条，点「固定」就会留在这里，不会被条数上限淘汰"
+        : @"还没有记录\n复制一段文字就会出现在这里";
     [self.table reloadData];
 }
 

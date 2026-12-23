@@ -465,6 +465,10 @@ static void JBSBuildSections(void) {
      * UIViewController 的 viewDidLoad 默认实现是空的，不调没有副作用。 */
     JBSBuildSections();
     if (!self.title.length) self.title = @"季伯快捷";
+    if (gJBSTable) {
+        gJBSTable.tableHeaderView = JBSHeaderViewFor(gJBSTable.bounds.size.width);
+        gJBSTable.separatorInset = UIEdgeInsetsMake(0, 16, 0, 0);
+    }
     JBSPrefsLog(@"自绘面板就绪：%lu 节", (unsigned long)gJBSSections.count);
 
     /* 万一根目录没读到，宁可显示一行能点的错误，也不要给用户看白屏 ——
@@ -476,6 +480,36 @@ static void JBSBuildSections(void) {
                                         @"action": @"reloadPanel"}]}];
         JBSPrefsLog(@"Root.plist 没读到，显示兜底行");
     }
+}
+
+/* 顶部信息卡：图标 + 名称 + 版本。纯 frame 布局，不用约束，
+ * 免得又碰上这个宿主里不工作的那套。 */
+static UIView *JBSHeaderViewFor(CGFloat width) {
+    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 104)];
+    UIImage *icon = [UIImage imageNamed:@"JiboQuickIcon.png"
+                               inBundle:panelBundle()
+          compatibleWithTraitCollection:nil];
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, 22, 56, 56)];
+    iv.image = icon;
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.layer.cornerRadius = 13;
+    iv.clipsToBounds = YES;
+    [h addSubview:iv];
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(88, 26, width - 108, 26)];
+    t.text = @"季伯快捷";
+    t.font = [UIFont boldSystemFontOfSize:21];
+    [h addSubview:t];
+
+    NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
+                     objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(88, 54, width - 108, 18)];
+    sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
+                ver.length ? ver : @"1.2.2"];
+    sub.font = [UIFont systemFontOfSize:12.5];
+    sub.textColor = UIColor.secondaryLabelColor;
+    [h addSubview:sub];
+    return h;
 }
 
 #pragma mark - 数据源
@@ -534,6 +568,10 @@ static void JBSBuildSections(void) {
      forControlEvents:UIControlEventValueChanged];
         cell.accessoryView = sw;
     } else {
+        /* 可点的行统一给个右箭头：以前只有蓝字，看不出能不能点 */
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:16];
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
         NSDictionary *info = JBSCycleTable()[it[@"action"] ?: @""];
         if (info) {
             NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
@@ -702,85 +740,24 @@ static NSDictionary *JBSCycleTable(void) {
 
 #pragma mark - 赞助与帮助
 
-/* 赞助面板：二维码从 bundle 里找，找不到就提示。
- * 用 panelBundle() 而不是 [NSBundle bundleForClass:] —— rootless/roothide
- * 下 dylib 实际安装路径和 bundleForClass 猜的路径不一定一致。 */
+/* 赞助面板：纯文字，不再画二维码。
+ * 以前依赖 bundle 里的 SponsorQR.png，包没带图就只剩一句提示，
+ * 带了图又要处理扫描/截图，体验都别扭。现在改成一段话 + 复制群号。 */
 - (void)jbsImpl_showSponsor:(id)sender {
-    NSBundle *owner = panelBundle();
-    UIImage *image = [UIImage imageNamed:@"SponsorQR.png" inBundle:owner
-              compatibleWithTraitCollection:nil];
-    if (!image) {
-        /* 私有收款码不进仓库，允许放在 bundle 外的本地路径 */
-        NSString *library = [[owner.bundlePath stringByDeletingLastPathComponent]
-                             stringByDeletingLastPathComponent];
-        NSString *path = [library stringByAppendingPathComponent:
-                          @"PreferenceLoader/Preferences/JiboQuick/SponsorQR.png"];
-        image = [UIImage imageWithContentsOfFile:path];
-    }
-    if (!image) {
-        message(self, @"这个包没带收款码图片。\n赞助完全自愿，不影响任何功能。");
-        return;
-    }
-    UIViewController *vc = [UIViewController new];
-    vc.modalPresentationStyle = 2;   /* UIModalPresentationOverFullScreen */
-    vc.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.55];
-
-    UIControl *backdrop = [UIControl new];
-    backdrop.frame = vc.view.bounds;
-    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [backdrop addTarget:self action:@selector(closeSponsorPanel)
-       forControlEvents:UIControlEventTouchUpInside];
-    [vc.view addSubview:backdrop];
-
-    UIView *card = [UIView new];
-    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    card.layer.cornerRadius = 16;
-    card.clipsToBounds = YES;
-    CGFloat cw = MIN(300.0, vc.view.bounds.size.width - 48.0);
-    CGFloat ch = MIN(400.0, vc.view.bounds.size.height - 140.0);
-    card.frame = CGRectMake((vc.view.bounds.size.width - cw) / 2,
-                            (vc.view.bounds.size.height - ch) / 2, cw, ch);
-    card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin
-                          | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [vc.view addSubview:card];
-
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, cw - 32, 24)];
-    title.text = @"赞助一下（喝杯饮料）";
-    title.font = [UIFont boldSystemFontOfSize:17];
-    title.textAlignment = NSTextAlignmentCenter;
-    [card addSubview:title];
-
-    UIImageView *qr = [[UIImageView alloc] initWithImage:image];
-    qr.contentMode = 1;   /* ScaleAspectFit */
-    qr.frame = CGRectMake(20, 52, cw - 40, ch - 130);
-    qr.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [card addSubview:qr];
-
-    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(16, ch - 70, cw - 32, 34)];
-    hint.text = @"微信扫一扫上面的二维码即可，截图后从相册选图也行";
-    hint.font = [UIFont systemFontOfSize:12];
-    hint.textColor = UIColor.secondaryLabelColor;
-    hint.textAlignment = NSTextAlignmentCenter;
-    hint.numberOfLines = 0;
-    hint.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
-    [card addSubview:hint];
-
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    close.frame = CGRectMake(16, ch - 34, cw - 32, 28);
-    [close setTitle:@"关闭" forState:UIControlStateNormal];
-    close.autoresizingMask = UIViewAutoresizingFlexibleTopMargin;
-    [close addTarget:self action:@selector(closeSponsorPanel) forControlEvents:UIControlEventTouchUpInside];
-    [card addSubview:close];
-
-    /* 同样不能 present：设置页里 present 不显示。直接把 view 挂到窗口。 */
-    UIWindow *w = JBSHostWindow(self);
-    if (!w) { message(self, @"打不开赞助面板（找不到窗口）。"); return; }
-    JBSCloseOverlay();
-    vc.view.frame = w.bounds;
-    vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    gJBSOverlay = vc.view;
-    [w addSubview:vc.view];
-    [gJBSSponsorHolder addObject:vc];   /* 留住控制器，不然 view 会被一起释放 */
+    JBSPrefsLog(@"赞助面板：文字版");
+    __weak typeof(self) weak = self;
+    JBSShowCard(self, @"赞助一下",
+                @"季伯快捷一直是免费、无广告、不收集任何数据的。\n\n"
+                @"如果它帮你省了事，愿意请作者喝杯饮料，随时欢迎；"
+                @"不赞助也完全不影响任何功能。\n\n"
+                @"赞助、反馈、要新功能，都可以加 QQ 群 934601686 找我。",
+                @[@"好的", @"复制群号"],
+                ^(NSInteger index) {
+        if (index != 1) return;
+        UIPasteboard.generalPasteboard.string = @"934601686";
+        typeof(self) s = weak;
+        if (s) message(s, @"QQ 群号 934601686 已复制。\n加群说一声就行，赞助完全自愿。");
+    });
 }
 
 - (void)closeSponsorPanel {
@@ -790,8 +767,8 @@ static NSDictionary *JBSCycleTable(void) {
 
 - (void)jbsImpl_showGuide:(id)sender {
     message(self, @"① 桌面边缘会有一根短柄（默认右边、竖向 46% 的位置）。\n"
-                  @"② 点一下短柄 = 弹出环形快捷菜单。\n"
-                  @"③ 环里点到哪个就执行哪个；点空白处收起。\n"
+                  @"② 点一下短柄 = 弹出贴边快捷面板。\n"
+                  @"③ 面板里点到哪个就执行哪个；点空白处收起。\n"
                   @"④ 长按短柄 = 换到另一边。上下拖 = 调位置。\n"
                   @"⑤ 设置里的开关可以关掉不想要的动作。\n\n"
                   @"扫码/付款/乘车都走各应用自己的 URL scheme，"
