@@ -194,7 +194,7 @@
 			<key>label</key>
 			<string>扫一扫 / 付款码 用哪个 App</string>
 			<key>footerText</key>
-			<string>扫一扫和付款码两个动作各自可以选微信或支付宝打头，选中的那个排第一，另一个留作兜底（深链失败时自动换下一个）。乘车码只有支付宝提供。</string>
+			<string>扫一扫可以选微信或支付宝打头，另一个留作兜底。付款码只能用支付宝：微信从 8.0.8x 起不再开放付款码深链，任何方式都只会把微信打开到首页。乘车码也只有支付宝。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -203,20 +203,6 @@
 			<string>ScanWeixinFirst</string>
 			<key>default</key>
 			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>付款码优先用微信（关掉=优先支付宝）</string>
-			<key>key</key>
-			<string>PayWeixinFirst</string>
-			<key>default</key>
-			<false/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>defaults</key>

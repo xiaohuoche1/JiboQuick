@@ -255,14 +255,10 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
      * 微信：weixin://dl/offlinepay（收付款）
      * 支付宝：alipays://platformapi/startapp?saId=20000056（付款码） */
     if (JBSQuickPrefBool(@"ActionPay", YES)) {
-        /* 微信 8.0.8x 起 dl/offlinepay 基本只会把微信打开到首页，
-         * 所以默认支付宝打头；想先试微信的在设置页把开关打开即可。 */
-        NSArray *aliPay = @[@"alipays://platformapi/startapp?saId=20000056",
-                            @"alipayqr://platformapi/startapp?saId=20000056"];
-        NSArray *wxPay = @[@"weixin://dl/offlinepay"];
-        NSArray *payURLs = JBSQuickPrefBool(@"PayWeixinFirst", NO)
-            ? [wxPay arrayByAddingObjectsFromArray:aliPay]
-            : [aliPay arrayByAddingObjectsFromArray:wxPay];
+        /* 付款码只有支付宝这一条路：微信 8.0.8x 起 dl/offlinepay 只会把
+         * 微信打开到首页，用户看到的就是"付款码打开了微信"，所以不再尝试。 */
+        NSArray *payURLs = @[@"alipays://platformapi/startapp?saId=20000056",
+                             @"alipayqr://platformapi/startapp?saId=20000056"];
         JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", payURLs, NO);
         pay.fallback = @"付";
         [out addObject:pay];

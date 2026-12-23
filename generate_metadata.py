@@ -81,10 +81,10 @@ ROOT_ITEMS = [
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
 
     {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',
-     'footerText': '扫一扫和付款码两个动作各自可以选微信或支付宝打头，选中的那个排第一，'
-                   '另一个留作兜底（深链失败时自动换下一个）。乘车码只有支付宝提供。'},
+     'footerText': '扫一扫可以选微信或支付宝打头，另一个留作兜底。'
+                   '付款码只能用支付宝：微信从 8.0.8x 起不再开放付款码深链，'
+                   '任何方式都只会把微信打开到首页。乘车码也只有支付宝。'},
     b({'label': '扫一扫优先用微信（关掉=优先支付宝）', 'key': 'ScanWeixinFirst', 'default': True}),
-    b({'label': '付款码优先用微信（关掉=优先支付宝）', 'key': 'PayWeixinFirst', 'default': False}),
 
     {'cell': 'PSGroupCell', 'label': '剪贴板历史',
      'footerText': '只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、'

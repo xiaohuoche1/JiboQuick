@@ -15,6 +15,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath;
 - (void)reloadSpecifier:(id)specifier;
 - (void)reloadSpecifiers;
+- (UITableView *)table;
 - (id)readPreferenceValue:(id)specifier;
 - (void)setPreferenceValue:(id)value specifier:(id)specifier;
 @end

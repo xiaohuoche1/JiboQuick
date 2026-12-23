@@ -119,7 +119,6 @@ void JBSQuickSeedDefaults(void) {
         {"RevealThreshold",    @28},
         {"ActionScan",         @YES},
         {"ScanWeixinFirst",    @YES},   /* 扫一扫默认微信打头 */
-        {"PayWeixinFirst",     @NO},    /* 付款码默认支付宝打头（微信深链已基本失效） */
         {"ActionPay",          @YES},
         {"ActionTransit",      @YES},
         {"ActionClipboard",    @YES},
