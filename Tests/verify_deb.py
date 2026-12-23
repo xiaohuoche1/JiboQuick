@@ -139,7 +139,9 @@ def verify(deb_path, scheme):
 
         buttons = {i.get('action') for i in root_plist['items']
                    if i.get('cell') == 'PSButtonCell'}
-        for act in ['cycleHandleLength', 'cycleRingRadius', 'cycleItemDiameter',
+        # cycleRingRadius 是旧环形菜单的半径档位，1.1.8 起面板改成贴边列表，
+        # 半径不再有意义，只剩行高（cycleItemDiameter）这一项可调。
+        for act in ['cycleHandleLength', 'cycleItemDiameter',
                     'cycleClipMax', 'showLog', 'openNow', 'resetHandlePosition',
                     'clearClipboard', 'showStats']:
             assert act in buttons, f'Root.plist missing button action {act}'
