@@ -1,4 +1,5 @@
 #import "JBSQuickController.h"
+#import <notify.h>
 #import "JBSRingView.h"
 #import "JBSActions.h"
 #import "JBSClipStore.h"
@@ -339,6 +340,22 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
 
 /* 短柄只在"桌面可见"时显示。判断方式：前台 scene 的窗口里有没有桌面窗口。
  * 不要用 SBApplicationController 私有接口 —— 那要额外的 entitlement。 */
+/* 锁屏判断：直接读 com.apple.springboard.lockstate 的 Darwin state。
+ * 不要用 SBLockScreenManager 那套私有接口 —— 之前给它发锁屏请求把系统截图
+ * 组合键都卡死过；读状态用 notify state 最干净，也不依赖任何私有类。 */
+static BOOL JBSDeviceLocked(void) {
+    static int token = 0;
+    static BOOL registered = NO;
+    if (!registered) {
+        registered = YES;
+        notify_register_check("com.apple.springboard.lockstate", &token);
+    }
+    if (!token) return NO;
+    uint64_t state = 0;
+    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK) return NO;
+    return state != 0;
+}
+
 - (BOOL)homeVisible {
     UIWindowScene *scene = [self frontScene];
     if (!scene) return NO;
@@ -358,6 +375,7 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
     /* 用户在设置里指定了"这些应用内不显示短柄"（默认相机），
      * 进到这些应用就把短柄藏掉，免得挡住取景框/全屏内容。 */
     if (shouldShow && JBSHandleShouldHideForFrontApp()) shouldShow = NO;
+    if (shouldShow && JBSDeviceLocked()) shouldShow = NO;
     self.handleWindow.hidden = !shouldShow;
     if (shouldShow) {
         /* alpha 也要拉回来：区域截屏是拿 alpha 收短柄的，中途被打断会留下 0 */
@@ -398,6 +416,13 @@ static void JBSHookScreenshotMethod(Class cls, NSString *selName,
     lastRefresh = now;
 
     if (!JBSQuickPrefBool(@"Enabled", YES)) { [self teardownHandle]; return; }
+    /* 锁屏期间一根短柄都不该存在：锁屏界面是系统的，短柄压在上面既难看也挡手势。
+     * 解锁会走 com.apple.springboard.lockstate，那时再重建。 */
+    if (JBSDeviceLocked()) {
+        [self teardownHandle];
+        JBSQuickLog(@"短柄：锁屏中，不建窗");
+        return;
+    }
     UIWindowScene *scene = [self frontScene];
     if (!scene) {
         JBSQuickLog(@"短柄：没有可用 scene，跳过");
