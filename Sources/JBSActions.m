@@ -312,20 +312,20 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
              * CoreBrightness 的 CBFlashlight 上，所以先 dlopen 该框架再取类。
              * 相机接口那条路一关灯就让 SpringBoard 崩（自动注销），永不使用。 */
             id dev = nil;
-            Class cb = objc_getClass("CBFlashlight");
-            if (!cb) {
+            Class cls = objc_getClass("CBFlashlight");
+            if (!cls) {
                 dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness",
                        RTLD_LAZY);
-                cb = objc_getClass("CBFlashlight");
+                cls = objc_getClass("CBFlashlight");
             }
-            if (cb) {
+            if (cls) {
                 SEL shared = sel_registerName("sharedInstance");
-                if ([cb respondsToSelector:shared]) {
-                    dev = ((id (*)(id, SEL))objc_msgSend)((id)cb, shared);
+                if (cls && [cls respondsToSelector:shared]) {
+                    dev = ((id (*)(id, SEL))objc_msgSend)((id)cls, shared);
                 }
-                if (!dev) dev = ((id (*)(id, SEL))objc_msgSend)((id)cb, sel_registerName("new"));
+                if (!dev) dev = ((id (*)(id, SEL))objc_msgSend)((id)cls, sel_registerName("new"));
             }
-            JBSQuickLog(@"手电：CBFlashlight 类=%d 实例=%d", cb != nil, dev != nil);
+            JBSQuickLog(@"手电：CBFlashlight 类=%d 实例=%d", cls != nil, dev != nil);
 
             if (!dev) {
                 /* 还没有的话把带 Flash 的类名写进日志，方便下一轮精确定位。 */
