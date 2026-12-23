@@ -138,7 +138,12 @@ def verify(deb_path, scheme):
 
         e = plistlib.loads(entry.read_bytes())['entry']
         assert e['bundle'] == 'JiboQuickPrefs'
-        assert e['detail'] == info['NSPrincipalClass'], 'entry detail != NSPrincipalClass'
+        # 入口二选一：老写法 detail + isController，或只给 bundle（走 NSPrincipalClass）。
+        if 'detail' in e:
+            assert e['detail'] == info['NSPrincipalClass'], 'entry detail != NSPrincipalClass'
+            assert e.get('isController') is True, 'entry detail without isController'
+        else:
+            assert info.get('NSPrincipalClass'), 'bundle Info.plist needs NSPrincipalClass'
         assert e['icon'] == 'JiboQuickIcon.png', f'entry icon {e["icon"]!r}'
 
         for fname, size in [('JiboQuickIcon.png', 29), ('JiboQuickIcon@2x.png', 58),
