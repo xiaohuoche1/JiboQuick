@@ -63,6 +63,17 @@ static BOOL JBSClipDeleteAll(void) {
  */
 
 static NSString *const kDomain = @"com.jiboteng.quick";
+
+/* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
+ * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
+ * symbol not found in flat namespace '_JBSQuickPrefBool'，设置页直接打不开。 */
+static BOOL JBSPanelPrefBool(NSString *key, BOOL fallback) {
+    if (!key.length) return fallback;
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                            (__bridge CFStringRef)kDomain);
+    return v ? [v boolValue] : fallback;
+}
 static NSString *const kLogPath = @"/var/mobile/Library/JiboQuick/quick.log";
 
 /* 设置页自己的日志：和主插件写同一个文件，这样"设置项一闪退"时
@@ -474,7 +485,7 @@ static void JBSBuildSections(void) {
     if (isSwitch) {
         UISwitch *sw = [[UISwitch alloc] init];
         NSString *key = it[@"key"];
-        sw.on = JBSQuickPrefBool(key, [it[@"default"] boolValue]);
+        sw.on = JBSPanelPrefBool(key, [it[@"default"] boolValue]);
         objc_setAssociatedObject(sw, "jbs_key", key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [sw addTarget:self action:@selector(jbsSwitchChanged:)
      forControlEvents:UIControlEventValueChanged];

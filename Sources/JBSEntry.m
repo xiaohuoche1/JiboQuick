@@ -38,7 +38,7 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
         NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
         if (![bundle isEqualToString:@"com.apple.springboard"]) return;
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.1.4");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.1.5");
 
         CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
         CFNotificationCenterAddObserver(darwin, NULL, prefsChanged,

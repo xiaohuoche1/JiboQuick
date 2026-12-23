@@ -1,5 +1,8 @@
 #import "JBSRingView.h"
 #import "JBSActions.h"
+#include <string.h>
+#include <dlfcn.h>
+#include <stdlib.h>
 #import "JBSQuick.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -304,43 +307,80 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                              symbol:@"flashlight.on.fill"];
         torch.fallback = @"灯";
         torch.handler = ^{
-            /* 只走 SpringBoard 自己的手电控制器。
-             * 之前还留了一条 AVCaptureDevice 兜底：在那条路上关闭手电是
-             * setTorchModeOnWithLevel:0，SB 里没有相机权限，真机上"开一下
-             * 再关"直接让 SpringBoard 崩掉（用户看到的就是自动注销）。
-             * 这条兜底已删，宁可不开也不要有一次崩溃。 */
-            Class cls = objc_getClass("SBFlashlightController");
-            id shared = nil;
-            if (cls) {
-                SEL s = NSSelectorFromString(@"sharedInstance");
-                if ([cls respondsToSelector:s])
-                    shared = ((id (*)(id, SEL))objc_msgSend)(cls, s);
+            /* 只用系统自己的手电控制器。原机日志已证实这台 iPhone15,3 /
+             * iOS 16.5 上根本没有 SBFlashlightController，手电实现挂在
+             * CoreBrightness 的 CBFlashlight 上，所以先 dlopen 该框架再取类。
+             * 相机接口那条路一关灯就让 SpringBoard 崩（自动注销），永不使用。 */
+            id dev = nil;
+            Class cb = objc_getClass("CBFlashlight");
+            if (!cb) {
+                dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness",
+                       RTLD_LAZY);
+                cb = objc_getClass("CBFlashlight");
             }
-            if (!shared) {
-                JBSQuickLog(@"手电：这台机器上没有 SBFlashlightController");
+            if (cb) {
+                SEL shared = sel_registerName("sharedInstance");
+                if ([cb respondsToSelector:shared]) {
+                    dev = ((id (*)(id, SEL))objc_msgSend)((id)cb, shared);
+                }
+                if (!dev) dev = ((id (*)(id, SEL))objc_msgSend)((id)cb, sel_registerName("new"));
+            }
+            JBSQuickLog(@"手电：CBFlashlight 类=%d 实例=%d", cb != nil, dev != nil);
+
+            if (!dev) {
+                /* 还没有的话把带 Flash 的类名写进日志，方便下一轮精确定位。 */
+                int total = objc_getClassList(NULL, 0);
+                NSMutableArray *names = [NSMutableArray array];
+                if (total > 0) {
+                    Class *list = (Class *)malloc(sizeof(Class) * (size_t)total);
+                    if (list) {
+                        total = objc_getClassList(list, total);
+                        for (int i = 0; i < total; i++) {
+                            const char *n = class_getName(list[i]);
+                            if (n && strcasestr(n, "flash")) {
+                                [names addObject:[NSString stringWithUTF8String:n]];
+                            }
+                        }
+                        free(list);
+                    }
+                }
+                JBSQuickLog(@"手电：没有 CBFlashlight，候选=%@", names);
                 return;
             }
 
             BOOL cur = NO;
-            @try {
-                id v = [shared valueForKey:@"isFlashlightOn"];
-                if ([v respondsToSelector:@selector(boolValue)]) cur = [v boolValue];
-            } @catch (NSException *e) {}
+            for (NSString *k in @[@"isFlashlightOn", @"flashlightOn"]) {
+                @try {
+                    id v = [dev valueForKey:k];
+                    if ([v respondsToSelector:@selector(boolValue)]) { cur = [v boolValue]; break; }
+                } @catch (NSException *e) {}
+            }
 
-            SEL toggle = NSSelectorFromString(@"toggleFlashlight");
-            SEL setOn = NSSelectorFromString(@"setFlashlightOn:");
-            SEL setAnimated = NSSelectorFromString(@"setFlashlightOn:animated:");
-            if ([shared respondsToSelector:toggle]) {
-                ((void (*)(id, SEL))objc_msgSend)(shared, toggle);
-                JBSQuickLog(@"手电：toggle");
-            } else if ([shared respondsToSelector:setOn]) {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)(shared, setOn, !cur);
-                JBSQuickLog(@"手电：setFlashlightOn:%d", !cur);
-            } else if ([shared respondsToSelector:setAnimated]) {
-                ((void (*)(id, SEL, BOOL, BOOL))objc_msgSend)(shared, setAnimated, !cur, YES);
-                JBSQuickLog(@"手电：setFlashlightOn:%d animated", !cur);
+            if (cur) {
+                SEL off = sel_registerName("turnOffFlashlight");
+                SEL set = sel_registerName("setFlashlightOn:");
+                if ([dev respondsToSelector:set]) {
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(dev, set, NO);
+                    JBSQuickLog(@"手电：setFlashlightOn:NO（读到的状态=开）");
+                } else if ([dev respondsToSelector:off]) {
+                    ((void (*)(id, SEL))objc_msgSend)(dev, off);
+                    JBSQuickLog(@"手电：turnOffFlashlight");
+                } else {
+                    JBSQuickLog(@"手电：开着的但找不到关灯方法 %@", [dev class]);
+                }
+                return;
+            }
+
+            SEL set = sel_registerName("setFlashlightOn:");
+            SEL on = sel_registerName("turnOnFlashlight");
+            if ([dev respondsToSelector:set]) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(dev, set, YES);
+                JBSQuickLog(@"手电：setFlashlightOn:YES");
+            } else if ([dev respondsToSelector:on]) {
+                ((void (*)(id, SEL))objc_msgSend)(dev, on);
+                JBSQuickLog(@"手电：turnOnFlashlight");
             } else {
-                JBSQuickLog(@"手电：控制器上没有可用的开关方法");
+                JBSQuickLog(@"手电：找不到开灯方法 %@", [dev class]);
             }
         };
         [out addObject:torch];

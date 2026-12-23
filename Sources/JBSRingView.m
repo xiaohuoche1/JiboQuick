@@ -415,7 +415,12 @@
             iv.center = self.anchor;
         }
         self.hub.alpha = 0.0;
+        /* 面板和压暗层以前不参与淡出：行里的图标文字先没了，深色卡片还
+         * 挂在屏幕上，真机看起来就是"右边缘一块空黑框"。现在一起淡。 */
+        self.panel.alpha = 0.0;
+        self.dim.alpha = 0.0;
     } completion:^(BOOL finished) {
+        self.hidden = YES;
         [self removeFromSuperview];
         if (completion) completion();
     }];

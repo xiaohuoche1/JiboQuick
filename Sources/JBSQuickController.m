@@ -441,11 +441,20 @@
     self.ring = nil;
     self.ringWindow = nil;
     if (!ring) {
+        /* 环可能已经被谁拆掉了，但窗口必须自己收干净：
+         * 真机上出现过"点了截图，屏幕上留一块空面板"就是这个窗口没关。 */
+        if (w) {
+            [ring removeFromSuperview];
+            w.hidden = YES;
+            w.rootViewController = nil;
+        }
         if (completion) completion();
         return;
     }
     [ring dismissWithSelection:YES completion:^{
+        [ring removeFromSuperview];
         w.hidden = YES;
+        w.rootViewController = nil;
         if (completion) completion();
     }];
 }
