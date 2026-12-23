@@ -229,7 +229,8 @@
 
         UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self
                                                                                         action:@selector(handleLongPressed:)];
-        lp.minimumPressDuration = 0.42;
+        /* 0.42s 太短，点得稍慢就被当成"长按换边"，用户感觉就是点了没反应 */
+        lp.minimumPressDuration = 0.58;
         lp.delegate = self;
         [hot addGestureRecognizer:lp];
 
@@ -265,8 +266,11 @@
     CGFloat scale = MIN(screen.size.width, screen.size.height) / 844.0;
     scale = MAX(0.90, MIN(1.25, scale));
 
-    CGFloat hotW = 52.0 * scale;
-    CGFloat hotH = len * scale;
+    /* 热区要比视觉上的竖条宽得多：52pt 时手指稍微偏一点就落空，
+     * 表现为"点了没反应"。视觉条仍然只有 7pt，宽出来的透明区域
+     * 只负责接住手指。 */
+    CGFloat hotW = 68.0 * scale;
+    CGFloat hotH = len * scale + 30.0;      /* 上下各留 15pt 误差 */
     CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
                                safe.top, safe.bottom, hotH);
     /* 夹取后回写：用户拖到边界、之后屏幕变小时仍然有效 */
@@ -307,14 +311,18 @@
     CGFloat hotH = self.hotView.bounds.size.height;
 
     if (g.state == UIGestureRecognizerStateBegan) {
-        self.dragging = YES;
-        self.dragStartLoaded = NO;
-        [self layoutHandle];
+        /* 这里不能马上进入拖动：一进入就会把短柄窗口拉成整条边缘，
+         * 布局变化会把同时进行的 tap 取消掉 —— 这正是"点一下经常没反应"的主因。 */
         return;
     }
     if (g.state == UIGestureRecognizerStateChanged) {
         /* 只在明显纵向移动时才当"调位置"，否则留给别的动作 */
-        if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 4.0) {
+        if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 6.0) {
+            if (!self.dragging) {
+                self.dragging = YES;
+                self.dragStartLoaded = NO;
+                [self layoutHandle];
+            }
             /* 用拖动起点 + 总位移，而不是每次累加 delta：
              * 累加会因为夹取截断而漂移，手一松短柄就跑到别的地方。 */
             if (!self.dragStartLoaded) {

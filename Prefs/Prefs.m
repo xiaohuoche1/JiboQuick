@@ -308,12 +308,27 @@ static void JBSShowText(UIViewController *page, NSString *title, NSString *text)
     bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [page0 addSubview:bar];
 
-    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(60, top, w.bounds.size.width - 120, 44)];
+    /* 左边留出"复制"，右边留给"关闭" */
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(72, top, w.bounds.size.width - 144, 44)];
     t.text = title;
     t.font = [UIFont boldSystemFontOfSize:17];
     t.textAlignment = NSTextAlignmentCenter;
     t.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [bar addSubview:t];
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    copy.frame = CGRectMake(8, top, 64, 44);
+    [copy setTitle:@"复制" forState:UIControlStateNormal];
+    __weak UIButton *weakCopy = copy;
+    [copy addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        UIPasteboard.generalPasteboard.string = text ?: @"";
+        [weakCopy setTitle:@"已复制" forState:UIControlStateNormal];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [weakCopy setTitle:@"复制" forState:UIControlStateNormal];
+        });
+    }] forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:copy];
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
     close.frame = CGRectMake(w.bounds.size.width - 68, top, 60, 44);
