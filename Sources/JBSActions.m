@@ -107,13 +107,13 @@ static BOOL JBSOpenURLString(NSString *urlString) {
 
 
 /* 失败时说一句人话，而不是继续静默。 */
-static void JBSTorchToast(NSString *text) {
-    JBSQuickLog(@"手电：%@", text);
+static void JBSAlert(NSString *title, NSString *text) {
+    JBSQuickLog(@"提示：%@ %@", title, text);
     @try {
         UIWindow *k = UIApplication.sharedApplication.keyWindow;
         UIViewController *vc = k.rootViewController;
         if (!vc) return;
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"手电筒"
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:title
                                                                   message:text
                                                            preferredStyle:UIAlertControllerStyleAlert];
         [a addAction:[UIAlertAction actionWithTitle:@"知道了"
@@ -240,6 +240,170 @@ static void JBSTakeScreenshot(void) {
         if (cls) { if (JBSTryCapture(cls)) return; }
     }
     JBSQuickLog(@"截屏：全部失败");
+}
+
+#pragma mark - 锁屏
+
+/* 锁屏：SpringBoard 自己的 SBLockScreenManager。
+ * 只走这一路 —— SBLockScreenManager 在 15/16/17 上一直存在，
+ * 而且 -lockDevice 是它给"锁屏"用的正规入口，不会把屏幕点亮又灭掉。 */
+static BOOL JBSLockDevice(void) {
+    Class cls = objc_getClass("SBLockScreenManager");
+    if (!cls) {
+        dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard", RTLD_LAZY);
+        cls = objc_getClass("SBLockScreenManager");
+    }
+    if (!cls) { JBSQuickLog(@"锁屏：没有 SBLockScreenManager"); return NO; }
+    id mgr = nil;
+    for (NSString *name in @[@"sharedInstanceIfExists", @"sharedInstance"]) {
+        SEL s = NSSelectorFromString(name);
+        if (![cls respondsToSelector:s]) continue;
+        mgr = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
+        if (mgr) { JBSQuickLog(@"锁屏：单例来自 +%@", name); break; }
+    }
+    if (!mgr) { JBSQuickLog(@"锁屏：拿不到单例"); return NO; }
+    for (NSString *name in @[@"lockDevice", @"lockDeviceAnimated:"]) {
+        SEL s = NSSelectorFromString(name);
+        if (![mgr respondsToSelector:s]) continue;
+        @try {
+            if ([name hasSuffix:@":"]) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
+            } else {
+                ((void (*)(id, SEL))objc_msgSend)(mgr, s);
+            }
+            JBSQuickLog(@"锁屏：-%@ 完成", name);
+            return YES;
+        } @catch (id e) {
+            JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e);
+        }
+    }
+    JBSQuickLog(@"锁屏：SBLockScreenManager 没有可用方法");
+    return NO;
+}
+
+#pragma mark - 静音
+
+/* 静音开关（响铃/静音）没有公开接口，三路候选依次试：
+ *   1) SBSilentMode          —— SpringBoard 里管静音开关的那个类
+ *   2) SBRingerControl       —— iOS 16 起 SpringBoard 的铃声控制
+ *   3) AVSystemController    —— 老机型还在，按 category 设音量兜底
+ * 状态一律自己记（真机上手电那套已经证明：这些控制器的回读不可信，
+ * 读一次取反就会算出错误的目标值）。启动时尽力读一次系统当前状态。 */
+static id JBSSilentTarget(void) {
+    static id cached = nil;
+    static BOOL looked = NO;
+    if (looked) return cached;
+    looked = YES;
+    Class cls = objc_getClass("SBSilentMode");
+    if (!cls) {
+        dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard", RTLD_LAZY);
+        cls = objc_getClass("SBSilentMode");
+    }
+    if (cls) {
+        for (NSString *name in @[@"sharedInstance", @"sharedSilentMode"]) {
+            SEL s = NSSelectorFromString(name);
+            if (![cls respondsToSelector:s]) continue;
+            cached = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
+            if (cached) { JBSQuickLog(@"静音：单例来自 SBSilentMode +%@", name); return cached; }
+        }
+        /* 有些版本 SBSilentMode 是纯类方法工具类，用类自己当目标 */
+        cached = (id)cls;
+        JBSQuickLog(@"静音：SBSilentMode 没有单例，直接用类方法");
+        return cached;
+    }
+    Class ringer = objc_getClass("SBRingerControl");
+    if (ringer) {
+        SEL s = NSSelectorFromString(@"sharedInstance");
+        if (ringer && [ringer respondsToSelector:s]) {
+            cached = ((id (*)(id, SEL))objc_msgSend)((id)ringer, s);
+            if (cached) { JBSQuickLog(@"静音：单例来自 SBRingerControl"); return cached; }
+        }
+        cached = (id)ringer;
+        return cached;
+    }
+    JBSQuickLog(@"静音：设备上找不到 SBSilentMode / SBRingerControl");
+    return nil;
+}
+
+/* 尽力读一次系统当前静音状态；读不到就当"未静音"。 */
+static BOOL JBSSilentReadState(void) {
+    id t = JBSSilentTarget();
+    if (!t) return NO;
+    Class cls = object_isClass(t) ? (Class)t : object_getClass(t);
+    for (NSString *name in @[@"isSilentMode", @"isRingerMuted", @"ringerMuted"]) {
+        SEL s = NSSelectorFromString(name);
+        if ([t respondsToSelector:s]) {
+            @try {
+                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(t, s);
+                JBSQuickLog(@"静音：读到系统状态 %@=%d", name, v);
+                return v;
+            } @catch (id e) { }
+        }
+        if (cls && [cls respondsToSelector:s]) {
+            @try {
+                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)((id)cls, s);
+                JBSQuickLog(@"静音：读到系统状态 +%@=%d", name, v);
+                return v;
+            } @catch (id e) { }
+        }
+    }
+    JBSQuickLog(@"静音：读不到系统状态，按未静音处理");
+    return NO;
+}
+
+static BOOL JBSSilentWriteState(BOOL want) {
+    id t = JBSSilentTarget();
+    if (!t) return NO;
+    Class cls = object_isClass(t) ? (Class)t : object_getClass(t);
+    BOOL ok = NO;
+
+    /* 1) 直接设目标值 */
+    for (NSString *name in @[@"setSilentMode:", @"setRingerMuted:"]) {
+        SEL s = NSSelectorFromString(name);
+        if ([t respondsToSelector:s]) {
+            @try {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(t, s, want);
+                JBSQuickLog(@"静音：-%@ -> %d", name, want);
+                ok = YES;
+            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
+            if (ok) return YES;
+        }
+        if (cls && [cls respondsToSelector:s]) {
+            @try {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)((id)cls, s, want);
+                JBSQuickLog(@"静音：+%@ -> %d", name, want);
+                ok = YES;
+            } @catch (id e) { JBSQuickLog(@"静音：+%@ 异常 %@", name, e); }
+            if (ok) return YES;
+        }
+    }
+
+    /* 2) SBRingerControl 要带 reason */
+    for (NSString *name in @[@"setRingerMuted:forReason:", @"setSilentMode:forReason:"]) {
+        SEL s = NSSelectorFromString(name);
+        if ([t respondsToSelector:s]) {
+            @try {
+                ((void (*)(id, SEL, BOOL, id))objc_msgSend)(t, s, want, @"JiboQuick");
+                JBSQuickLog(@"静音：-%@ -> %d", name, want);
+                return YES;
+            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
+        }
+    }
+
+    /* 3) 只有 toggle 的版本：只在目标与当前读值不一致时才点一下 */
+    for (NSString *name in @[@"toggleSilentMode", @"toggleRingerMuted"]) {
+        SEL s = NSSelectorFromString(name);
+        if ([t respondsToSelector:s] && JBSSilentReadState() != want) {
+            @try {
+                ((void (*)(id, SEL))objc_msgSend)(t, s);
+                JBSQuickLog(@"静音：-%@（读值=%d 目标=%d）", name, !want, want);
+                return YES;
+            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
+        }
+    }
+
+    JBSQuickLog(@"静音：没有可用的写入方法");
+    return NO;
 }
 
 #pragma mark - 默认动作集
@@ -391,13 +555,46 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
             on = want;
             JBSQuickLog(@"手电：切换 -> %@（av=%d sb=%d）", want ? @"开" : @"关", avOK, sbOK);
             if (!avOK && !sbOK) {
-                JBSTorchToast(@"系统两路手电接口都没接受，可能被别的开关占用");
+                JBSAlert(@"手电筒", @"系统两路手电接口都没接受，可能被别的开关占用");
             }
         };
         [out addObject:torch];
     }
 
-    /* 7. 设置 —— 兜底项。 */
+    /* 7. 锁屏 —— 走 SBLockScreenManager，不解锁、不亮屏。 */
+    if (JBSQuickPrefBool(@"ActionLock", YES)) {
+        JBSQuickAction *lock = [JBSQuickAction actionWithIdentifier:@"lock"
+                                                              title:@"锁屏"
+                                                             symbol:@"lock.fill"];
+        lock.fallback = @"锁";
+        lock.handler = ^{
+            if (!JBSLockDevice()) JBSAlert(@"锁屏", @"这台机器上没有可用的锁屏接口");
+        };
+        [out addObject:lock];
+    }
+
+    /* 8. 静音开关 —— 状态自己记，按目标值下发。 */
+    if (JBSQuickPrefBool(@"ActionMute", YES)) {
+        JBSQuickAction *mute = [JBSQuickAction actionWithIdentifier:@"mute"
+                                                              title:@"静音"
+                                                             symbol:@"bell.slash.fill"];
+        mute.fallback = @"静";
+        mute.handler = ^{
+            static BOOL stateLoaded = NO;
+            static BOOL muted = NO;
+            if (!stateLoaded) { muted = JBSSilentReadState(); stateLoaded = YES; }
+            BOOL want = !muted;
+            if (JBSSilentWriteState(want)) {
+                muted = want;
+                JBSQuickLog(@"静音：切换 -> %@", want ? @"静音" : @"响铃");
+            } else {
+                JBSAlert(@"静音", @"系统没接受静音请求，可能这台机器没有这个接口");
+            }
+        };
+        [out addObject:mute];
+    }
+
+    /* 9. 设置 —— 兜底项。 */
     if (JBSQuickPrefBool(@"ActionSettings", NO)) {
         JBSQuickAction *set = JBSMakeURL(@"settings", @"设置", @"gearshape.fill",
                                          @[@"prefs:root=General"], YES);

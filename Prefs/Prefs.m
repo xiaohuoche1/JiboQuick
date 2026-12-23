@@ -287,6 +287,76 @@ static void JBSShowCard(UIViewController *page, NSString *title, NSString *body,
     JBSCardFinish(card, total);
 }
 
+/* 带输入框的卡片（用来编辑"隐藏短柄的应用"这类逗号分隔列表）。
+ * 键盘弹起时卡片仍居中，竖屏下不会被挡；横屏会往上顶一点。 */
+static void JBSShowInput(UIViewController *page, NSString *title, NSString *body,
+                         NSString *initial, NSString *placeholder,
+                         void (^onSave)(NSString *text)) {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(page, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 20, inner = cw - pad * 2, y = pad;
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 22)];
+    t.text = title;
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 22 + 8;
+
+    UILabel *b = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 0)];
+    b.text = body;
+    b.font = [UIFont systemFontOfSize:12];
+    b.textColor = UIColor.secondaryLabelColor;
+    b.numberOfLines = 0;
+    CGFloat bh = JBSLabelHeight(body, inner, b.font);
+    b.frame = CGRectMake(pad, y, inner, bh);
+    [card addSubview:b];
+    y += bh + 12;
+
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(pad, y, inner, 38)];
+    tf.text = initial ?: @"";
+    tf.placeholder = placeholder;
+    tf.borderStyle = UITextBorderStyleRoundedRect;
+    tf.font = [UIFont systemFontOfSize:14];
+    tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    tf.autocorrectionType = UITextAutocorrectionTypeNo;
+    tf.spellCheckingType = UITextSpellCheckingTypeNo;
+    tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+    tf.returnKeyType = UIReturnKeyDone;
+    [card addSubview:tf];
+    y += 38 + 14;
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, y, cw, 0.5)];
+    line.backgroundColor = UIColor.separatorColor;
+    [card addSubview:line];
+
+    CGFloat btnH = 46;
+    NSArray<NSString *> *titles = @[@"取消", @"保存"];
+    CGFloat bw = cw / 2.0;
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        btn.frame = CGRectMake(bw * i, y, bw, btnH);
+        [btn setTitle:titles[i] forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont systemFontOfSize:16];
+        if (i == 1) [btn setTitleColor:UIColor.linkColor forState:UIControlStateNormal];
+        [btn addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+            NSString *text = tf.text ?: @"";
+            JBSCloseOverlay();
+            if (i == 1 && onSave) onSave(text);
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:btn];
+        if (i) {
+            UIView *v = [[UIView alloc] initWithFrame:CGRectMake(bw, y + 8, 0.5, btnH - 16)];
+            v.backgroundColor = UIColor.separatorColor;
+            [card addSubview:v];
+        }
+    }
+    JBSCardFinish(card, y + btnH);
+}
+
 /* 整页文字（运行日志）。白底不透明，顶部一行标题和关闭。 */
 static void JBSShowText(UIViewController *page, NSString *title, NSString *text) {
     UIWindow *w = JBSHostWindow(page);
@@ -509,7 +579,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.8"];
+                ver.length ? ver : @"1.2.9"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -595,6 +665,14 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
         if (info) {
             NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld", (long)v];
+        } else if ([it[@"action"] isEqualToString:@"editHideApps"]) {
+            CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+            id hv = (__bridge_transfer id)CFPreferencesCopyAppValue(
+                CFSTR("HideInApps"), (__bridge CFStringRef)kDomain);
+            NSString *hs = [hv isKindOfClass:NSString.class] ? hv : @"";
+            cell.detailTextLabel.text = hs.length > 18
+                ? [[hs substringToIndex:18] stringByAppendingString:@"…"]
+                : (hs.length ? hs : @"无");
         }
     }
     return cell;
@@ -829,6 +907,39 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
     NSString *tail = [[lines subarrayWithRange:NSMakeRange(from, lines.count - from)]
                       componentsJoinedByString:@"\n"];
     JBSShowText(self, @"运行日志", tail);
+}
+
+- (void)jbsImpl_editHideApps:(id)sender {
+    NSString *cur = @"";
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("HideInApps"),
+                                                           (__bridge CFStringRef)kDomain);
+    if ([v isKindOfClass:NSString.class]) cur = v;
+    JBSShowInput(self, @"隐藏短柄的应用",
+                 @"填 Bundle ID，多个用英文逗号分开。指到的应用在前台时短柄自动收起。"
+                 @"默认 com.apple.camera（相机取景框）。",
+                 cur, @"com.apple.camera, com.apple.mobileslideshow",
+                 ^(NSString *text) {
+        NSString *clean = [text stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        /* 顺手把中文逗号、空格分隔统一成英文逗号，用户不用记格式 */
+        clean = [clean stringByReplacingOccurrencesOfString:@"，" withString:@","];
+        clean = [clean stringByReplacingOccurrencesOfString:@" " withString:@","];
+        NSMutableArray<NSString *> *parts = [NSMutableArray array];
+        for (NSString *raw in [clean componentsSeparatedByString:@","]) {
+            NSString *t = [raw stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (t.length) [parts addObject:t];
+        }
+        NSString *joined = [parts componentsJoinedByString:@","];
+        CFPreferencesSetAppValue(CFSTR("HideInApps"),
+                                 (__bridge CFPropertyListRef)(joined.length ? joined : nil),
+                                 (__bridge CFStringRef)kDomain);
+        JBSPostChanged();
+        JBSPrefsLog(@"隐藏短柄的应用 = %@", joined.length ? joined : @"（空）");
+        message(self, joined.length ? [NSString stringWithFormat:@"已保存：%@", joined]
+                                    : @"已清空，短柄在任何应用里都显示。");
+    });
 }
 
 - (void)jbsImpl_resetHandlePosition:(id)sender {
@@ -1075,6 +1186,17 @@ static UIColor *JBSHandleColorSwatch(NSInteger i) {
         [self jbsImpl_showLog:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 showLog 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)editHideApps:(id)sender {
+    JBSPrefsLog(@"动作 editHideApps 开始");
+    @try {
+        [self jbsImpl_editHideApps:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 editHideApps 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }

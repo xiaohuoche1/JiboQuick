@@ -2,6 +2,7 @@
 #import "JBSRingView.h"
 #import "JBSActions.h"
 #import "JBSClipStore.h"
+#import <objc/message.h>
 #import "../Core/JBSRingGeometry.h"
 #import "../Core/JBSEdgeHandle.h"   /* JBSEdgeLength/JBSEdgeCenter 复用 JiboSplit 的夹取策略 */
 
@@ -27,8 +28,43 @@ static UIColor *JBSHandleUIColor(void) {
 @property(nonatomic, weak) UIView *hotView;
 @end
 
-/* 只有屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。 */
+/* 短柄只在屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。 */
 static const CGFloat kJBSHandleEdgeBand = 24.0;
+
+/* 前台应用。SpringBoard 的 UIApplication 上有 _accessibilityFrontMostApplication，
+ * 它返回当前真正在前面的 SBApplication —— 比翻 scene 的窗口可靠，
+ * 也避开了要 entitlement 的 SBApplicationController。 */
+static NSString *JBSFrontBundleId(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
+    if (![app respondsToSelector:sel]) return nil;
+    id front = nil;
+    @try {
+        front = ((id (*)(id, SEL))objc_msgSend)(app, sel);
+    } @catch (id e) { return nil; }
+    if (!front) return nil;
+    id bid = nil;
+    @try { bid = [front valueForKey:@"bundleIdentifier"]; } @catch (id e) { return nil; }
+    return [bid isKindOfClass:NSString.class] ? bid : nil;
+}
+
+/* 设置里填的"在这些应用内隐藏短柄"，逗号分隔 bundle id。 */
+static BOOL JBSHandleShouldHideForFrontApp(void) {
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("HideInApps"),
+                                                           CFSTR("com.jiboteng.quick"));
+    if (![v isKindOfClass:NSString.class]) return NO;
+    NSString *list = [(NSString *)v stringByTrimmingCharactersInSet:
+                      NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!list.length) return NO;
+    NSString *bid = JBSFrontBundleId();
+    if (!bid.length) return NO;
+    for (NSString *raw in [list componentsSeparatedByString:@","]) {
+        NSString *item = [raw stringByTrimmingCharactersInSet:
+                          NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (item.length && [item caseInsensitiveCompare:bid] == NSOrderedSame) return YES;
+    }
+    return NO;
+}
 
 @implementation JBSHandleWindow
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
@@ -62,6 +98,7 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
 @property(nonatomic) CGFloat dragStartY;
 @property(nonatomic) BOOL dragStartLoaded;
 @property(nonatomic) NSInteger lastChangeCountSeen;
+@property(nonatomic, strong, nullable) NSTimer *hideTimer;   /* 隐藏名单轮询 */
 @end
 
 @implementation JBSQuickController
@@ -105,6 +142,7 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
                name:UIApplicationDidBecomeActiveNotification object:nil];
     [nc addObserver:self selector:@selector(appChanged:)
                name:UIApplicationWillResignActiveNotification object:nil];
+    [self refreshHideTimer];
     JBSQuickLog(@"安装完成 屏=%.0fx%.0f", self.lastScreenSize.width, self.lastScreenSize.height);
 }
 
@@ -114,6 +152,7 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
         return;
     }
     [self refreshHandle];
+    [self refreshHideTimer];
 }
 
 #pragma mark - 场景
@@ -167,8 +206,31 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
     BOOL shouldShow = JBSQuickPrefBool(@"Enabled", YES);
     /* 环打开时必须让短柄保持可见，否则环失去了锚点参照 */
     if (self.ring) shouldShow = YES;
+    /* 用户在设置里指定了"这些应用内不显示短柄"（默认相机），
+     * 进到这些应用就把短柄藏掉，免得挡住取景框/全屏内容。 */
+    if (shouldShow && JBSHandleShouldHideForFrontApp()) shouldShow = NO;
     self.handleWindow.hidden = !shouldShow;
     if (shouldShow) [self layoutHandle];
+}
+
+/* 隐藏名单非空时启一个轻量轮询：App 之间来回切时 SpringBoard 不会收
+ * 到自己的 active 通知，只靠通知会漏。1.2s 一次，读一次偏好 + 一次私有取前台。 */
+- (void)refreshHideTimer {
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("HideInApps"),
+                                                           CFSTR("com.jiboteng.quick"));
+    BOOL hasList = [v isKindOfClass:NSString.class] &&
+                   [(NSString *)v stringByTrimmingCharactersInSet:
+                    NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    if (!hasList) {
+        [self.hideTimer invalidate];
+        self.hideTimer = nil;
+        return;
+    }
+    if (self.hideTimer) return;
+    __weak typeof(self) weak = self;
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(NSTimer *t) {
+        [weak updateHandleVisibility];
+    }];
 }
 
 #pragma mark - 短柄
@@ -242,12 +304,27 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
             self.centerLoaded = YES;
         }
 
-        /* 手势：点按 = 开环；纵向拖动 = 调高度；长按 = 换边 */
+        /* 手势：点按 = 开环；双击 = 直接扫码；纵向拖动 = 调高度；长按 = 换边 */
         UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handleTapped:)];
         tap.delegate = self;
         tap.cancelsTouchesInView = NO;
         [hot addGestureRecognizer:tap];
+
+        /* 双击 = 直接执行面板第一个动作（默认就是扫一扫）。
+         * 只在开关打开时挂，并且让单击等它失败再响应 —— 否则第一次点击已经把面板
+         * 弹出来了，第二次点在面板上，双击就变成"开了又关"。代价是单击多等约
+         * 0.28s；不想要这个延迟就在设置里关掉双击。 */
+        if (JBSQuickPrefBool(@"DoubleTapScan", YES)) {
+            UITapGestureRecognizer *doubleTap =
+                [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                        action:@selector(handleDoubleTapped:)];
+            doubleTap.numberOfTapsRequired = 2;
+            doubleTap.delegate = self;
+            doubleTap.cancelsTouchesInView = NO;
+            [hot addGestureRecognizer:doubleTap];
+            [tap requireGestureRecognizerToFail:doubleTap];
+        }
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self
                                                                             action:@selector(handlePanned:)];
@@ -267,9 +344,12 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
     }
     [self layoutHandle];
     [self updateHandleVisibility];
+    [self refreshHideTimer];
 }
 
 - (void)teardownHandle {
+    [self.hideTimer invalidate];
+    self.hideTimer = nil;
     [self.ring removeFromSuperview];
     self.ring = nil;
     self.ringWindow.hidden = YES;
@@ -335,6 +415,25 @@ static const CGFloat kJBSHandleEdgeBand = 24.0;
 - (void)handleTapped:(UITapGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateEnded) return;
     [self presentRingFromHandle];
+}
+
+/* 双击：不弹面板，直接跑第一个动作（面板第一个默认是扫一扫）。
+ * 面板已经开着时忽略，避免"双击把面板里的第一项点了"这种误触。 */
+- (void)handleDoubleTapped:(UITapGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    if (!JBSQuickPrefBool(@"DoubleTapScan", YES)) return;
+    if (self.ring) return;
+    NSArray<JBSQuickAction *> *actions = JBSDefaultQuickActions();
+    if (!actions.count) { JBSQuickLog(@"双击：没有启用任何动作"); return; }
+    JBSQuickAction *first = actions.firstObject;
+    for (JBSQuickAction *a in actions) {
+        if ([a.identifier isEqualToString:@"scan"]) { first = a; break; }
+    }
+    UIImpactFeedbackGenerator *fb =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [fb impactOccurred];
+    JBSQuickLog(@"双击：直接执行 %@", first.identifier);
+    JBSRunQuickAction(first);
 }
 
 - (void)handlePanned:(UIPanGestureRecognizer *)g {

@@ -34,7 +34,7 @@
 			<key>label</key>
 			<string>短柄</string>
 			<key>footerText</key>
-			<string>桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。</string>
+			<string>桌面边缘那根短柄。点一下弹出快捷面板；双击直接扫码；长按换边；上下拖动调位置。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -65,6 +65,28 @@
 			<string>短柄颜色</string>
 			<key>action</key>
 			<string>pickHandleColor</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>双击短柄直接扫码</string>
+			<key>key</key>
+			<string>DoubleTapScan</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>在哪些应用里隐藏短柄</string>
+			<key>action</key>
+			<string>editHideApps</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -167,6 +189,34 @@
 			<string>ActionTorch</string>
 			<key>default</key>
 			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>锁屏</string>
+			<key>key</key>
+			<string>ActionLock</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>静音 / 响铃切换</string>
+			<key>key</key>
+			<string>ActionMute</string>
+			<key>default</key>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>defaults</key>

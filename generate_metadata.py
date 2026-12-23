@@ -60,10 +60,12 @@ ROOT_ITEMS = [
     b({'label': '启用季伯快捷', 'key': 'Enabled', 'default': True}),
 
     {'cell': 'PSGroupCell', 'label': '短柄',
-     'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'},
+     'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；双击直接扫码；长按换边；上下拖动调位置。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
+    b({'label': '双击短柄直接扫码', 'key': 'DoubleTapScan', 'default': True}),
+    {'cell': 'PSButtonCell', 'label': '在哪些应用里隐藏短柄', 'action': 'editHideApps'},
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'
@@ -79,6 +81,8 @@ ROOT_ITEMS = [
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
+    b({'label': '锁屏', 'key': 'ActionLock', 'default': True}),
+    b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
 
     {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',
@@ -178,8 +182,9 @@ Version: {VERSION}
 Architecture: iphoneos-arm64
 Description: 此为赞助插件进群找群主获取激活码，不限赞助金额，随意即可。
  季伯快捷 —— 屏幕边缘一根短柄，点开是贴边的快捷面板：
- 扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电，一列点哪个执行哪个。
- 短柄点按呼出，长按换边，上下拖动调位置，重启后仍记得。
+ 扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电 / 锁屏 / 静音，一列点哪个执行哪个。
+ 短柄点按呼出、双击直接扫码，长按换边，上下拖动调位置，重启后仍记得；
+ 可指定在某些应用（默认相机）里自动隐藏短柄。
  剪贴板历史常驻记录纯文本与链接，左滑可固定或删除。
  适配 iOS 15.0 - 17.3.1，无根（Dopamine 等）/ 隐根（roothide）双包可选。
 Maintainer: 季伯腾
