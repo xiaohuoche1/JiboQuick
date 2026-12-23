@@ -174,19 +174,40 @@ static void message(UIViewController *page, NSString *text) {
     return self;
 }
 
+/* loadSpecifiersFromPlistName: 读的是 self.bundle —— 由 Preferences 注入。
+ * 但我们是 PreferenceLoader 用 detail 直接 alloc/init 出来的，self.bundle 是 nil，
+ * 于是 Root.plist 找不到、页面全空（1.0.8 真机就是这个现象）。
+ * 这里自己把 bundle 指向真正的 .bundle 目录，bundle 定了 plist 就能读到。 */
+- (NSBundle *)bundle {
+    NSBundle *b = panelBundle();
+    if (b) return b;
+    return [super bundle];
+}
+
 - (NSArray *)specifiers {
-    if (!gJBSSpecifiers) {
-        gJBSSpecifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
-        /* 这里刻意**不**把 cell 换成自绘类。
-         * 真机日志（quick.log）给出的死因：
-         *   -[JBSSegmentCell setExtendedLayoutIncludesOpaqueBars:]: unrecognized selector
-         * 同机的 季伯归类(JBOOrganizer) 会遍历设置面板的 specifier，把 cellClass
-         * 当成控制器类去实例化，于是我们的 cell 被当 VC 用，一进页面就 abort。
-         * 结论：面板只用系统自带的 PSSwitchCell / PSSliderCell / PSButtonCell，
-         * 不自造 cell 类，也不写 cellClass。
-         */
-        JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)[gJBSSpecifiers count]);
+    if (gJBSSpecifiers) return gJBSSpecifiers;
+    static BOOL loading = NO;
+    if (loading) return gJBSSpecifiers;
+    loading = YES;
+
+    NSBundle *b = self.bundle;
+    JBSPrefsLog(@"面板 bundle=%@ root=%@", b.bundlePath,
+                [b pathForResource:@"Root" ofType:@"plist"]);
+    /* 拖进来的控制器没有 bundle，靠上面重写的 -bundle 兜住；名字用 Root */
+    NSArray *loaded = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    gJBSSpecifiers = loaded ?: @[];
+
+    /* 关键：PSListController 的表格数据源读的是它自己的 ivar，
+     * 不是 -specifiers 这个 getter。只重写 getter 的话，日志里会看到
+     * "载入 29 个 specifier"，界面上却一片空白（1.0.8 真机现象）。
+     * 所以必须回写一次 setSpecifiers:，让系统内部状态也拿到这份数组。 */
+    @try {
+        [self setSpecifiers:gJBSSpecifiers];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"setSpecifiers 失败：%@", e.reason);
     }
+    JBSPrefsLog(@"载入 %lu 个 specifier", (unsigned long)gJBSSpecifiers.count);
+    loading = NO;
     return gJBSSpecifiers;
 }
 
