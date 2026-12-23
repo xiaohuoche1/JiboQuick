@@ -176,7 +176,8 @@ CONTROL = f'''Package: com.jiboteng.quick
 Name: 季伯快捷
 Version: {VERSION}
 Architecture: iphoneos-arm64
-Description: 季伯快捷 —— 屏幕边缘一根短柄，点开是贴边的快捷面板：
+Description: 此为赞助插件进群找群主获取激活码，不限赞助金额，随意即可。
+ 季伯快捷 —— 屏幕边缘一根短柄，点开是贴边的快捷面板：
  扫一扫 / 付款码 / 乘车码 / 剪贴板 / 截屏 / 手电，一列点哪个执行哪个。
  短柄点按呼出，长按换边，上下拖动调位置，重启后仍记得。
  剪贴板历史常驻记录纯文本与链接，左滑可固定或删除。
