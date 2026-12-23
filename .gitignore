@@ -4,4 +4,4 @@ packages/
 *.deb
 *.zip
 .DS_Store
-layout/
+layout/tools/__pycache__/
