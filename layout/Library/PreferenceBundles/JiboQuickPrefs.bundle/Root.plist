@@ -70,7 +70,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>在哪些应用里隐藏短柄</string>
+			<string>隐藏短柄的应用（选择）</string>
 			<key>action</key>
 			<string>editHideApps</string>
 		</dict>
@@ -328,7 +328,7 @@
 			<key>label</key>
 			<string>说明与帮助</string>
 			<key>footerText</key>
-			<string>季伯快捷 · 由 季伯腾 制作。QQ群：934601686。</string>
+			<string>季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -337,6 +337,14 @@
 			<string>使用说明</string>
 			<key>action</key>
 			<string>showGuide</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>输入激活码</string>
+			<key>action</key>
+			<string>activateLicense</string>
 		</dict>
 		<dict>
 			<key>cell</key>

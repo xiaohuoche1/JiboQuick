@@ -20,7 +20,8 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSActions.m \
                   Sources/JBSCommon.m \
                   Sources/JBSClipStore.m \
-                  Sources/JBSClipPanel.m
+                  Sources/JBSClipPanel.m \
+                  Sources/JBSLicense.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
 JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore
@@ -34,7 +35,8 @@ JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 # 和 JiboSplit 同一套做法：按 tweak 编译，staging 后把 dylib 搬进 bundle
 # 改名成 JiboQuickPrefs，并删掉注入副本 —— 设置包里只有一个自包含的 Mach-O。
 TWEAK_NAME += JiboQuickPrefs
-JiboQuickPrefs_FILES = Prefs/Prefs.m
+JiboQuickPrefs_FILES = Prefs/Prefs.m \
+                       Sources/JBSLicense.m
 JiboQuickPrefs_FRAMEWORKS = Foundation UIKit
 # 设置页直接读 clip.db（不再引用主插件的类），所以要自己链 sqlite3
 JiboQuickPrefs_LIBRARIES = sqlite3

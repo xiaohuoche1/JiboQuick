@@ -244,10 +244,11 @@ static void JBSTakeScreenshot(void) {
 
 #pragma mark - 锁屏
 
-/* 锁屏：SpringBoard 自己的 SBLockScreenManager。
- * 只走这一路 —— SBLockScreenManager 在 15/16/17 上一直存在，
- * 而且 -lockDevice 是它给"锁屏"用的正规入口，不会把屏幕点亮又灭掉。 */
-static BOOL JBSLockDevice(void) {
+/* 锁屏：SpringBoard 的 SBLockScreenManager。
+ * 真机（iOS 16.5）日志证明 -lockDevice / -lockDeviceAnimated: 都不在了，
+ * 16 起走的是 -lockUIFromSource:withOptions:。这里按"新到旧"逐个候选试，
+ * 全都不响应就把方法表 dump 进日志，方便下一轮按真名补。 */
+static BOOL JBSLockViaManager(void) {
     Class cls = objc_getClass("SBLockScreenManager");
     if (!cls) {
         dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard", RTLD_LAZY);
@@ -259,150 +260,179 @@ static BOOL JBSLockDevice(void) {
         SEL s = NSSelectorFromString(name);
         if (![cls respondsToSelector:s]) continue;
         mgr = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
-        if (mgr) { JBSQuickLog(@"锁屏：单例来自 +%@", name); break; }
+        if (mgr) break;
     }
     if (!mgr) { JBSQuickLog(@"锁屏：拿不到单例"); return NO; }
-    for (NSString *name in @[@"lockDevice", @"lockDeviceAnimated:"]) {
+
+    /* 1) iOS 15+：-lockUIFromSource:withOptions:（source 1/3 都试一次，options 为空） */
+    SEL newLock = NSSelectorFromString(@"lockUIFromSource:withOptions:");
+    if ([mgr respondsToSelector:newLock]) {
+        for (int src = 1; src <= 3; src++) {
+            @try {
+                ((void (*)(id, SEL, long long, id))objc_msgSend)(mgr, newLock, (long long)src, nil);
+                JBSQuickLog(@"锁屏：-lockUIFromSource:%d withOptions:nil 完成", src);
+                return YES;
+            } @catch (id e) {
+                JBSQuickLog(@"锁屏：-lockUIFromSource:%d 抛异常 %@", src, e);
+            }
+        }
+    }
+
+    /* 2) 老接口（15 及以前） */
+    for (NSString *name in @[@"lockDeviceAnimated:", @"lockScreenAnimated:",
+                             @"_lockDeviceAnimated:", @"_lockScreenAnimated:"]) {
         SEL s = NSSelectorFromString(name);
         if (![mgr respondsToSelector:s]) continue;
         @try {
-            if ([name hasSuffix:@":"]) {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
-            } else {
-                ((void (*)(id, SEL))objc_msgSend)(mgr, s);
-            }
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
             JBSQuickLog(@"锁屏：-%@ 完成", name);
             return YES;
-        } @catch (id e) {
-            JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e);
-        }
+        } @catch (id e) { JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e); }
     }
-    JBSQuickLog(@"锁屏：SBLockScreenManager 没有可用方法");
+    for (NSString *name in @[@"lockDevice", @"_lockDevice", @"requestLock"]) {
+        SEL s = NSSelectorFromString(name);
+        if (![mgr respondsToSelector:s]) continue;
+        @try {
+            ((void (*)(id, SEL))objc_msgSend)(mgr, s);
+            JBSQuickLog(@"锁屏：-%@ 完成", name);
+            return YES;
+        } @catch (id e) { JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e); }
+    }
+
+    /* 3) 兜底：在实例方法里挑名字带 lock、不像查询/回调的无参/单参方法试一次 */
+    unsigned int n = 0;
+    Method *ms = class_copyMethodList(cls, &n);
+    BOOL done = NO;
+    for (unsigned int i = 0; i < n && !done; i++) {
+        SEL s = method_getName(ms[i]);
+        const char *raw = sel_getName(s);
+        if (!raw) continue;
+        NSString *name = [NSString stringWithUTF8String:raw];
+        if (![name.lowercaseString containsString:@"lock"]) continue;
+        if ([name hasPrefix:@"is"] || [name hasPrefix:@"get"] || [name hasPrefix:@"should"] ||
+            [name hasPrefix:@"will"] || [name hasPrefix:@"did"] || [name hasPrefix:@"handle"] ||
+            [name.lowercaseString containsString:@"unlock"] ||
+            [name.lowercaseString containsString:@"block"]) continue;
+        NSUInteger argc = [[name componentsSeparatedByString:@":"] count] - 1;
+        @try {
+            if (argc == 0) {
+                ((void (*)(id, SEL))objc_msgSend)(mgr, s);
+            } else if (argc == 1) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
+            } else {
+                continue;
+            }
+            JBSQuickLog(@"锁屏：兜底调用 -%@ 完成", name);
+            done = YES;
+        } @catch (id e) { JBSQuickLog(@"锁屏：兜底 -%@ 抛异常 %@", name, e); }
+    }
+    if (ms) free(ms);
+    if (done) return YES;
+
+    JBSQuickLog(@"锁屏：SBLockScreenManager 没有可用方法 —— %@", JBSDumpMethods(cls));
     return NO;
+}
+
+static BOOL JBSLockDevice(void) {
+    return JBSLockViaManager();
 }
 
 #pragma mark - 静音
 
-/* 静音开关（响铃/静音）没有公开接口，三路候选依次试：
- *   1) SBSilentMode          —— SpringBoard 里管静音开关的那个类
- *   2) SBRingerControl       —— iOS 16 起 SpringBoard 的铃声控制
- *   3) AVSystemController    —— 老机型还在，按 category 设音量兜底
- * 状态一律自己记（真机上手电那套已经证明：这些控制器的回读不可信，
- * 读一次取反就会算出错误的目标值）。启动时尽力读一次系统当前状态。 */
-static id JBSSilentTarget(void) {
+/* 静音（响铃/静音）：真机日志证明 SBSilentMode、SBRingerControl 在 iOS 16.5 上都不存在。
+ * 能软改的只剩铃声通道音量：AVSystemController 把 Ringtone 压到 0 就是静音，
+ * 恢复时用"切静音前记住的那一档"。状态一律自己记，不靠回读取反
+ * （手电那套已经证明这些控制器的回读不可信）。 */
+
+static id JBSSystemController(void) {
     static id cached = nil;
     static BOOL looked = NO;
     if (looked) return cached;
     looked = YES;
-    Class cls = objc_getClass("SBSilentMode");
+    Class cls = objc_getClass("AVSystemController");
     if (!cls) {
-        dlopen("/System/Library/PrivateFrameworks/SpringBoard.framework/SpringBoard", RTLD_LAZY);
-        cls = objc_getClass("SBSilentMode");
+        dlopen("/System/Library/PrivateFrameworks/AVFCore.framework/AVFCore", RTLD_LAZY);
+        cls = objc_getClass("AVSystemController");
     }
-    if (cls) {
-        for (NSString *name in @[@"sharedInstance", @"sharedSilentMode"]) {
-            SEL s = NSSelectorFromString(name);
-            if (![cls respondsToSelector:s]) continue;
-            cached = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
-            if (cached) { JBSQuickLog(@"静音：单例来自 SBSilentMode +%@", name); return cached; }
-        }
-        /* 有些版本 SBSilentMode 是纯类方法工具类，用类自己当目标 */
-        cached = (id)cls;
-        JBSQuickLog(@"静音：SBSilentMode 没有单例，直接用类方法");
-        return cached;
-    }
-    Class ringer = objc_getClass("SBRingerControl");
-    if (ringer) {
-        SEL s = NSSelectorFromString(@"sharedInstance");
-        if (ringer && [ringer respondsToSelector:s]) {
-            cached = ((id (*)(id, SEL))objc_msgSend)((id)ringer, s);
-            if (cached) { JBSQuickLog(@"静音：单例来自 SBRingerControl"); return cached; }
-        }
-        cached = (id)ringer;
-        return cached;
-    }
-    JBSQuickLog(@"静音：设备上找不到 SBSilentMode / SBRingerControl");
-    return nil;
+    if (!cls) { JBSQuickLog(@"静音：没有 AVSystemController"); return nil; }
+    SEL s = NSSelectorFromString(@"sharedAVSystemController");
+    if (![cls respondsToSelector:s]) { JBSQuickLog(@"静音：AVSystemController 没有单例"); return nil; }
+    cached = ((id (*)(id, SEL))objc_msgSend)((id)cls, s);
+    JBSQuickLog(@"静音：AVSystemController 单例=%p", cached);
+    return cached;
 }
 
-/* 尽力读一次系统当前静音状态；读不到就当"未静音"。 */
-static BOOL JBSSilentReadState(void) {
-    id t = JBSSilentTarget();
-    if (!t) return NO;
-    Class cls = object_isClass(t) ? (Class)t : object_getClass(t);
-    for (NSString *name in @[@"isSilentMode", @"isRingerMuted", @"ringerMuted"]) {
-        SEL s = NSSelectorFromString(name);
-        if ([t respondsToSelector:s]) {
-            @try {
-                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(t, s);
-                JBSQuickLog(@"静音：读到系统状态 %@=%d", name, v);
-                return v;
-            } @catch (id e) { }
-        }
-        if (cls && [cls respondsToSelector:s]) {
-            @try {
-                BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)((id)cls, s);
-                JBSQuickLog(@"静音：读到系统状态 +%@=%d", name, v);
-                return v;
-            } @catch (id e) { }
-        }
+/* 读铃声通道音量；读不到返回 NO。 */
+static BOOL JBSSystemRingVolume(float *out) {
+    id c = JBSSystemController();
+    if (!c || !out) return NO;
+    SEL s = NSSelectorFromString(@"getVolume:forCategory:");
+    if ([c respondsToSelector:s]) {
+        float v = -1;
+        @try {
+            BOOL ok = ((BOOL (*)(id, SEL, float *, id))objc_msgSend)(c, s, &v, @"Ringtone");
+            if (ok && v >= 0) { *out = v; JBSQuickLog(@"静音：读到铃声音量 %.2f", v); return YES; }
+        } @catch (id e) { JBSQuickLog(@"静音：getVolume 抛异常 %@", e); }
     }
-    JBSQuickLog(@"静音：读不到系统状态，按未静音处理");
+    /* 有些版本是 volumeForCategory:error: */
+    s = NSSelectorFromString(@"volumeForCategory:error:");
+    if ([c respondsToSelector:s]) {
+        @try {
+            float v = ((float (*)(id, SEL, id, void *))objc_msgSend)(c, s, @"Ringtone", NULL);
+            *out = v;
+            JBSQuickLog(@"静音：volumeForCategory 读到 %.2f", v);
+            return YES;
+        } @catch (id e) { JBSQuickLog(@"静音：volumeForCategory 抛异常 %@", e); }
+    }
+    JBSQuickLog(@"静音：读不到铃声音量");
     return NO;
 }
 
+/* 写铃声通道音量。 */
+static BOOL JBSSystemSetRingVolume(float want) {
+    id c = JBSSystemController();
+    if (!c) return NO;
+    SEL s = NSSelectorFromString(@"setVolumeTo:forCategory:");
+    if (![c respondsToSelector:s]) { JBSQuickLog(@"静音：没有 setVolumeTo:forCategory:"); return NO; }
+    @try {
+        BOOL ok = ((BOOL (*)(id, SEL, float, id))objc_msgSend)(c, s, want, @"Ringtone");
+        JBSQuickLog(@"静音：setVolumeTo %.2f -> %d", want, ok);
+        return ok;
+    } @catch (id e) {
+        JBSQuickLog(@"静音：setVolumeTo 抛异常 %@", e);
+        return NO;
+    }
+}
+
+/* 切换前的铃声音量，恢复时用；0 表示还没记过。 */
+static float gJBSRingVolumeBackup = 0.0f;
+
+static BOOL JBSSilentReadState(void) {
+    float v = 0;
+    if (!JBSSystemRingVolume(&v)) { JBSQuickLog(@"静音：读不到系统状态，按未静音处理"); return NO; }
+    BOOL muted = v <= 0.01f;
+    if (!muted && gJBSRingVolumeBackup <= 0.01f) gJBSRingVolumeBackup = v;
+    JBSQuickLog(@"静音：当前%s", muted ? "静音" : "响铃");
+    return muted;
+}
+
 static BOOL JBSSilentWriteState(BOOL want) {
-    id t = JBSSilentTarget();
-    if (!t) return NO;
-    Class cls = object_isClass(t) ? (Class)t : object_getClass(t);
-    BOOL ok = NO;
-
-    /* 1) 直接设目标值 */
-    for (NSString *name in @[@"setSilentMode:", @"setRingerMuted:"]) {
-        SEL s = NSSelectorFromString(name);
-        if ([t respondsToSelector:s]) {
-            @try {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)(t, s, want);
-                JBSQuickLog(@"静音：-%@ -> %d", name, want);
-                ok = YES;
-            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
-            if (ok) return YES;
+    if (want) {
+        float v = 0;
+        if (gJBSRingVolumeBackup <= 0.01f && JBSSystemRingVolume(&v) && v > 0.01f) {
+            gJBSRingVolumeBackup = v;
         }
-        if (cls && [cls respondsToSelector:s]) {
-            @try {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)((id)cls, s, want);
-                JBSQuickLog(@"静音：+%@ -> %d", name, want);
-                ok = YES;
-            } @catch (id e) { JBSQuickLog(@"静音：+%@ 异常 %@", name, e); }
-            if (ok) return YES;
+        if (JBSSystemSetRingVolume(0.0f)) {
+            JBSQuickLog(@"静音：已切到静音（记住原音量 %.2f）", gJBSRingVolumeBackup);
+            return YES;
         }
+        return NO;
     }
-
-    /* 2) SBRingerControl 要带 reason */
-    for (NSString *name in @[@"setRingerMuted:forReason:", @"setSilentMode:forReason:"]) {
-        SEL s = NSSelectorFromString(name);
-        if ([t respondsToSelector:s]) {
-            @try {
-                ((void (*)(id, SEL, BOOL, id))objc_msgSend)(t, s, want, @"JiboQuick");
-                JBSQuickLog(@"静音：-%@ -> %d", name, want);
-                return YES;
-            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
-        }
+    float target = gJBSRingVolumeBackup > 0.01f ? gJBSRingVolumeBackup : 0.5f;
+    if (JBSSystemSetRingVolume(target)) {
+        JBSQuickLog(@"静音：已恢复响铃（音量 %.2f）", target);
+        return YES;
     }
-
-    /* 3) 只有 toggle 的版本：只在目标与当前读值不一致时才点一下 */
-    for (NSString *name in @[@"toggleSilentMode", @"toggleRingerMuted"]) {
-        SEL s = NSSelectorFromString(name);
-        if ([t respondsToSelector:s] && JBSSilentReadState() != want) {
-            @try {
-                ((void (*)(id, SEL))objc_msgSend)(t, s);
-                JBSQuickLog(@"静音：-%@（读值=%d 目标=%d）", name, !want, want);
-                return YES;
-            } @catch (id e) { JBSQuickLog(@"静音：-%@ 异常 %@", name, e); }
-        }
-    }
-
-    JBSQuickLog(@"静音：没有可用的写入方法");
     return NO;
 }
 

@@ -64,6 +64,11 @@ static BOOL JBSClipDeleteAll(void) {
 
 static NSString *const kDomain = @"com.jiboteng.quick";
 
+/* 赞助解锁：与主 dylib 共用同一份 JBSLicense.m（各编一份，无跨进程符号依赖）。 */
+extern BOOL JBSLicenseIsUnlocked(void);
+extern void JBSLicenseSetUnlocked(BOOL on);
+extern BOOL JBSLicenseCheckCode(NSString *input);
+
 /* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字 */
 static NSArray<NSString *> *JBSHandleColorNames(void);
 
@@ -171,6 +176,9 @@ static NSBundle *panelBundle(void) {
 static UIView *gJBSOverlay;
 /* 赞助面板需要一个活着的控制器来撑住它的 view */
 static NSMutableArray *gJBSSponsorHolder;
+/* 激活码输入框与错误提示 */
+static UITextField *gJBSLicenseField;
+static UILabel *gJBSLicenseError;
 
 static void JBSCloseOverlay(void) {
     UIView *v = gJBSOverlay;
@@ -358,6 +366,261 @@ static void JBSShowInput(UIViewController *page, NSString *title, NSString *body
         }
     }
     JBSCardFinish(card, y + btnH);
+}
+
+#pragma mark - 应用选择器（隐藏短柄的应用）
+
+/* 列出用户自己装的 App。Preferences 是系统进程，能直接用 LaunchServices 枚举；
+ * 只取 applicationType == User 的，系统/隐藏应用不该出现在这个名单里。 */
+static NSArray<NSDictionary *> *JBSInstalledUserApps(void) {
+    Class cls = objc_getClass("LSApplicationWorkspace");
+    if (!cls) {
+        dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
+               RTLD_LAZY);
+        cls = objc_getClass("LSApplicationWorkspace");
+    }
+    if (!cls) return @[];
+    SEL def = NSSelectorFromString(@"defaultWorkspace");
+    if (![cls respondsToSelector:def]) return @[];
+    id ws = ((id (*)(id, SEL))objc_msgSend)((id)cls, def);
+    if (!ws) return @[];
+    SEL all = NSSelectorFromString(@"allInstalledApplications");
+    if (![ws respondsToSelector:all]) return @[];
+    id raw = ((id (*)(id, SEL))objc_msgSend)(ws, all);
+    if (![raw isKindOfClass:NSArray.class]) return @[];
+
+    NSMutableArray<NSDictionary *> *out = [NSMutableArray array];
+    for (id p in (NSArray *)raw) {
+        NSString *bid = nil, *name = nil, *type = nil;
+        @try { bid = [p valueForKey:@"bundleIdentifier"]; } @catch (id e) { }
+        @try { name = [p valueForKey:@"localizedName"]; } @catch (id e) { }
+        @try { type = [p valueForKey:@"applicationType"]; } @catch (id e) { }
+        if (![bid isKindOfClass:NSString.class] || !bid.length) continue;
+        if ([type isKindOfClass:NSString.class] && ![type isEqualToString:@"User"]) continue;
+        if ([bid hasSuffix:@".prefs"]) continue;
+        if (![name isKindOfClass:NSString.class] || !name.length) name = bid;
+        [out addObject:@{@"bid": bid, @"name": name}];
+    }
+    [out sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [(NSString *)a[@"name"] localizedStandardCompare:(NSString *)b[@"name"]];
+    }];
+    JBSPrefsLog(@"应用列表：%lu 个用户应用", (unsigned long)out.count);
+    return out;
+}
+
+/* 选应用浮层：自绘卡片 + 表格 + 搜索。Preferences 里 presentViewController 不显示，
+ * 所以整块直接挂到宿主窗口上（和日志、赞助面板同一套做法）。 */
+@interface JBSAppPickerController : UIViewController <UITableViewDataSource, UITableViewDelegate,
+                                                     UITextFieldDelegate>
+@property(nonatomic, strong) NSArray<NSDictionary *> *apps;
+@property(nonatomic, strong) NSArray<NSDictionary *> *shown;
+@property(nonatomic, strong) NSMutableSet<NSString *> *selected;
+@property(nonatomic, strong) UITableView *table;
+@property(nonatomic, strong) UITextField *search;
+@property(nonatomic, strong) UIButton *saveButton;
+@property(nonatomic, copy, nullable) void (^onDone)(NSSet<NSString *> *);
+@end
+
+static JBSAppPickerController *gJBSAppPicker;   /* 静态持有，避免被提前释放 */
+
+@implementation JBSAppPickerController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.clearColor;
+
+    UIControl *mask = [[UIControl alloc] initWithFrame:self.view.bounds];
+    mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    mask.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    [mask addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:mask];
+
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat cw = MIN(340.0, w - 32.0);
+    /* 放上半屏：键盘弹起后表格最后几行仍然看得见 */
+    CGFloat ch = MIN(560.0, h - 64.0 - 300.0);
+    if (ch < 320.0) ch = MIN(320.0, h - 80.0);
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake((w - cw) / 2,
+                                                            MAX(48.0, 56.0),
+                                                            cw, ch)];
+    card.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius = 20;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.clipsToBounds = YES;
+    [self.view addSubview:card];
+
+    CGFloat pad = 16;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(pad, 14, cw - pad * 2, 22)];
+    title.text = @"隐藏短柄的应用";
+    title.font = [UIFont boldSystemFontOfSize:17];
+    title.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:title];
+
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, 38, cw - pad * 2, 16)];
+    hint.text = @"选中的应用在前台时，短柄自动收起";
+    hint.font = [UIFont systemFontOfSize:11.5];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:hint];
+
+    self.search = [[UITextField alloc] initWithFrame:CGRectMake(pad, 58, cw - pad * 2, 34)];
+    self.search.placeholder = @"搜索应用名或 Bundle ID";
+    self.search.font = [UIFont systemFontOfSize:14];
+    self.search.borderStyle = UITextBorderStyleRoundedRect;
+    self.search.clearButtonMode = UITextFieldViewModeWhileEditing;
+    self.search.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    self.search.returnKeyType = UIReturnKeyDone;
+    self.search.delegate = self;
+    [self.search addTarget:self action:@selector(searchChanged)
+          forControlEvents:UIControlEventEditingChanged];
+    [card addSubview:self.search];
+
+    CGFloat btnH = 46;
+    CGFloat tableY = 100;
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, tableY, cw, ch - tableY - btnH)
+                                              style:UITableViewStylePlain];
+    self.table.backgroundColor = UIColor.clearColor;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.rowHeight = 50;
+    self.table.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.table.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+    [card addSubview:self.table];
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, ch - btnH, cw, 0.5)];
+    line.backgroundColor = UIColor.separatorColor;
+    [card addSubview:line];
+
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(0, ch - btnH, cw / 2, btnH);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:16];
+    [cancel addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:cancel];
+
+    self.saveButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.saveButton.frame = CGRectMake(cw / 2, ch - btnH, cw / 2, btnH);
+    self.saveButton.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [self.saveButton addTarget:self action:@selector(save) forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:self.saveButton];
+
+    UIView *vline = [[UIView alloc] initWithFrame:CGRectMake(cw / 2, ch - btnH + 8, 0.5, btnH - 16)];
+    vline.backgroundColor = UIColor.separatorColor;
+    [card addSubview:vline];
+
+    [self refreshButton];
+    [self.table reloadData];
+}
+
+- (void)refreshButton {
+    NSUInteger n = self.selected.count;
+    [self.saveButton setTitle:n ? [NSString stringWithFormat:@"保存（%lu）", (unsigned long)n]
+                               : @"保存"
+                         forState:UIControlStateNormal];
+}
+
+- (void)searchChanged {
+    NSString *q = [self.search.text stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceCharacterSet];
+    if (!q.length) {
+        self.shown = self.apps;
+    } else {
+        NSMutableArray *out = [NSMutableArray array];
+        for (NSDictionary *a in self.apps) {
+            NSString *name = a[@"name"], *bid = a[@"bid"];
+            if ([name rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                [bid rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                [out addObject:a];
+            }
+        }
+        self.shown = out;
+    }
+    [self.table reloadData];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)tf {
+    [tf resignFirstResponder];
+    return YES;
+}
+
+#pragma mark 表格
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)section {
+    return (NSInteger)self.shown.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    static NSString *reuse = @"jbs_pick_app";
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:reuse];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
+                                      reuseIdentifier:reuse];
+        cell.textLabel.font = [UIFont systemFontOfSize:15.5];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.backgroundColor = UIColor.clearColor;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    }
+    NSDictionary *a = self.shown[(NSUInteger)ip.row];
+    cell.textLabel.text = a[@"name"];
+    cell.detailTextLabel.text = a[@"bid"];
+    BOOL on = [self.selected containsObject:a[@"bid"]];
+    cell.accessoryType = on ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    cell.tintColor = UIColor.linkColor;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:NO];
+    NSDictionary *a = self.shown[(NSUInteger)ip.row];
+    NSString *bid = a[@"bid"];
+    if ([self.selected containsObject:bid]) [self.selected removeObject:bid];
+    else [self.selected addObject:bid];
+    [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+    [self refreshButton];
+}
+
+#pragma mark 动作
+
+- (void)save {
+    NSSet *snapshot = [self.selected copy];
+    void (^cb)(NSSet<NSString *> *) = self.onDone;
+    [self close];
+    if (cb) cb(snapshot);
+}
+
+- (void)close {
+    [self.search resignFirstResponder];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
+    gJBSAppPicker = nil;
+}
+
+@end
+
+/* 打开选择器。枚举不到应用时返回 NO，调用方回落到手填卡片。 */
+static BOOL JBSShowAppPicker(UIViewController *page, NSArray<NSDictionary *> *apps,
+                             NSSet<NSString *> *selected,
+                             void (^onDone)(NSSet<NSString *> *)) {
+    if (!apps.count) return NO;
+    UIWindow *w = JBSHostWindow(page);
+    if (!w) return NO;
+    JBSCloseOverlay();
+
+    JBSAppPickerController *picker = [JBSAppPickerController new];
+    picker.apps = apps;
+    picker.shown = apps;
+    picker.selected = [NSMutableSet setWithSet:selected];
+    picker.onDone = onDone;
+    picker.view.frame = w.bounds;
+    picker.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    gJBSAppPicker = picker;
+    [w addSubview:picker.view];
+
+    picker.view.alpha = 0;
+    [UIView animateWithDuration:0.18 animations:^{ picker.view.alpha = 1; }];
+    return YES;
 }
 
 /* 整页文字（运行日志）。白底不透明，顶部一行标题和关闭。 */
@@ -582,7 +845,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.3.0"];
+                ver.length ? ver : @"1.3.1"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -948,6 +1211,35 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("HideInApps"),
                                                            (__bridge CFStringRef)kDomain);
     if ([v isKindOfClass:NSString.class]) cur = v;
+
+    NSMutableSet<NSString *> *selected = [NSMutableSet set];
+    for (NSString *raw in [cur componentsSeparatedByString:@","]) {
+        NSString *t = [raw stringByTrimmingCharactersInSet:
+                       NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (t.length) [selected addObject:t];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    void (^apply)(NSSet<NSString *> *) = ^(NSSet<NSString *> *picked) {
+        NSArray<NSString *> *sorted =
+            [[picked allObjects] sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+        NSString *joined = [sorted componentsJoinedByString:@","];
+        CFPreferencesSetAppValue(CFSTR("HideInApps"),
+                                 (__bridge CFPropertyListRef)(joined.length ? joined : nil),
+                                 (__bridge CFStringRef)kDomain);
+        JBSPostChanged();
+        JBSPrefsLog(@"隐藏短柄的应用 = %@", joined.length ? joined : @"（空）");
+        [weakSelf refreshHideAppsRow];
+        message(weakSelf, joined.length
+                ? [NSString stringWithFormat:@"已保存 %lu 个应用，回到桌面即时生效。",
+                   (unsigned long)sorted.count]
+                : @"已清空，短柄在任何应用里都显示。");
+    };
+
+    /* 首选：直接从已装应用里勾选，不用记 Bundle ID */
+    if (JBSShowAppPicker(self, JBSInstalledUserApps(), selected, apply)) return;
+
+    /* 枚举不到应用（极少见）才退回手填 */
     JBSShowInput(self, @"隐藏短柄的应用",
                  @"填 Bundle ID，多个用英文逗号分开。指到的应用在前台时短柄自动收起。"
                  @"默认 com.apple.camera（相机取景框）。",
@@ -955,7 +1247,6 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                  ^(NSString *text) {
         NSString *clean = [text stringByTrimmingCharactersInSet:
                            NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        /* 顺手把中文逗号、空格分隔统一成英文逗号，用户不用记格式 */
         clean = [clean stringByReplacingOccurrencesOfString:@"，" withString:@","];
         clean = [clean stringByReplacingOccurrencesOfString:@" " withString:@","];
         NSMutableArray<NSString *> *parts = [NSMutableArray array];
@@ -964,15 +1255,31 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                            NSCharacterSet.whitespaceAndNewlineCharacterSet];
             if (t.length) [parts addObject:t];
         }
-        NSString *joined = [parts componentsJoinedByString:@","];
-        CFPreferencesSetAppValue(CFSTR("HideInApps"),
-                                 (__bridge CFPropertyListRef)(joined.length ? joined : nil),
-                                 (__bridge CFStringRef)kDomain);
-        JBSPostChanged();
-        JBSPrefsLog(@"隐藏短柄的应用 = %@", joined.length ? joined : @"（空）");
-        message(self, joined.length ? [NSString stringWithFormat:@"已保存：%@", joined]
-                                    : @"已清空，短柄在任何应用里都显示。");
+        apply([NSSet setWithArray:parts]);
     });
+}
+
+/* 保存后只更新这一行的右侧文字，不整表 reload（整表 reload 会把页面刷空）。 */
+- (void)refreshHideAppsRow {
+    UITableView *tv = gJBSTable;
+    if (!tv) return;
+    for (NSInteger s = 0; s < (NSInteger)gJBSSections.count; s++) {
+        NSArray *rows = gJBSSections[(NSUInteger)s][@"rows"];
+        for (NSInteger r = 0; r < (NSInteger)rows.count; r++) {
+            NSDictionary *it = rows[(NSUInteger)r];
+            if (![it[@"action"] isEqualToString:@"editHideApps"]) continue;
+            UITableViewCell *cell = [tv cellForRowAtIndexPath:
+                                     [NSIndexPath indexPathForRow:r inSection:s]];
+            if (!cell) return;
+            id hv = (__bridge_transfer id)CFPreferencesCopyAppValue(
+                CFSTR("HideInApps"), (__bridge CFStringRef)kDomain);
+            NSString *hs = [hv isKindOfClass:NSString.class] ? hv : @"";
+            cell.detailTextLabel.text = hs.length > 18
+                ? [[hs substringToIndex:18] stringByAppendingString:@"…"]
+                : (hs.length ? hs : @"无");
+            return;
+        }
+    }
 }
 
 - (void)jbsImpl_resetHandlePosition:(id)sender {
@@ -993,6 +1300,100 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 }
 
 #pragma mark - 赞助与帮助
+
+- (void)jbsImpl_activateLicense:(id)sender {
+    if (JBSLicenseIsUnlocked()) {
+        message(self, @"已解锁，全部功能已启用。\n重装或换设备后再次输入激活码即可。");
+        return;
+    }
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, inner = cw - pad * 2, y = pad;
+
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 22)];
+    t.text = @"赞助解锁";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 22 + 10;
+
+    NSString *hintText = @"赞助后向作者领取激活码，输入即可启用全部功能，\n注销桌面一次后生效。";
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 0)];
+    hint.text = hintText;
+    hint.font = [UIFont systemFontOfSize:13];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.numberOfLines = 0;
+    CGFloat hh = JBSLabelHeight(hintText, inner, hint.font);
+    hint.frame = CGRectMake(pad, y, inner, hh);
+    [card addSubview:hint];
+    y += hh + 14;
+
+    gJBSLicenseField = [[UITextField alloc] initWithFrame:CGRectMake(pad, y, inner, 44)];
+    gJBSLicenseField.placeholder = @"JIBO-XXXX-XXXX-XXXX";
+    gJBSLicenseField.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    gJBSLicenseField.autocorrectionType = UITextAutocorrectionTypeNo;
+    gJBSLicenseField.borderStyle = UITextBorderStyleRoundedRect;
+    gJBSLicenseField.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightRegular];
+    gJBSLicenseField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 8, 0)];
+    gJBSLicenseField.leftViewMode = UITextFieldViewModeAlways;
+    [card addSubview:gJBSLicenseField];
+    y += 44 + 6;
+
+    gJBSLicenseError = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, inner, 18)];
+    gJBSLicenseError.text = @"";
+    gJBSLicenseError.font = [UIFont systemFontOfSize:12.5];
+    gJBSLicenseError.textColor = UIColor.systemRedColor;
+    gJBSLicenseError.hidden = YES;
+    [card addSubview:gJBSLicenseError];
+    y += 18 + 10;
+
+    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, y, cw, 0.5)];
+    line.backgroundColor = UIColor.separatorColor;
+    [card addSubview:line];
+
+    CGFloat bw = cw / 2;
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(0, y, bw, 46);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:16];
+    [cancel addTarget:self action:@selector(jbsDismissOverlay)
+     forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:cancel];
+
+    UIButton *ok = [UIButton buttonWithType:UIButtonTypeSystem];
+    ok.frame = CGRectMake(bw, y, bw, 46);
+    [ok setTitle:@"解锁" forState:UIControlStateNormal];
+    ok.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    [ok addTarget:self action:@selector(jbsLicenseConfirm:)
+     forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:ok];
+
+    UIView *div = [[UIView alloc] initWithFrame:CGRectMake(bw, y + 8, 0.5, 30)];
+    div.backgroundColor = UIColor.separatorColor;
+    [card addSubview:div];
+
+    JBSCardFinish(card, y + 46);
+    [gJBSLicenseField becomeFirstResponder];
+}
+
+- (void)jbsLicenseConfirm:(UIButton *)sender {
+    NSString *code = gJBSLicenseField.text ?: @"";
+    if (JBSLicenseCheckCode(code)) {
+        JBSLicenseSetUnlocked(YES);
+        JBSCloseOverlay();
+        gJBSLicenseField = nil;
+        gJBSLicenseError = nil;
+        message(self, @"解锁成功！注销桌面（respring）后全部功能生效。");
+    } else {
+        JBSPrefsLog(@"激活码无效：%@", code);
+        gJBSLicenseError.hidden = NO;
+        gJBSLicenseError.text = @"激活码无效，请核对后重试。";
+        gJBSLicenseField.layer.borderColor = UIColor.systemRedColor.CGColor;
+    }
+}
 
 /* 赞助面板：沿用原来那套"蒙层 + 圆角卡片 + 约束"的结构，
  * 唯一的差别是不用 presentViewController —— 这个宿主里 present 出来的
@@ -1041,8 +1442,11 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     if (qrImg) [card addSubview:qr];
 
     UILabel *hint = [UILabel new];
-    hint.text = @"此为赞助插件，进群找群主获取激活码，不限赞助金额，随意即可。\n"
-                 "扫码赞助后凭截图找群主领取；插件不收集任何数据。";
+    BOOL unlocked = JBSLicenseIsUnlocked();
+    hint.text = unlocked
+        ? @"当前状态：已解锁，全部功能已启用。\n感谢支持，插件不收集任何数据。"
+        : @"此为赞助插件，进群找群主获取激活码，不限赞助金额，随意即可。\n"
+          "扫码赞助后凭截图找群主领取；插件不收集任何数据。";
     hint.font = [UIFont systemFontOfSize:13];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;
@@ -1285,6 +1689,17 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
         [self jbsImpl_joinQQGroup:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 joinQQGroup 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)activateLicense:(id)sender {
+    JBSPrefsLog(@"动作 activateLicense 开始");
+    @try {
+        [self jbsImpl_activateLicense:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 activateLicense 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }

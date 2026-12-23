@@ -64,7 +64,7 @@ ROOT_ITEMS = [
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
-    {'cell': 'PSButtonCell', 'label': '在哪些应用里隐藏短柄', 'action': 'editHideApps'},
+    {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'
@@ -104,8 +104,9 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '查看运行日志', 'action': 'showLog'},
 
     {'cell': 'PSGroupCell', 'label': '说明与帮助',
-     'footerText': '季伯快捷 · 由 季伯腾 制作。QQ群：934601686。'},
+     'footerText': '季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。'},
     {'cell': 'PSButtonCell', 'label': '使用说明', 'action': 'showGuide'},
+    {'cell': 'PSButtonCell', 'label': '输入激活码', 'action': 'activateLicense'},
     {'cell': 'PSButtonCell', 'label': '支持作者（赞助 / 反馈）', 'action': 'showSponsor'},
     {'cell': 'PSButtonCell', 'label': '加入 QQ 群 934601686', 'action': 'joinQQGroup'},
 ]
