@@ -590,6 +590,17 @@ static JBSAppPickerController *gJBSAppPicker;   /* 静态持有，避免被提�
     if (cb) cb(snapshot);
 }
 
+/* 主控制器的入口类名和 bundle 里真实类名不完全一致时，Preferences 会拿
+ * "bundle 里的控制器"来当入口——多出一个控制器就会被挑错。
+ * 这里把认不出的消息挡掉，宁可空白也别让设置页闪退。 */
+- (void)doesNotRecognizeSelector:(SEL)aSelector {
+    JBSPrefsLog(@"选择器忽略未实现的方法 -%@", NSStringFromSelector(aSelector));
+}
+
+- (instancetype)initForContentSize:(CGSize)size {
+    return [self init];
+}
+
 - (void)close {
     [self.search resignFirstResponder];
     [self.view removeFromSuperview];
@@ -845,7 +856,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.3.1"];
+                ver.length ? ver : @"1.3.2"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
@@ -1705,4 +1716,22 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     }
 }
 
+@end
+
+/* ------------------------------------------------------------------
+ * 真正的入口类。
+ *
+ * Info.plist 的 NSPrincipalClass 和 Root.plist 的 detail 一直写的是
+ * JiboQuickPrefsController，但代码里只有 JBSQuickPrefsController ——
+ * 名字对不上时 Preferences 只能自己"猜"bundle 里哪个控制器是入口。
+ * 1.2.x 里 bundle 只此一个控制器，猜也算猜对；1.3.1 加进应用选择器
+ * （又一个 UIViewController 子类）之后就被猜错，点设置项直接
+ * unrecognized selector → 设置闪退。
+ *
+ * 所以把这个名字实打实实现出来：继承主控制器，行为完全一致。
+ * ------------------------------------------------------------------ */
+@interface JiboQuickPrefsController : JBSQuickPrefsController
+@end
+
+@implementation JiboQuickPrefsController
 @end
