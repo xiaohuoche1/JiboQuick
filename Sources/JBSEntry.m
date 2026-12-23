@@ -48,7 +48,12 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
             return;
         }
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.11");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.12");
+
+        /* 立刻（不等 3 秒后的 install）注册 dyld 镜像回调：
+         * 录屏入口 RPDaemonProxyHook 的实例是 SpringBoard 启动时自己 new 的，
+         * 换 IMP 必须赶在它创建之前。 */
+        JBSInstallRecordingHookCapture();
 
         CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
         CFNotificationCenterAddObserver(darwin, NULL, prefsChanged,

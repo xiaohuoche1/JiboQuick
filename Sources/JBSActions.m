@@ -2,6 +2,7 @@
 #import "JBSActions.h"
 #import "JBSQuickController.h"
 #include <string.h>
+#include <mach-o/dyld.h>
 #include <dlfcn.h>
 #include <stdlib.h>
 #import "JBSQuick.h"
@@ -508,18 +509,36 @@ static id JBSHookInitWithTarget(id self, SEL _cmd, id target) {
     return r;
 }
 
-void JBSInstallRecordingHookCapture(void) {
-    static BOOL done = NO;
-    if (done) return;
-    done = YES;
+static BOOL gJBSHookCaptureInstalled = NO;
+
+/* 装一次就够；RecorderBubble 还没被 dyld 加载时先不装，等镜像进来再装。
+ * 关键：必须赶在 SpringBoard new 出 hook 实例之前换掉 IMP，
+ * 否则实例早就建好了，永远抓不到（1.3.11 就是装晚了）。 */
+static void JBSCaptureTrySwizzle(void) {
+    if (gJBSHookCaptureInstalled) return;
     Class c = objc_getClass("RecorderBubble.RPDaemonProxyHook");
-    if (!c) { JBSQuickLog(@"录屏：没有 RPDaemonProxyHook"); return; }
-    SEL s = NSSelectorFromString(@"initWithTarget:");
-    Method m = class_getInstanceMethod(c, s);
+    if (!c) return;
+    SEL sel = NSSelectorFromString(@"initWithTarget:");
+    Method m = class_getInstanceMethod(c, sel);
     if (!m) { JBSQuickLog(@"录屏：RPDaemonProxyHook 没有 -initWithTarget:"); return; }
     gJBSOrigHookInit = (id (*)(id, SEL, id))method_getImplementation(m);
     method_setImplementation(m, (IMP)JBSHookInitWithTarget);
-    JBSQuickLog(@"录屏：已接管 RPDaemonProxyHook -initWithTarget:，重启桌面后捕获实例");
+    gJBSHookCaptureInstalled = YES;
+    JBSQuickLog(@"录屏：已接管 RPDaemonProxyHook -initWithTarget:（等待实例创建）");
+}
+
+static void JBSImageLoaded(const struct mach_header *mh, intptr_t vmaddr) {
+    JBSCaptureTrySwizzle();
+}
+
+void JBSInstallRecordingHookCapture(void) {
+    static BOOL registered = NO;
+    if (!registered) {
+        registered = YES;
+        /* 每个镜像加载时回调一次：RecorderBubble 一出现就立刻换 IMP。 */
+        _dyld_register_func_for_add_image(JBSImageLoaded);
+    }
+    JBSCaptureTrySwizzle();
 }
 
 /* 按方法真实类型编码填参数再 invoke —— 参数个数/类型不对会崩，
