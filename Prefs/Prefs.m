@@ -482,33 +482,70 @@ static void JBSBuildSections(void) {
     }
 }
 
-/* 顶部信息卡：图标 + 名称 + 版本。纯 frame 布局，不用约束，
- * 免得又碰上这个宿主里不工作的那套。 */
+/* 顶部信息区：图标 + 名称 + 版本 + 一段精简介绍 + 一张面板实拍缩略图。
+ * 纯 frame 布局，不用约束，免得又碰上这个宿主里不工作的那套。
+ * 介绍文字刻意压到两句，剩下的细节交给下面的分组开关去自解释。 */
 static UIView *JBSHeaderViewFor(CGFloat width) {
-    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 104)];
+    CGFloat pad = 20.0;
+    CGFloat y = 18.0;
+    UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 10)];
+
     UIImage *icon = [UIImage imageNamed:@"JiboQuickIcon.png"
                                inBundle:panelBundle()
           compatibleWithTraitCollection:nil];
-    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, 22, 56, 56)];
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(pad, y, 46, 46)];
     iv.image = icon;
     iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.layer.cornerRadius = 13;
+    iv.layer.cornerRadius = 11;
     iv.clipsToBounds = YES;
     [h addSubview:iv];
 
-    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(88, 26, width - 108, 26)];
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y - 1, width - pad - 58 - 16, 26)];
     t.text = @"季伯快捷";
-    t.font = [UIFont boldSystemFontOfSize:21];
+    t.font = [UIFont boldSystemFontOfSize:20];
     [h addSubview:t];
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(88, 54, width - 108, 18)];
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.2"];
+                ver.length ? ver : @"1.2.4"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
+    y += 46 + 14;
+
+    NSString *desc = @"屏幕边缘一根短柄，点一下弹出贴边面板：扫一扫 / 付款码 / 乘车码 / "
+                      "剪贴板 / 截屏 / 手电，点哪个执行哪个。长按短柄换边，上下拖动调位置。";
+    UIFont *df = [UIFont systemFontOfSize:13];
+    CGFloat dh = JBSLabelHeight(desc, width - pad * 2, df);
+    UILabel *d = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, width - pad * 2, dh)];
+    d.text = desc;
+    d.font = df;
+    d.textColor = UIColor.secondaryLabelColor;
+    d.numberOfLines = 0;
+    [h addSubview:d];
+    y += dh + 12;
+
+    /* 面板实拍：横向铺满，居中裁切，只保留中间几行，避免整个面板把首屏全吃掉。 */
+    UIImage *shot = [UIImage imageNamed:@"JiboQuickPanel.png"
+                              inBundle:panelBundle()
+         compatibleWithTraitCollection:nil];
+    if (shot) {
+        CGFloat iw = width - pad * 2, ih = 196.0;
+        UIImageView *pv = [[UIImageView alloc] initWithFrame:CGRectMake(pad, y, iw, ih)];
+        pv.image = shot;
+        pv.contentMode = UIViewContentModeScaleAspectFill;
+        pv.clipsToBounds = YES;
+        pv.layer.cornerRadius = 12;
+        pv.layer.borderWidth = 0.5;
+        pv.layer.borderColor = UIColor.separatorColor.CGColor;
+        [h addSubview:pv];
+        y += ih;
+    }
+    y += 14;
+
+    h.frame = CGRectMake(0, 0, width, y);
     return h;
 }
 
