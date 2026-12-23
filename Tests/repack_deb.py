@@ -110,9 +110,12 @@ exit 0
                     for p in root.rglob('*') if p.is_file()}
         before, after = snap(a), snap(b)
         # 有意改动：control 被重写；设置面板 dylib 搬进 bundle 并删掉注入副本和它的过滤器
+        # roothide 的前缀是空串，不能拿它去拼 '/Library/...'，否则前缀带出一个多余的斜杠
+        pre = SCHEME_PREFIX[scheme]
+        libp = (pre + '/' if pre else '') + 'Library/MobileSubstrate/DynamicLibraries'
         skipped = {'DEBIAN/control',
-                   f'{SCHEME_PREFIX[scheme]}/Library/MobileSubstrate/DynamicLibraries/JiboQuickPrefs.dylib',
-                   f'{SCHEME_PREFIX[scheme]}/Library/MobileSubstrate/DynamicLibraries/JiboQuickPrefs.plist'}
+                   f'{libp}/JiboQuickPrefs.dylib',
+                   f'{libp}/JiboQuickPrefs.plist'}
         for k in before:
             if k in skipped:
                 continue
