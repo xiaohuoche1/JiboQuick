@@ -514,7 +514,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad + 58, y + 26, width - pad - 58 - 16, 18)];
     sub.text = [NSString stringWithFormat:@"版本 %@ · 贴边短柄 + 快捷面板",
-                ver.length ? ver : @"1.2.5"];
+                ver.length ? ver : @"1.2.5-test"];
     sub.font = [UIFont systemFontOfSize:12.5];
     sub.textColor = UIColor.secondaryLabelColor;
     [h addSubview:sub];
