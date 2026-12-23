@@ -48,7 +48,7 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
             return;
         }
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.3");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.4");
 
         CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
         CFNotificationCenterAddObserver(darwin, NULL, prefsChanged,

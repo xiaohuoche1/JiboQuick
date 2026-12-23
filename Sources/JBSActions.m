@@ -245,9 +245,29 @@ static void JBSTakeScreenshot(void) {
 #pragma mark - 锁屏
 
 /* 锁屏：SpringBoard 的 SBLockScreenManager。
- * 真机（iOS 16.5）日志证明 -lockDevice / -lockDeviceAnimated: 都不在了，
- * 16 起走的是 -lockUIFromSource:withOptions:。这里按"新到旧"逐个候选试，
- * 全都不响应就把方法表 dump 进日志，方便下一轮按真名补。 */
+ * 真机（iOS 16.5）没有 -lockDevice / -lockDeviceAnimated:，16 起是
+ * -lockUIFromSource:withOptions:。
+ *
+ * 这里有两个刻意的小心：
+ *  1) source 用 0（未知来源）而不是 1（LockButton）。按 1 走的是"物理电源键"
+ *     那条路径，会让 SpringBoard 的硬件键状态机以为电源键还按着，
+ *     之后 电源键 + 音量上 的截图组合键就被吞掉。
+ *  2) options 给一个 SBUILockScreenRequestOptions 实例（拿不到就空字典），
+ *     传 nil 会让锁屏请求停在待决状态。
+ * 调用后读一次锁屏状态核对，没锁上再退回老接口。 */
+static int JBSLockStateOf(id mgr) {
+    for (NSString *n in @[@"isUILocked", @"isLocked", @"isLockScreenVisible"]) {
+        SEL s = NSSelectorFromString(n);
+        if (![mgr respondsToSelector:s]) continue;
+        @try {
+            BOOL v = ((BOOL (*)(id, SEL))objc_msgSend)(mgr, s);
+            JBSQuickLog(@"锁屏：状态 -%@ = %d", n, v);
+            return v ? 1 : 0;
+        } @catch (id e) { }
+    }
+    return -1;
+}
+
 static BOOL JBSLockViaManager(void) {
     Class cls = objc_getClass("SBLockScreenManager");
     if (!cls) {
@@ -264,17 +284,27 @@ static BOOL JBSLockViaManager(void) {
     }
     if (!mgr) { JBSQuickLog(@"锁屏：拿不到单例"); return NO; }
 
-    /* 1) iOS 15+：-lockUIFromSource:withOptions:（source 1/3 都试一次，options 为空） */
+    /* 1) iOS 16+：只发一次，source=0（软件请求），带 options 实例 */
     SEL newLock = NSSelectorFromString(@"lockUIFromSource:withOptions:");
     if ([mgr respondsToSelector:newLock]) {
-        for (int src = 1; src <= 3; src++) {
-            @try {
-                ((void (*)(id, SEL, long long, id))objc_msgSend)(mgr, newLock, (long long)src, nil);
-                JBSQuickLog(@"锁屏：-lockUIFromSource:%d withOptions:nil 完成", src);
-                return YES;
-            } @catch (id e) {
-                JBSQuickLog(@"锁屏：-lockUIFromSource:%d 抛异常 %@", src, e);
-            }
+        id opts = nil;
+        Class oc = objc_getClass("SBUILockScreenRequestOptions");
+        SEL nw = NSSelectorFromString(@"new");
+        /* 类可能不存在（不同系统版本）：连 respondsToSelector 一起放进同一条件 */
+        if (oc && [oc respondsToSelector:nw]) {
+            @try { opts = ((id (*)(id, SEL))objc_msgSend)((id)oc, nw); } @catch (id e) { }
+        }
+        if (!opts) opts = @{};
+        @try {
+            ((void (*)(id, SEL, unsigned int, id))objc_msgSend)(mgr, newLock, 0u, opts);
+            JBSQuickLog(@"锁屏：-lockUIFromSource:0 已下发（options=%@）",
+                        [opts class]);
+            usleep(300 * 1000);
+            int st = JBSLockStateOf(mgr);
+            if (st == 1) { JBSQuickLog(@"锁屏：已锁上"); return YES; }
+            if (st == 0) JBSQuickLog(@"锁屏：下发后仍未锁，继续试老接口");
+        } @catch (id e) {
+            JBSQuickLog(@"锁屏：-lockUIFromSource 抛异常 %@", e);
         }
     }
 
@@ -298,36 +328,6 @@ static BOOL JBSLockViaManager(void) {
             return YES;
         } @catch (id e) { JBSQuickLog(@"锁屏：-%@ 抛异常 %@", name, e); }
     }
-
-    /* 3) 兜底：在实例方法里挑名字带 lock、不像查询/回调的无参/单参方法试一次 */
-    unsigned int n = 0;
-    Method *ms = class_copyMethodList(cls, &n);
-    BOOL done = NO;
-    for (unsigned int i = 0; i < n && !done; i++) {
-        SEL s = method_getName(ms[i]);
-        const char *raw = sel_getName(s);
-        if (!raw) continue;
-        NSString *name = [NSString stringWithUTF8String:raw];
-        if (![name.lowercaseString containsString:@"lock"]) continue;
-        if ([name hasPrefix:@"is"] || [name hasPrefix:@"get"] || [name hasPrefix:@"should"] ||
-            [name hasPrefix:@"will"] || [name hasPrefix:@"did"] || [name hasPrefix:@"handle"] ||
-            [name.lowercaseString containsString:@"unlock"] ||
-            [name.lowercaseString containsString:@"block"]) continue;
-        NSUInteger argc = [[name componentsSeparatedByString:@":"] count] - 1;
-        @try {
-            if (argc == 0) {
-                ((void (*)(id, SEL))objc_msgSend)(mgr, s);
-            } else if (argc == 1) {
-                ((void (*)(id, SEL, BOOL))objc_msgSend)(mgr, s, YES);
-            } else {
-                continue;
-            }
-            JBSQuickLog(@"锁屏：兜底调用 -%@ 完成", name);
-            done = YES;
-        } @catch (id e) { JBSQuickLog(@"锁屏：兜底 -%@ 抛异常 %@", name, e); }
-    }
-    if (ms) free(ms);
-    if (done) return YES;
 
     JBSQuickLog(@"锁屏：SBLockScreenManager 没有可用方法 —— %@", JBSDumpMethods(cls));
     return NO;
