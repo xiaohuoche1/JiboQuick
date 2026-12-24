@@ -175,6 +175,7 @@ void JBSQuickSeedDefaults(void) {
         {"ClipPublicRead", @NO},
         {"HapticEnabled", @YES},
         {"PanelCentered", @NO},
+        {"PanelTheme", @0},
         {"ActionRespring", @NO},
         {"ActionCustom1", @NO},
         {"ActionCustom2", @NO},

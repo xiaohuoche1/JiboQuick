@@ -120,7 +120,7 @@
 			<key>label</key>
 			<string>快捷面板样式</string>
 			<key>footerText</key>
-			<string>面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。36～60 都是实际生效的厚度，往左更紧凑、往右更好点。</string>
+			<string>面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。36～60 都是实际生效的厚度，往左更紧凑、往右更好点。「面板主题」有 9 款：深色玻璃 / 液态玻璃 / 纯黑 OLED / 浅色磨砂 / 跟随短柄色 / 霓虹描边 / 日落琥珀 / 雾紫星夜 / 穿越火线怀旧频道。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -169,6 +169,14 @@
 			<string>com.jiboteng.quick</string>
 			<key>PostNotification</key>
 			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>面板主题</string>
+			<key>action</key>
+			<string>pickPanelTheme</string>
 		</dict>
 		<dict>
 			<key>cell</key>

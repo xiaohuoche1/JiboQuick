@@ -70,6 +70,20 @@ extern void JBSLicenseSetUnlocked(BOOL on);
 extern BOOL JBSLicenseCheckCode(NSString *input);
 
 /* 定义在下方色板那一节，这里先声明：行内要显示当前颜色的名字、顶部卡片要用主色 */
+/* 面板主题：和 Sources/JBSRingView.m 里的 JBSPanelTheme* 一一对应。
+ * 设置页只负责让人挑，具体怎么画在桌面侧。 */
+static NSArray<NSString *> *JBSPanelThemeNames(void) {
+    return @[@"深色玻璃 · 默认", @"液态玻璃", @"纯黑 OLED", @"浅色磨砂",
+             @"跟随短柄色", @"霓虹描边", @"日落琥珀", @"雾紫星夜",
+             @"穿越火线怀旧频道"];
+}
+
+static NSString *JBSPanelThemeName(NSInteger i) {
+    NSArray<NSString *> *n = JBSPanelThemeNames();
+    if (i < 0 || i >= (NSInteger)n.count) return n[0];
+    return n[(NSUInteger)i];
+}
+
 static NSArray<NSString *> *JBSHandleColorNames(void);
 static UIColor *JBSHandleColorSwatch(NSInteger i);
 static UIColor *JBSPanelAccent(void);
@@ -1185,6 +1199,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"handleLengthSlider": @"arrow.left.and.right",
             @"rowHeightSlider": @"rectangle.compress.vertical",
             @"pickHandleColor": @"paintpalette.fill",
+            @"pickPanelTheme": @"square.grid.2x2.fill",
             @"editHideApps": @"eye.slash",
             @"cycleItemDiameter": @"rectangle.compress.vertical",
             @"resetHandlePosition": @"arrow.counterclockwise",
@@ -1274,7 +1289,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.38";
+    if (!ver.length) ver = @"1.3.39";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1427,6 +1442,8 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             NSInteger ci = JBSIntPref(@"HandleColorIndex", 0);
             NSArray<NSString *> *cn = JBSHandleColorNames();
             if (ci >= 0 && ci < (NSInteger)cn.count) cell.detailTextLabel.text = cn[(NSUInteger)ci];
+        } else if ([it[@"action"] isEqualToString:@"pickPanelTheme"]) {
+            cell.detailTextLabel.text = JBSPanelThemeName(JBSIntPref(@"PanelTheme", 0));
         }
     }
     return cell;
@@ -1786,6 +1803,78 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     [card addSubview:close];
 
     JBSCardFinish(card, y + 44);
+}
+
+/* 面板主题：9 款列表，点一条立刻写偏好，回桌面下次呼出就变。 */
+- (void)jbsImpl_pickPanelTheme:(id)sender {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, y = pad;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 22)];
+    t.text = @"面板主题";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 26;
+
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
+    sub.text = @"选完回桌面，下次呼出就是新样子";
+    sub.font = [UIFont systemFontOfSize:12];
+    sub.textColor = UIColor.secondaryLabelColor;
+    sub.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:sub];
+    y += 24;
+
+    NSInteger cur = JBSIntPref(@"PanelTheme", 0);
+    CGFloat rowH = 40;
+    for (NSInteger i = 0; i < 9; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(pad, y + i * rowH, cw - pad * 2, rowH - 4);
+        b.tag = i;
+        b.backgroundColor = (i == cur) ? [UIColor tertiarySystemFillColor] : UIColor.clearColor;
+        b.layer.cornerRadius = 9;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+        [b setTitle:JBSPanelThemeName(i) forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:15
+                                             weight:(i == cur) ? UIFontWeightSemibold
+                                                               : UIFontWeightRegular];
+        if (i == cur) {
+            UIImageView *tick = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark"]];
+            tick.tintColor = UIColor.systemBlueColor;
+            tick.frame = CGRectMake(b.bounds.size.width - 30, (b.bounds.size.height - 18) / 2, 18, 18);
+            tick.userInteractionEnabled = NO;
+            [b addSubview:tick];
+        }
+        [b addTarget:self action:@selector(jbsPanelThemePicked:)
+    forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:b];
+    }
+    y += rowH * 9 + 6;
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
+    [close setTitle:@"取消" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(jbsDismissOverlay)
+    forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    JBSCardFinish(card, y + 44);
+}
+
+- (void)jbsPanelThemePicked:(UIButton *)sender {
+    NSInteger idx = sender.tag;
+    JBSSetIntPref(@"PanelTheme", idx);
+    JBSPrefsLog(@"面板主题 → %ld（%@）", (long)idx, JBSPanelThemeName(idx));
+    JBSCloseOverlay();
+    if (gJBSTable) [gJBSTable reloadData];
+    message(self, [NSString stringWithFormat:@"面板主题已换成「%@」，回桌面呼出看看。",
+                   JBSPanelThemeName(idx)]);
 }
 
 - (void)jbsColorPicked:(UIButton *)sender {
@@ -2373,6 +2462,15 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 
 
 #pragma mark - 异常保护包装
+
+- (void)pickPanelTheme:(id)sender {
+    JBSPrefsLog(@"动作 pickPanelTheme 开始");
+    @try {
+        [self jbsImpl_pickPanelTheme:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickPanelTheme 抛异常：%@ %@", e.name, e.reason);
+    }
+}
 
 - (void)pickHandleColor:(id)sender {
     JBSPrefsLog(@"动作 pickHandleColor 开始");
