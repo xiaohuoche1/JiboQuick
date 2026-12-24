@@ -390,7 +390,7 @@
 			<key>label</key>
 			<string>自定义槽位</string>
 			<key>footerText</key>
-			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一 / 自定义二」。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。</string>
+			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一」到「自定义五」。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -495,6 +495,144 @@
 			<string>Custom2Target</string>
 			<key>placeholder</key>
 			<string>支付宝 / com.eg.android.AlipayGphone</string>
+			<key>hint</key>
+			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>启用自定义槽三</string>
+			<key>key</key>
+			<string>ActionCustom3</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义三 · 名称</string>
+			<key>key</key>
+			<string>Custom3Title</string>
+			<key>placeholder</key>
+			<string>自定义三</string>
+			<key>hint</key>
+			<string>面板那一行显示的字，留空就是「自定义三」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>自定义三 · 从应用列表选</string>
+			<key>action</key>
+			<string>pickCustom3App</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义三 · 打开什么（也可手填）</string>
+			<key>key</key>
+			<string>Custom3Target</string>
+			<key>placeholder</key>
+			<string>支付宝 / com.eg.android.AlipayGphone</string>
+			<key>hint</key>
+			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>启用自定义槽四</string>
+			<key>key</key>
+			<string>ActionCustom4</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义四 · 名称</string>
+			<key>key</key>
+			<string>Custom4Title</string>
+			<key>placeholder</key>
+			<string>自定义四</string>
+			<key>hint</key>
+			<string>面板那一行显示的字，留空就是「自定义四」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>自定义四 · 从应用列表选</string>
+			<key>action</key>
+			<string>pickCustom4App</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义四 · 打开什么（也可手填）</string>
+			<key>key</key>
+			<string>Custom4Target</string>
+			<key>placeholder</key>
+			<string>App 名字 / com.xxx.yyy / https://…</string>
+			<key>hint</key>
+			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>启用自定义槽五</string>
+			<key>key</key>
+			<string>ActionCustom5</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义五 · 名称</string>
+			<key>key</key>
+			<string>Custom5Title</string>
+			<key>placeholder</key>
+			<string>自定义五</string>
+			<key>hint</key>
+			<string>面板那一行显示的字，留空就是「自定义五」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>自定义五 · 从应用列表选</string>
+			<key>action</key>
+			<string>pickCustom5App</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义五 · 打开什么（也可手填）</string>
+			<key>key</key>
+			<string>Custom5Target</string>
+			<key>placeholder</key>
+			<string>App 名字 / com.xxx.yyy / https://…</string>
 			<key>hint</key>
 			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
 		</dict>

@@ -117,7 +117,7 @@ ROOT_ITEMS = [
                    '也可以手填 App 的显示名（如「微信」）、'
                    'bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令'
                    '（如 shortcuts://run-shortcut?name=上班打卡）。'
-                   '名称留空就显示「自定义一 / 自定义二」。'
+                   '名称留空就显示「自定义一」到「自定义五」。'
                    '上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），'
                    '点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。'},
     b({'label': '面板展开时预启动（更快）', 'key': 'PrewarmCustom', 'default': True}),
@@ -136,6 +136,30 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '自定义二 · 从应用列表选', 'action': 'pickCustom2App'},
     {'cell': 'PSEditTextCell', 'label': '自定义二 · 打开什么（也可手填）', 'key': 'Custom2Target',
      'placeholder': '支付宝 / com.eg.android.AlipayGphone',
+     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
+    b({'label': '启用自定义槽三', 'key': 'ActionCustom3', 'default': False}),
+    {'cell': 'PSEditTextCell', 'label': '自定义三 · 名称', 'key': 'Custom3Title',
+     'placeholder': '自定义三',
+     'hint': '面板那一行显示的字，留空就是「自定义三」。'},
+    {'cell': 'PSButtonCell', 'label': '自定义三 · 从应用列表选', 'action': 'pickCustom3App'},
+    {'cell': 'PSEditTextCell', 'label': '自定义三 · 打开什么（也可手填）', 'key': 'Custom3Target',
+     'placeholder': '支付宝 / com.eg.android.AlipayGphone',
+     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
+    b({'label': '启用自定义槽四', 'key': 'ActionCustom4', 'default': False}),
+    {'cell': 'PSEditTextCell', 'label': '自定义四 · 名称', 'key': 'Custom4Title',
+     'placeholder': '自定义四',
+     'hint': '面板那一行显示的字，留空就是「自定义四」。'},
+    {'cell': 'PSButtonCell', 'label': '自定义四 · 从应用列表选', 'action': 'pickCustom4App'},
+    {'cell': 'PSEditTextCell', 'label': '自定义四 · 打开什么（也可手填）', 'key': 'Custom4Target',
+     'placeholder': 'App 名字 / com.xxx.yyy / https://…',
+     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
+    b({'label': '启用自定义槽五', 'key': 'ActionCustom5', 'default': False}),
+    {'cell': 'PSEditTextCell', 'label': '自定义五 · 名称', 'key': 'Custom5Title',
+     'placeholder': '自定义五',
+     'hint': '面板那一行显示的字，留空就是「自定义五」。'},
+    {'cell': 'PSButtonCell', 'label': '自定义五 · 从应用列表选', 'action': 'pickCustom5App'},
+    {'cell': 'PSEditTextCell', 'label': '自定义五 · 打开什么（也可手填）', 'key': 'Custom5Target',
+     'placeholder': 'App 名字 / com.xxx.yyy / https://…',
      'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
 
     {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',

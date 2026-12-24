@@ -1038,7 +1038,7 @@ void JBSWarmCustomTargets(void) {
     if (JBSQuickPrefBool(@"PrewarmCustom", YES)) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            for (NSInteger i = 1; i <= 2; i++) {
+            for (NSInteger i = 1; i <= 5; i++) {
                 NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
                 if (!JBSQuickPrefBool(onKey, NO)) continue;
                 NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
@@ -1054,9 +1054,11 @@ void JBSWarmCustomTargets(void) {
 
     if (gJBSWarmed || gJBSWarming) return;
     NSMutableArray<NSString *> *need = [NSMutableArray array];
-    for (NSInteger i = 1; i <= 2; i++) {
-        if (!JBSQuickPrefBool(i == 1 ? @"ActionCustom1" : @"ActionCustom2", NO)) continue;
-        NSString *t = JBSQuickPrefString(i == 1 ? @"Custom1Target" : @"Custom2Target", @"");
+    for (NSInteger i = 1; i <= 5; i++) {
+        NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
+        if (!JBSQuickPrefBool(onKey, NO)) continue;
+        NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
+        NSString *t = JBSQuickPrefString(tKey, @"");
         if (!t.length) continue;
         if ([t containsString:@"://"]) continue;      /* 链接不用解析 */
         if ([t containsString:@"."]) continue;        /* 已经是 bundle id */
@@ -1199,7 +1201,10 @@ UIImage *JBSAppIconImage(NSString *bid) {
 /* 自定义槽这一行该显示什么图标：填的是 App（bundle id 或已解析过的显示名）就
  * 用它的真实图标，链接/快捷指令/解析不到就返回 nil，交回 "定" 字兜底。 */
 UIImage *JBSAppIconForCustomSlot(NSString *ident) {
-    NSString *key = [ident isEqualToString:@"custom1"] ? @"Custom1Target" : @"Custom2Target";
+    if (![ident hasPrefix:@"custom"]) return nil;
+    NSString *idx = [ident substringFromIndex:@"custom".length];
+    if (!idx.length) return nil;
+    NSString *key = [NSString stringWithFormat:@"Custom%@Target", idx];
     NSString *t = JBSQuickPrefString(key, @"");
     t = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (!t.length || [t containsString:@"://"]) return nil;
@@ -1628,8 +1633,9 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:rs];
     }
 
-    /* 10/11. 自定义槽位：面板多两行，填 App 名/bundle id/URL 都行。 */
-    for (NSInteger i = 1; i <= 2; i++) {
+    /* 10–14. 自定义槽位（五个）：填 App 名/bundle id/URL 都行。 */
+    NSArray *slotCNNames = @[@"自定义一", @"自定义二", @"自定义三", @"自定义四", @"自定义五"];
+    for (NSInteger i = 1; i <= 5; i++) {
         NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
         if (!JBSQuickPrefBool(onKey, NO)) continue;
         NSString *tKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
@@ -1638,7 +1644,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         NSString *ctarget = JBSQuickPrefString(gKey, @"");
         ctarget = [ctarget stringByTrimmingCharactersInSet:
                    NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (!ctitle.length) ctitle = (i == 1) ? @"自定义一" : @"自定义二";
+        if (!ctitle.length) ctitle = slotCNNames[(NSUInteger)(i - 1)];
         JBSQuickAction *cu = [JBSQuickAction actionWithIdentifier:
                               [NSString stringWithFormat:@"custom%ld", (long)i]
                                                          title:ctitle

@@ -1221,6 +1221,9 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"pickCustom1App": @"square.grid.2x2",
             @"pickRespringMode": @"arrow.clockwise.circle",
             @"pickCustom2App": @"square.grid.2x2",
+            @"pickCustom3App": @"square.grid.2x2",
+            @"pickCustom4App": @"square.grid.2x2",
+            @"pickCustom5App": @"square.grid.2x2",
             @"editHideApps": @"eye.slash",
             @"cycleItemDiameter": @"rectangle.compress.vertical",
             @"resetHandlePosition": @"arrow.counterclockwise",
@@ -1310,7 +1313,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.51";
+    if (!ver.length) ver = @"1.3.52";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2630,6 +2633,21 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 - (void)pickCustom2App:(id)sender {
     @try { [self jbsImpl_pickCustomAppForIndex:2]; }
     @catch (NSException *e) { JBSPrefsLog(@"自定义二选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+- (void)pickCustom3App:(id)sender {
+    @try { [self jbsImpl_pickCustomAppForIndex:3]; }
+    @catch (NSException *e) { JBSPrefsLog(@"自定义三选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+- (void)pickCustom4App:(id)sender {
+    @try { [self jbsImpl_pickCustomAppForIndex:4]; }
+    @catch (NSException *e) { JBSPrefsLog(@"自定义四选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+- (void)pickCustom5App:(id)sender {
+    @try { [self jbsImpl_pickCustomAppForIndex:5]; }
+    @catch (NSException *e) { JBSPrefsLog(@"自定义五选应用抛异常：%@ %@", e.name, e.reason); }
 }
 
 - (void)pickPanelTheme:(id)sender {
