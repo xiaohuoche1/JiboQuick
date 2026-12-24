@@ -510,6 +510,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
                                                 : [UIColor colorWithWhite:1 alpha:0.16];
         _sliderFill.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
     }
+
     _activeDot.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
     _bubble.layer.cornerRadius = JBSThemeRowRadius(t);
     /* CF 整行压红，左侧那条竖线就不要了，不然红底上再叠一条青线很脏 */
@@ -803,7 +804,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
 /* 面板顶部的翻页条：左右两个小箭头 + 中间一条分段指示 + 右侧 "1/2"。
  * 只有一页时整个不建，面板顶部不留空白。 */
 - (void)buildPager {
-    if (self.pageCount <= 1 || self.pageCount <= 1 || _pager) return;
+    if (self.pageCount <= 1 || _pager) return;
     CGFloat rowW = 164.0;
     _pager = [[UIView alloc] initWithFrame:CGRectMake(8.0, 4.0, rowW, 22.0)];
     _pager.userInteractionEnabled = YES;
@@ -851,9 +852,11 @@ static void JBSBuildPlateTexture(UIView *plate) {
                         (long)(self.page + 1), (long)self.pageCount];
     UIColor *on = JBSAccentColor();
     if (JBSPanelThemeIndex() == 8) on = JBSRGB(41, 182, 232, 1.0);
+    BOOL lightBg = JBSPanelThemeIsLight(JBSPanelThemeIndex());
+    UIColor *off = lightBg ? [UIColor colorWithWhite:0 alpha:0.18]
+                           : [UIColor colorWithWhite:1 alpha:0.22];
     for (NSInteger i = 0; i < (NSInteger)self.pagerDots.count; i++) {
-        self.pagerDots[(NSUInteger)i].backgroundColor =
-            (i == self.page) ? on : [UIColor colorWithWhite:1 alpha:0.22];
+        self.pagerDots[(NSUInteger)i].backgroundColor = (i == self.page) ? on : off;
     }
 }
 
@@ -947,6 +950,13 @@ static void JBSBuildPlateTexture(UIView *plate) {
     }
 
     for (JBSRingItemView *iv in self.itemViews) [iv applyPanelTheme:t];
+
+    /* 翻页条：CF 那款是米白底，白字会糊掉，换成深色 */
+    if (_pager) {
+        _pagerLabel.textColor = JBSPanelThemeIsLight(t) ? [UIColor colorWithWhite:0 alpha:0.45]
+                                                        : [UIColor colorWithWhite:1 alpha:0.50];
+        [self updatePager];
+    }
 }
 
 /* 计算所有条目落点并写进 _centers。任何尺寸变化都调这个。 */
