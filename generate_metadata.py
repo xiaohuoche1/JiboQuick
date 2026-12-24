@@ -99,6 +99,7 @@ ROOT_ITEMS = [
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
     b({'label': '付款码（微信 / 支付宝）', 'key': 'ActionPay', 'default': True}),
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),
+    b({'label': '收款码（点=微信，长按=支付宝）', 'key': 'ActionMyQR', 'default': False}),
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),

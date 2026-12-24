@@ -107,6 +107,13 @@ static BOOL JBSSpringBoardOpen(NSURL *url) {
  * 但其实已经拉起微信了，于是我们接着调 openSensitiveURL 又拉一次、SBS 函数再拉一次，
  * 用户看到的就是"扫一扫要打开三次"。所以这里只调一个最可靠的入口，
  * 成败都不再换第二个方法。 */
+/* 哪个 App 认这个 scheme —— 只为落地校验日志服务，认不出就返回 nil。 */
+static NSString *JBSBundleIdForScheme(NSString *scheme) {
+    if ([scheme hasPrefix:@"weixin://"] || [scheme hasPrefix:@"wxwork://"]) return @"com.tencent.xin";
+    if ([scheme hasPrefix:@"alipay"]) return @"com.eg.android.AlipayGphone";
+    return nil;
+}
+
 static BOOL JBSOpenURLString(NSString *urlString) {
     if (!urlString.length) return NO;
     NSURL *url = [NSURL URLWithString:urlString];
@@ -346,6 +353,23 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
         for (NSString *scheme in schemes) {
             if (JBSOpenURLString(scheme)) {
                 JBSQuickLog(@"动作：成功 %@", scheme);
+                /* openSensitiveURL 常返 YES 但只把 App 拉到首页（微信 8.0.8x
+                 * 的 dl/* 就这样）。1.2 秒回头看一眼前台是谁，把"受理"和
+                 * "真到位"分开写进日志 —— 用户贴日志就能知道哪条链有效。 */
+                NSString *want = JBSBundleIdForScheme(scheme);
+                if (want.length) {
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                                 (int64_t)(1.2 * NSEC_PER_SEC)),
+                                   dispatch_get_main_queue(), ^{
+                        NSString *front = JBSFrontBundleId();
+                        if ([front isEqualToString:want]) {
+                            JBSQuickLog(@"动作：%@ 已到前台", scheme);
+                        } else {
+                            JBSQuickLog(@"动作：%@ 只受理未到位（前台=%@）",
+                                        scheme, front ?: @"无");
+                        }
+                    });
+                }
                 return;
             }
         }
@@ -1452,9 +1476,26 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                              @"alipayqr://platformapi/startapp?saId=20000056"];
         JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", payURLs, NO);
         /* 点 = 支付宝（一步亮码），长按 = 微信收付款。 */
-        pay.altSchemes = @[@"weixin://dl/offlinepay", @"weixin://scanqrcode"];
+        /* 微信这条链按"越新越前"排：iOS 上微信长按图标的「收付款」快捷走的是
+         * widget/pay，比老的 dl/offlinepay 更可能命中；都不行才落扫一扫。
+         * 命中哪条由 JBSRunQuickAction 的落地校验日志给出（返回码不可信）。 */
+        pay.altSchemes = @[@"weixin://widget/pay",
+                           @"weixin://dl/offlinepay",
+                           @"weixin://scanqrcode"];
         pay.fallback = @"付";
         [out addObject:pay];
+    }
+
+    /* 2.5 收款码 —— 别人扫我。微信收款码必须自己亮出来，外部只能尽量直达。
+     * 点 = 微信「我的二维码」，长按 = 支付宝收款码（appId=20000123）。
+     * 默认不在面板显示，设置里「面板里放「收款码」」打开才出现。 */
+    if (JBSQuickPrefBool(@"ActionMyQR", NO)) {
+        JBSQuickAction *qr = JBSMakeURL(@"myqr", @"收款码", @"qrcode",
+            @[@"weixin://widget/myqr", @"weixin://dl/myqr"], NO);
+        qr.altSchemes = @[@"alipays://platformapi/startapp?appId=20000123",
+                          @"alipayqr://platformapi/startapp?appId=20000123"];
+        qr.fallback = @"收";
+        [out addObject:qr];
     }
 
     /* 3. 乘车码 —— 地铁公交。
