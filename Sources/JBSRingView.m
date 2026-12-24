@@ -52,6 +52,10 @@ static UIColor *JBSAccentColor(void) {
 /* 不能叫 highlighted：UIControl 自带 getter=isHighlighted 的同名属性，
  * 直接同名声明在 -Werror 下是 getter 属性不匹配 + 无法合成。 */
 @property(nonatomic, getter=isJitHighlighted, setter=setJitHighlighted:) BOOL jitHighlighted;
+/* "这个动作现在是开着的"：手电、静音、录屏。开着时行尾亮一个小圆点。 */
+@property(nonatomic) BOOL active;
+@property(nonatomic, strong) UIView *activeDot;
+- (void)setActiveState:(BOOL)active;
 @end
 
 @implementation JBSRingItemView
@@ -122,9 +126,26 @@ static UIColor *JBSAccentColor(void) {
             [self addSubview:_glyph];
         }
         [self addSubview:_titleLabel];
+
+        /* 开着的动作：行尾一个强调色小圆点，图标也不再压暗 */
+        _activeDot = [[UIView alloc] initWithFrame:CGRectMake(rowW - 18.0, (rowH - 6.0) * 0.5,
+                                                              6.0, 6.0)];
+        _activeDot.backgroundColor = JBSAccentColor();
+        _activeDot.layer.cornerRadius = 3.0;
+        _activeDot.hidden = YES;
+        _activeDot.userInteractionEnabled = NO;
+        [self addSubview:_activeDot];
+
         self.accessibilityFrame = UIAccessibilityConvertFrameToScreenCoordinates(self.bounds, self);
     }
     return self;
+}
+
+/* 开着/关着的视觉状态。图标从 0.86 提到 1.0，行尾点亮。 */
+- (void)setActiveState:(BOOL)active {
+    _active = active;
+    _activeDot.hidden = !active;
+    _glyph.alpha = active ? 1.0 : 0.86;
 }
 
 /* UIControl 的 highlighted setter 由系统在触摸进出时调用，这里转成自己的存储属性。 */
@@ -176,6 +197,7 @@ static UIColor *JBSAccentColor(void) {
 @property(nonatomic) NSInteger highlighted;
 @property(nonatomic) BOOL didReveal;   /* 展开动画只播一次 */
 @end
+
 
 @implementation JBSRingView
 
@@ -311,6 +333,15 @@ static UIColor *JBSAccentColor(void) {
             [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
         tap.cancelsTouchesInView = YES;
         [self addGestureRecognizer:tap];
+
+        /* 长按 = 这一行的副动作（截屏→区域截屏、剪贴板→清空历史）。
+         * 0.42s 起步，比点按慢一点，正常点不会有拖影。 */
+        UILongPressGestureRecognizer *lp =
+            [[UILongPressGestureRecognizer alloc] initWithTarget:self
+                                                          action:@selector(handleLongPress:)];
+        lp.minimumPressDuration = 0.42;
+        lp.cancelsTouchesInView = NO;
+        [self addGestureRecognizer:lp];
     }
     return self;
 }
@@ -479,6 +510,29 @@ static UIColor *JBSAccentColor(void) {
     return best;
 }
 
+/* 面板打开时刷一次各行的"开着"状态。放这里而不是定时轮询：
+ * 面板停留通常一两秒，够用，也不增加后台负担。 */
+- (void)refreshActiveStates {
+    for (JBSRingItemView *iv in self.itemViews) {
+        [iv setActiveState:JBSActionIsOn(iv.action.identifier)];
+    }
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)g {
+    if (!self.tapSelectEnabled) return;
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    CGPoint p = [g locationInView:self];
+    UIView *hit = [self itemViewAtPoint:p];
+    if (!hit) return;
+    JBSRingItemView *iv = (JBSRingItemView *)hit;
+    NSUInteger idx = [self.itemViews indexOfObject:iv];
+    if (idx != NSNotFound) [self setHighlightedIndex:(NSInteger)idx];
+    JBSQuickLog(@"环：长按 %@", iv.action.identifier);
+    JBSHapticImpact(2);
+    void (^cb)(JBSQuickAction *) = self.onItemLongPressed;
+    if (cb) cb(iv.action);
+}
+
 - (void)handleTap:(UITapGestureRecognizer *)g {
     if (!self.tapSelectEnabled) return;
     /* UIGestureRecognizerStateRecognized 在 UIKit 里就是 Ended 的别名（同值），
@@ -505,9 +559,7 @@ static UIColor *JBSAccentColor(void) {
     [self setHighlightedIndex:idx];
     JBSQuickAction *a = iv.action;
     void (^cb)(JBSQuickAction *) = self.onItemSelected;
-    UIImpactFeedbackGenerator *fb =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [fb impactOccurred];
+    JBSHapticImpact(1);
     if (cb) cb(a);
 }
 
@@ -522,9 +574,7 @@ static UIColor *JBSAccentColor(void) {
     NSInteger i = self.highlighted;
     if (i < 0 || i >= _count) return nil;
     JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-    UIImpactFeedbackGenerator *fb =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [fb impactOccurred];
+    JBSHapticImpact(1);
     return iv.action;
 }
 

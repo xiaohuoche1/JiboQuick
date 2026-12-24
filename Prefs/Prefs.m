@@ -1275,7 +1275,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.34";
+    if (!ver.length) ver = @"1.3.35";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2206,7 +2206,11 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                   @"③ 打开设置里的「轻扫呼出」后改成：从屏幕边缘往里一划才弹出，"
                   @"点按不再呼出，防边缘误触。\n"
                   @"④ 长按短柄 = 换到另一边；上下拖 = 调高度。\n"
-                  @"⑤ 面板里点到哪个执行哪个，点空白处收起。\n\n"
+                  @"⑤ 面板里点到哪个执行哪个，点空白处收起。\n"
+                  @"⑥ 手电开着、已静音、正在录屏时，面板里对应那行会亮一个小圆点，"
+                  @"图标也不再压暗——不用猜现在是什么状态。\n"
+                  @"⑦ 长按面板里的「截屏」= 直接进区域截屏；长按「剪贴板」= 清空历史"
+                  @"（不用再进设置里清）。\n\n"
                   @"【剪贴板】\n"
                   @"① 复制过的文字会自动进历史（图片/文件、密码类不记）。\n"
                   @"② 面板里点一条 = 直接粘到当前输入框；长按一条 = 只复制不粘贴。\n"
@@ -2216,6 +2220,9 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                   @"✕ 取消，框太小会提示重划。\n"
                   @"② 「录屏」走系统录屏（等同控制中心那个按钮），再点一次停止，"
                   @"视频直接进相册。\n\n"
+                  @"【震动】\n"
+                  @"「快捷面板样式」里有「震动反馈」开关，默认开。关掉后面板展开、"
+                  @"选中、长按、清空都不再震，省电也安静。\n\n"
                   @"【其他】\n"
                   @"扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。\n"
                   @"装完或升级后如果行为不对，先注销桌面一次（respring）；"

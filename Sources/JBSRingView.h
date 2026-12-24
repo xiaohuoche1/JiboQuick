@@ -64,6 +64,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) void (^onItemSelected)(JBSQuickAction *action);
 /* 点空白处 = 取消。 */
 @property(nonatomic, copy, nullable) void (^onCancel)(void);
+/* 长按某一行 = 这一行的副动作。 */
+@property(nonatomic, copy, nullable) void (^onItemLongPressed)(JBSQuickAction *action);
+/* 按系统当前状态刷新各行的"开着"标记（手电/静音/录屏）。 */
+- (void)refreshActiveStates;
 /* 点按式下，返回 point 落在哪个条目视图上（nil 表示空白）。 */
 - (nullable UIView *)itemViewAtPoint:(CGPoint)point;
 /* 点按式下把某条目标记为高亮（不触发提交）。 */

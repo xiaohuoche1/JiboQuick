@@ -172,6 +172,7 @@ void JBSQuickSeedDefaults(void) {
         {"HideOnScreenshot",   @YES},
         {"ClipHistoryEnabled", @YES},
         {"ClipPublicRead", @NO},
+        {"HapticEnabled", @YES},
         {"ClipMaxEntries",     @200},
     };
     NSInteger added = 0;
@@ -189,4 +190,24 @@ void JBSQuickSeedDefaults(void) {
         CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSQuickDomain);
         JBSQuickLog(@"播种默认值 %ld 项", (long)added);
     }
+}
+
+/* 触感反馈。设置里可关（有人嫌费电）。 */
+void JBSHapticImpact(int style) {
+    if (!JBSQuickPrefBool(@"HapticEnabled", YES)) return;
+    if (!NSThread.isMainThread) return;
+    if (style < 0 || style > 2) style = 1;
+    UIImpactFeedbackGenerator *fb =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:(UIImpactFeedbackStyle)style];
+    [fb prepare];
+    [fb impactOccurred];
+}
+
+void JBSHapticNotify(BOOL ok) {
+    if (!JBSQuickPrefBool(@"HapticEnabled", YES)) return;
+    if (!NSThread.isMainThread) return;
+    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+    [fb prepare];
+    [fb notificationOccurred:ok ? UINotificationFeedbackTypeSuccess
+                                : UINotificationFeedbackTypeError];
 }

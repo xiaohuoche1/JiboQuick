@@ -78,6 +78,7 @@ ROOT_ITEMS = [
     {'cell': 'PSSliderCell', 'label': '行高', 'action': 'rowHeightSlider',
      'key': 'RingItemDiameter', 'min': 36, 'max': 60, 'default': 46, 'step': 1,
      'defaults': DOMAIN},
+    b({'label': '震动反馈', 'key': 'HapticEnabled', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',

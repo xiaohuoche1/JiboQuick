@@ -909,6 +909,42 @@ static BOOL JBSDeviceLocked(void) {
         typeof(self) s = weak;
         [s dismissRing];
     };
+    /* 长按 = 副动作。只给两行做，别把长按铺满整张面板：
+     *   截屏 → 区域截屏（这两件事本来就是一家人）
+     *   剪贴板 → 清空历史（历史攒多了只能进设置清，太绕） */
+    ring.onItemLongPressed = ^(JBSQuickAction *a) {
+        typeof(self) s = weak;
+        if (!s) return;
+        if ([a.identifier isEqualToString:@"screenshot"]) {
+            JBSQuickAction *region = nil;
+            for (JBSQuickAction *x in actions) {
+                if ([x.identifier isEqualToString:@"region"]) { region = x; break; }
+            }
+            if (!region) {
+                JBSQuickLog(@"环：长按截屏——区域截屏没启用");
+                JBSHapticNotify(NO);
+                [s dismissRing];
+                return;
+            }
+            JBSQuickLog(@"环：长按截屏 -> 区域截屏");
+            [s dismissRingCompletion:^{
+                JBSHapticNotify(YES);
+                JBSRunQuickAction(region);
+            }];
+            return;
+        }
+        if ([a.identifier isEqualToString:@"clipboard"]) {
+            JBSQuickLog(@"环：长按剪贴板 -> 清空历史");
+            [s dismissRingCompletion:^{
+                [JBSClipStore.shared clearAll];
+                JBSHapticNotify(YES);
+                JBSQuickLog(@"环：剪贴板历史已清空");
+            }];
+            return;
+        }
+        JBSQuickLog(@"环：长按 %@ 没有副动作", a.identifier);
+        [s dismissRing];
+    };
 
     UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
     /* 比短柄高，比系统 alert 低 —— 这样"允许粘贴"这类系统提示会盖在环上面 */
@@ -933,9 +969,9 @@ static BOOL JBSDeviceLocked(void) {
     [UIView animateWithDuration:0.001 animations:^{ ring.alpha = 1.0; } completion:^(BOOL f) {
         [ring revealWithProgress:1.0];
     }];
-    UIImpactFeedbackGenerator *fb =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [fb impactOccurred];
+    /* 展开即读一次系统状态：手电开着、已静音、正在录屏那几行会亮起来 */
+    [ring refreshActiveStates];
+    JBSHapticImpact(0);
     JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
                 (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");
 }

@@ -129,6 +129,10 @@ static void JBSAlert(NSString *title, NSString *text) {
     } @catch (NSException *e) {}
 }
 
+/* 手电开关状态：以前是 handler 里的局部 static，面板拿不到，
+ * 没法在图标上标"已开"。提到文件级，供 JBSActionIsOn 查询。 */
+static BOOL gJBSTorchOn = NO;
+
 BOOL JBSRunQuickAction(JBSQuickAction *action) {
     if (!action) return NO;
     if (action.handler) {
@@ -849,8 +853,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
              * 的 flashlightLevel 回读也是 0.00。所以"读状态再取反"必然永远算成
              * "要开"，表现就是能打开、关不掉。
              * 现在改成：点一下取反一次，两路控制器都按目标值下发。 */
-            static BOOL on = NO;
-            BOOL want = !on;
+            BOOL want = !gJBSTorchOn;
             BOOL avOK = NO, sbOK = NO;
 
             /* 1) AVFlashlight：AVFoundation 私有类，直接和闪光灯服务说话 */
@@ -904,7 +907,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                 }
             }
 
-            on = want;
+            gJBSTorchOn = want;
             JBSQuickLog(@"手电：切换 -> %@（av=%d sb=%d）", want ? @"开" : @"关", avOK, sbOK);
             if (!avOK && !sbOK) {
                 JBSAlert(@"手电筒", @"系统两路手电接口都没接受，可能被别的开关占用");
@@ -983,4 +986,20 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
     }
 
     return out;
+}
+
+/* 当前某个动作是不是"开着"。面板据此把对应那行点亮，
+ * 用户一眼就能看出手电开着、已静音、正在录屏。 */
+BOOL JBSActionIsOn(NSString *ident) {
+    if (!ident.length) return NO;
+    if ([ident isEqualToString:@"torch"]) return gJBSTorchOn;
+    if ([ident isEqualToString:@"mute"]) {
+        float v = 0;
+        if (!JBSSystemRingVolume(&v)) return NO;
+        return v <= 0.01f;
+    }
+    if ([ident isEqualToString:@"record"]) {
+        @try { return JBScreenRecorder.shared.isRecording; } @catch (id e) { return NO; }
+    }
+    return NO;
 }

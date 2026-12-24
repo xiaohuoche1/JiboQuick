@@ -15,6 +15,11 @@ extern NSString *const kJBSQuickDomain;
 /* 偏好读取。两个组件都要用，所以放在公共头里而不是各自的 .m 里做 static ——
  * 同名 static 函数在两个翻译单元里各写一份，改规则时必然漏掉一个。 */
 CGFloat JBSQuickPrefDouble(NSString *key, CGFloat fallback);
+/* 动作是否处于开启状态：torch / mute / record，其余返回 NO */
+BOOL JBSActionIsOn(NSString *ident);
+/* 0=light 1=medium 2=heavy；受 HapticEnabled 开关控制 */
+void JBSHapticImpact(int style);
+void JBSHapticNotify(BOOL ok);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
 NSString * _Nullable JBSQuickPrefString(NSString *key, NSString * _Nullable fallback);
