@@ -943,6 +943,64 @@ void JBSWarmCustomTargets(void) {
     });
 }
 
+/* 只查缓存，绝不枚举：面板建行时在主线程调用。 */
+NSString *JBSKnownBundleIdForName(NSString *target) {
+    if (!target.length) return nil;
+    return JBSCachedBundleId(target);
+}
+
+/* App 真实图标：LSApplicationProxy 的 iconData 直接给 PNG，
+ * 比自己翻 AppIcon60x60 那套 Asset Catalog 稳，也不用管 @2x/@3x。
+ * 取到的图按 bundle id 缓存 —— 面板每次呼出都要建行，不能每次都读盘。 */
+UIImage *JBSAppIconImage(NSString *bid) {
+    if (!bid.length) return nil;
+    static NSMutableDictionary<NSString *, UIImage *> *cache;
+    static NSMutableSet<NSString *> *missed;
+    UIImage *hit = cache[bid];
+    if (hit) return hit;
+    if ([missed containsObject:bid]) return nil;
+
+    UIImage *img = nil;
+    Class proxyCls = NSClassFromString(@"LSApplicationProxy");
+    if (proxyCls) {
+        SEL pf = NSSelectorFromString(@"applicationProxyForIdentifier:");
+        if ([proxyCls respondsToSelector:pf]) {
+            id proxy = nil;
+            @try { proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, pf, bid); } @catch (id e) { proxy = nil; }
+            if (proxy) {
+                SEL one = NSSelectorFromString(@"iconDataForVariant:");
+                if ([proxy respondsToSelector:one]) {
+                    /* 0 和 2 是 iOS 里最常用的两个变体号，取到哪个算哪个 */
+                    for (unsigned int v = 0; v <= 2 && !img; v += 2) {
+                        NSData *d = nil;
+                        @try { d = ((id (*)(id, SEL, unsigned int))objc_msgSend)(proxy, one, v); }
+                        @catch (id e) { d = nil; }
+                        if ([d isKindOfClass:NSData.class] && d.length) img = [UIImage imageWithData:d];
+                    }
+                }
+            }
+        }
+    }
+
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    if (!missed) missed = [NSMutableSet set];
+    if (img) cache[bid] = img;
+    else [missed addObject:bid];
+    return img;
+}
+
+/* 自定义槽这一行该显示什么图标：填的是 App（bundle id 或已解析过的显示名）就
+ * 用它的真实图标，链接/快捷指令/解析不到就返回 nil，交回 "定" 字兜底。 */
+UIImage *JBSAppIconForCustomSlot(NSString *ident) {
+    NSString *key = [ident isEqualToString:@"custom1"] ? @"Custom1Target" : @"Custom2Target";
+    NSString *t = JBSQuickPrefString(key, @"");
+    t = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!t.length || [t containsString:@"://"]) return nil;
+    NSString *bid = [t containsString:@"."] ? t : JBSKnownBundleIdForName(t);
+    if (!bid.length) return nil;
+    return JBSAppIconImage(bid);
+}
+
 /* 慢路径：只在后台队列上跑。 */
 static NSString *JBSResolveBundleIdSlow(NSString *target) {
     if (!target.length) return nil;

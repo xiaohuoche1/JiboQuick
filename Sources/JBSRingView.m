@@ -225,6 +225,20 @@ static void JBSBuildPlateTexture(UIView *plate) {
             UIImage *img = [UIImage systemImageNamed:action.symbol];
             if (img) _glyph.image = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         }
+        /* 自定义槽填的是 App：直接用它的真实图标，别让"定"字顶着。
+         * 是原色图，所以不参与 tint，圆角依旧 5pt 像桌面图标。 */
+        if ([action.identifier hasPrefix:@"custom"]) {
+            UIImage *appIcon = JBSAppIconForCustomSlot(action.identifier);
+            if (appIcon) {
+                _glyph.image = [appIcon imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+                _glyph.contentMode = UIViewContentModeScaleAspectFill;
+                _glyph.clipsToBounds = YES;
+                _glyph.layer.cornerRadius = 5.0;
+                _glyph.layer.cornerCurve = kCACornerCurveContinuous;
+                /* 有真图标就不需要再画回退汉字 */
+                _fallbackLabel.hidden = YES;
+            }
+        }
 
         CGFloat textX = iconX + iconSide + 10.0;
         CGFloat titleW = rowW - textX - 12.0;
