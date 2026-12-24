@@ -1,0 +1,5 @@
+$ deb_io.extract packages/com.jiboteng.quick_1.3.65_iphoneos-arm64e.deb -> /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpxehtm9kb
+moved JiboQuickPrefs.dylib -> bundle/JiboQuickPrefs
+control rewritten: Architecture=iphoneos-arm64e
+$ deb_io.build /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpxehtm9kb -> dist/JiboQuick_1.3.65_roothide.deb
+OK dist/JiboQuick_1.3.65_roothide.deb (653920 bytes)
