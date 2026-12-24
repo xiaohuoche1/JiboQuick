@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.59"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.60"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -42,6 +42,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"没有本地码图时才去调微信收款码页面"]},
         @{@"v": @"1.3.59", @"n": @[@"扫一扫 / 付款码 / 收款码 三行行尾常显「长按支付宝」",
                                   @"长按触发统一走副动作，触点震动与日志都打了点"]},
+        @{@"v": @"1.3.60", @"n": @[@"面板新增音量、亮度两条滑条，在轨道上左右拖即可",
+                                  @"百分比数字压在轨道正中间，跟着拖动实时变",
+                                  @"手电、静音、录屏、剪贴板四行行尾显示当前状态"]},
     ];
 }
 

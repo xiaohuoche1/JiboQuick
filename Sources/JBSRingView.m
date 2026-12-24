@@ -1,6 +1,7 @@
 #import "JBSRingView.h"
 #import "JBSQuick.h"
 #import "JBSActions.h"
+#import "JBSClipStore.h"
 #import "../Core/JBSRingGeometry.h"
 #include <math.h>
 
@@ -58,6 +59,24 @@ static NSString *hintForAction(NSString *ident) {
     if (!JBSQuickPrefBool(@"ShowHoldHint", NO)) return nil;
     if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
     if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
+    return nil;
+}
+
+/* 滑条行：音量 / 亮度。这两行靠拖动，不靠点/长按。 */
+static BOOL isSliderIdent(NSString *ident) {
+    return [ident isEqualToString:@"volume"] || [ident isEqualToString:@"brightness"];
+}
+
+/* 行内实时状态文字。读不到的（比如这台机器没有录屏服务）就返回 nil，
+ * 宁可那一行空着，也不要写个猜的上去。 */
+static NSString *statusForAction(NSString *ident) {
+    if ([ident isEqualToString:@"torch"]) return JBSTorchIsOn() ? @"开" : @"关";
+    if ([ident isEqualToString:@"mute"]) return JBSSilentIsOn() ? @"已静音" : @"响铃";
+    if ([ident isEqualToString:@"record"]) return JBSRecordingIsOn() ? @"录制中" : nil;
+    if ([ident isEqualToString:@"clipboard"]) {
+        NSInteger n = [JBSClipStore shared].count;
+        return n > 0 ? [NSString stringWithFormat:@"%ld 条", (long)n] : nil;
+    }
     return nil;
 }
 
@@ -182,6 +201,14 @@ static void JBSBuildPlateTexture(UIView *plate) {
 @property(nonatomic, strong) UIView *activeDot;
 /* 行尾的操作提示，例如截屏那行的"长按区域"：副动作不写出来没人会去长按。 */
 @property(nonatomic, strong) UILabel *hintLabel;
+/* 行内实时状态：手电「开/关」、静音「已静音」、录屏「录制中」、剪贴板「12 条」。
+ * 和 hint 抢同一块行尾位置，所以两类不会同时出现在一行上。 */
+@property(nonatomic, strong) UILabel *statusLabel;
+/* 滑条行（音量 / 亮度）：整行右侧是一根胶囊，中间压百分比数字，左右拖即调。 */
+@property(nonatomic) BOOL sliderRow;
+@property(nonatomic, strong) UIView *sliderTrack;
+@property(nonatomic, strong) UIView *sliderFill;
+@property(nonatomic, strong) UILabel *sliderValue;
 /* CF 主题行尾那个青色小方块（游戏列表右侧的执行按钮视觉） */
 @property(nonatomic, strong) UIView *cfChip;
 @property(nonatomic) NSInteger themeIndex;
@@ -320,6 +347,68 @@ static void JBSBuildPlateTexture(UIView *plate) {
         _cfChip.userInteractionEnabled = NO;
         [self addSubview:_cfChip];
 
+        /* 行内实时状态：和行尾提示共用位置。手电/静音/录屏/剪贴板这几行才有，
+         * 面板展开时 refreshActiveStates 会写一次，之后不再动。 */
+        if (!isSliderIdent(action.identifier) && !hint.length) {
+            _statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+            _statusLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+            _statusLabel.textColor = JBSThemeRowHint(0);
+            _statusLabel.textAlignment = NSTextAlignmentRight;
+            _statusLabel.hidden = YES;
+            _statusLabel.userInteractionEnabled = NO;
+            [self addSubview:_statusLabel];
+        }
+
+        /* 滑条行：音量 / 亮度。
+         * 结构是「图标 + 一根胶囊轨道」，百分比数字压在轨道正中间 ——
+         * 用户明确要求数字放中间，所以不占用行尾，数字跟着轨道走。
+         * 点这一行什么都不做，只有左右拖动才改值（点一下直接跳到 100% 太意外）。 */
+        if (isSliderIdent(action.identifier)) {
+            _sliderRow = YES;
+            _titleLabel.hidden = YES;
+            _hintLabel.hidden = YES;
+            _activeDot.hidden = YES;
+            _cfChip.hidden = YES;
+            CGFloat trackX = 42.0;
+            CGFloat trackW = rowW - trackX - 12.0;
+            CGFloat trackH = rowH - 16.0;
+            if (trackH > 22.0) trackH = 22.0;
+            if (trackH < 12.0) trackH = 12.0;
+            _sliderTrack = [[UIView alloc] initWithFrame:CGRectMake(trackX, (rowH - trackH) * 0.5,
+                                                                    trackW, trackH)];
+            _sliderTrack.backgroundColor = [UIColor colorWithWhite:1 alpha:0.16];
+            _sliderTrack.layer.cornerRadius = trackH * 0.5;
+            _sliderTrack.layer.cornerCurve = kCACornerCurveContinuous;
+            _sliderTrack.clipsToBounds = YES;
+            _sliderTrack.userInteractionEnabled = NO;
+            [self addSubview:_sliderTrack];
+
+            _sliderFill = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, trackH)];
+            _sliderFill.backgroundColor = JBSAccentColor();
+            _sliderFill.userInteractionEnabled = NO;
+            [_sliderTrack addSubview:_sliderFill];
+
+            _sliderValue = [[UILabel alloc] initWithFrame:_sliderTrack.bounds];
+            _sliderValue.textAlignment = NSTextAlignmentCenter;
+            /* 等宽数字：拖动时数字宽度不跳，读数不抖 */
+            _sliderValue.font = [UIFont monospacedDigitSystemFontOfSize:10.5
+                                                                weight:UIFontWeightSemibold];
+            _sliderValue.textColor = [UIColor colorWithWhite:1 alpha:0.96];
+            _sliderValue.layer.shadowColor = UIColor.blackColor.CGColor;
+            _sliderValue.layer.shadowOpacity = 0.8;
+            _sliderValue.layer.shadowRadius = 1.0;
+            _sliderValue.layer.shadowOffset = CGSizeMake(0, 0.5);
+            _sliderValue.text = @"--%";
+            _sliderValue.userInteractionEnabled = NO;
+            [_sliderTrack addSubview:_sliderValue];
+
+            UIPanGestureRecognizer *pan =
+                [[UIPanGestureRecognizer alloc] initWithTarget:self
+                                                        action:@selector(handleSliderPan:)];
+            pan.maximumNumberOfTouches = 1;
+            [self addGestureRecognizer:pan];
+        }
+
         self.accessibilityFrame = UIAccessibilityConvertFrameToScreenCoordinates(self.bounds, self);
     }
     return self;
@@ -332,6 +421,80 @@ static void JBSBuildPlateTexture(UIView *plate) {
     _glyph.alpha = active ? 1.0 : 0.86;
 }
 
+#pragma mark - 滑条行
+
+/* 把值落到轨道上；notify=YES 时才写系统（拖动过程中写，刷新时只画不写）。 */
+- (void)applySliderValue:(CGFloat)v notify:(BOOL)notify {
+    if (!_sliderRow) return;
+    if (!isfinite(v)) v = 0;
+    v = MAX(0.0, MIN(1.0, v));
+    CGFloat w = CGRectGetWidth(_sliderTrack.frame) * v;
+    CGRect f = _sliderFill.frame;
+    f.size.width = w;
+    _sliderFill.frame = f;
+    /* 数字始终居中（用户要的位置），不跟滑块跑 */
+    _sliderValue.text = [NSString stringWithFormat:@"%ld%%", (long)lround(v * 100.0)];
+    if (!notify) return;
+    if ([_action.identifier isEqualToString:@"volume"]) {
+        JBSVolumeSet((float)v);
+    } else {
+        JBSBrightnessSet((float)v);
+    }
+}
+
+- (void)handleSliderPan:(UIPanGestureRecognizer *)g {
+    if (!_sliderRow || !_sliderTrack) return;
+    CGPoint p = [g locationInView:self];
+    CGFloat x0 = CGRectGetMinX(_sliderTrack.frame);
+    CGFloat w = CGRectGetWidth(_sliderTrack.frame);
+    if (w <= 1.0) return;
+    CGFloat v = (p.x - x0) / w;
+    /* 首尾各留一点"死区"：手指滑到最边上正好是 0% / 100%，不会差一档 */
+    [self applySliderValue:v notify:YES];
+    if (g.state == UIGestureRecognizerStateBegan) {
+        JBSHapticImpact(1);
+        JBSQuickLog(@"滑条：开始拖 %@", _action.identifier);
+    } else if (g.state == UIGestureRecognizerStateEnded ||
+               g.state == UIGestureRecognizerStateCancelled) {
+        JBSHapticImpact(2);
+        JBSQuickLog(@"滑条：%@ 落到 %@",
+                    _action.identifier,
+                    [NSString stringWithFormat:@"%ld%%", (long)lround(MAX(0.0, MIN(1.0, v)) * 100.0)]);
+    }
+}
+
+/* 面板展开时刷一次：滑条读数 + 行尾状态文字。 */
+- (void)refreshLiveValue {
+    if (_sliderRow) {
+        float v = 0;
+        BOOL ok = YES;
+        if ([_action.identifier isEqualToString:@"volume"]) {
+            ok = JBSVolumeGet(&v);
+        } else {
+            v = JBSBrightnessGet();
+        }
+        if (!ok) {
+            /* 读不到就把轨道画空、数字写成 --%，别假装知道当前音量 */
+            _sliderFill.frame = CGRectMake(0, 0, 0, CGRectGetHeight(_sliderTrack.frame));
+            _sliderValue.text = @"--%";
+            return;
+        }
+        [self applySliderValue:v notify:NO];
+        return;
+    }
+    if (!_statusLabel) return;
+    NSString *st = statusForAction(_action.identifier);
+    _statusLabel.text = st;
+    _statusLabel.hidden = (st.length == 0);
+    if (st.length) {
+        CGSize ss = [st sizeWithAttributes:@{NSFontAttributeName: _statusLabel.font}];
+        CGFloat rightGap = (_themeIndex == 8) ? 20.0 : 14.0;
+        _statusLabel.frame = CGRectMake(self.bounds.size.width - ss.width - rightGap,
+                                        (self.bounds.size.height - 14.0) * 0.5,
+                                        ss.width + 2.0, 14.0);
+    }
+}
+
 /* 面板主题落到这一行：字色、图标色、提示色、高亮色、圆角、CF 的小方块。 */
 - (void)applyPanelTheme:(NSInteger)t {
     _themeIndex = t;
@@ -340,6 +503,13 @@ static void JBSBuildPlateTexture(UIView *plate) {
     _fallbackLabel.textColor = title;
     _glyph.tintColor = title;
     _hintLabel.textColor = JBSThemeRowHint(t);
+    if (_statusLabel) _statusLabel.textColor = JBSThemeRowHint(t);
+    /* 滑条：轨道底色和填充色都跟主题走，CF 那款用它的青 */
+    if (_sliderTrack) {
+        _sliderTrack.backgroundColor = (t == 8) ? JBSRGB(11, 74, 102, 0.55)
+                                                : [UIColor colorWithWhite:1 alpha:0.16];
+        _sliderFill.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
+    }
     _activeDot.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
     _bubble.layer.cornerRadius = JBSThemeRowRadius(t);
     /* CF 整行压红，左侧那条竖线就不要了，不然红底上再叠一条青线很脏 */
@@ -353,7 +523,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
         _fallbackLabel.layer.shadowOpacity = 0.9;
         _fallbackLabel.layer.shadowRadius = 0.0;
         _fallbackLabel.layer.shadowOffset = CGSizeMake(0, 1);
-        _cfChip.hidden = NO;
+        _cfChip.hidden = _sliderRow;
         /* 给小方块让位，行尾提示往左挪 */
         if (_hintLabel) {
             CGFloat w = _hintLabel.bounds.size.width;
@@ -807,6 +977,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
 - (void)refreshActiveStates {
     for (JBSRingItemView *iv in self.itemViews) {
         [iv setActiveState:JBSActionIsOn(iv.action.identifier)];
+        /* 滑条读数、手电开/关、静音状态、剪贴板条数 —— 面板一展开就得是对的 */
+        [iv refreshLiveValue];
     }
 }
 
@@ -817,6 +989,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
     UIView *hit = [self itemViewAtPoint:p];
     if (!hit) return;
     JBSRingItemView *iv = (JBSRingItemView *)hit;
+    if (iv.sliderRow) return;   /* 滑条行只有拖动，长按不算副动作 */
     NSUInteger idx = [self.itemViews indexOfObject:iv];
     if (idx != NSNotFound) [self setHighlightedIndex:(NSInteger)idx];
     JBSQuickLog(@"环：长按 %@", iv.action.identifier);
@@ -849,6 +1022,12 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
 - (void)itemTapped:(JBSRingItemView *)iv {
     if (!self.tapSelectEnabled) return;
+    /* 滑条行：点它什么都不做，也不收面板 —— 手指是按下去准备拖的，
+     * 这时把面板收掉会让人以为"点一下就没了"。 */
+    if (iv.sliderRow) {
+        JBSQuickLog(@"环：点了滑条行 %@，不执行动作", iv.action.identifier);
+        return;
+    }
     NSUInteger found = [self.itemViews indexOfObject:iv];
     if (found == NSNotFound) return;
     NSInteger idx = (NSInteger)found;

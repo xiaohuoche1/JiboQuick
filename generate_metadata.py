@@ -92,12 +92,17 @@ ROOT_ITEMS = [
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
+                   '最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，'
+                   '轨道正中间显示百分比；点一下不会跳到头，只有拖动才改。'
+                   '音量改的是媒体音量（和控制中心那根一样），不影响铃声和静音开关。'
                    '扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。'
                    '三个双入口动作：扫一扫、付款码、收款码——点=主用那家，长按=支付宝，'
                    '行尾的「长按支付宝」是常显的，不然没人知道还有长按。'
                    '另外两个长按：剪贴板长按清空历史、截屏长按框选区域；'
                    '这两行的行尾小字默认不显示，想让它出现就打开下面这一项。'},
     b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': False}),
+    b({'label': '音量滑条（轨道上左右拖）', 'key': 'ActionVolume', 'default': True}),
+    b({'label': '亮度滑条（轨道上左右拖）', 'key': 'ActionBrightness', 'default': True}),
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
     b({'label': '付款码（微信 / 支付宝）', 'key': 'ActionPay', 'default': True}),
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),

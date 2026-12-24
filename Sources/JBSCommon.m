@@ -160,6 +160,8 @@ void JBSQuickSeedDefaults(void) {
         {"RingRadius",         @86},
         {"RingItemDiameter",   @46},
         {"RevealThreshold",    @28},
+        {"ActionVolume",       @YES},
+        {"ActionBrightness",   @YES},
         {"ActionScan",         @YES},
         {"ActionPay",          @YES},
         {"ActionTransit",      @YES},

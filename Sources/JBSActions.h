@@ -27,6 +27,20 @@ UIImage * _Nullable JBSAppIconForCustomSlot(NSString *ident);
 /* 默认动作集，受偏好开关过滤。 */
 NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void);
 
+/* ---- 面板里的滑条：音量 / 亮度 ----
+ * 音量走 AVSystemController 的 "Audio/Video" 通道（和控制中心那根条是同一份
+ * 系统状态）；亮度读写 UIScreen.brightness。读不到就返回 NO，行视图据此
+ * 决定要不要把滑条画成有值的样子。 */
+BOOL JBSVolumeGet(float *out);
+BOOL JBSVolumeSet(float v);
+float JBSBrightnessGet(void);
+void JBSBrightnessSet(float v);
+
+/* 行内实时状态：给手电/静音/录屏那几行在行尾写"开/已静音/录制中"。 */
+BOOL JBSTorchIsOn(void);
+BOOL JBSSilentIsOn(void);
+BOOL JBSRecordingIsOn(void);
+
 NS_ASSUME_NONNULL_END
 
 #endif /* JBS_ACTIONS_H */

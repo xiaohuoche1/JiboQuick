@@ -1554,6 +1554,24 @@ static JBSQuickAction *JBSMakeURL(NSString *ident, NSString *title, NSString *sy
 NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
     NSMutableArray<JBSQuickAction *> *out = [NSMutableArray array];
 
+    /* 0. 音量 / 亮度滑条 —— 放在最上面，手指刚呼出就够得到。
+     * 这两行不是普通动作：点它不发任何请求（点一下就跳到 100% 会吓人），
+     * 由行视图自己在轨道上左右拖动直接写系统，轨道中间显示百分比。 */
+    if (JBSQuickPrefBool(@"ActionVolume", YES)) {
+        JBSQuickAction *vol = [JBSQuickAction actionWithIdentifier:@"volume"
+                                                             title:@"音量"
+                                                            symbol:@"speaker.wave.2.fill"];
+        vol.fallback = @"音";
+        [out addObject:vol];
+    }
+    if (JBSQuickPrefBool(@"ActionBrightness", YES)) {
+        JBSQuickAction *br = [JBSQuickAction actionWithIdentifier:@"brightness"
+                                                            title:@"亮度"
+                                                           symbol:@"sun.max.fill"];
+        br.fallback = @"亮";
+        [out addObject:br];
+    }
+
     /* 1. 扫码 —— 国内最高频。微信排第一，支付宝兜底。
      * 微信 8.0.8x 上 weixin://dl/scan 会打开微信但落到"对不起，当前页面无法访问"
      * 的错误页（真机反馈），所以 weixin://scanqrcode 放第一位，它才是直开扫一扫。
@@ -1856,3 +1874,73 @@ BOOL JBSActionIsOn(NSString *ident) {
     }
     return NO;
 }
+
+#pragma mark - 面板滑条：音量 / 亮度
+
+/* 媒体音量：AVSystemController 的 "Audio/Video" 通道。
+ * 铃声通道是给「静音」动作用的，两条互不影响 —— 拖音量条不该把铃声也拽下来。 */
+BOOL JBSVolumeGet(float *out) {
+    if (!out) return NO;
+    id c = JBSSystemController();
+    if (!c) return NO;
+    SEL s = NSSelectorFromString(@"getVolume:forCategory:");
+    if (![c respondsToSelector:s]) {
+        JBSQuickLog(@"滑条：AVSystemController 没有 getVolume:forCategory:");
+        return NO;
+    }
+    float v = -1;
+    @try {
+        BOOL ok = ((BOOL (*)(id, SEL, float *, id))objc_msgSend)(c, s, &v, @"Audio/Video");
+        if (ok && v >= 0) { *out = v; return YES; }
+    } @catch (id e) {
+        JBSQuickLog(@"滑条：读音量抛异常 %@", e);
+    }
+    return NO;
+}
+
+BOOL JBSVolumeSet(float v) {
+    if (v < 0) v = 0;
+    if (v > 1) v = 1;
+    id c = JBSSystemController();
+    if (!c) return NO;
+    SEL s = NSSelectorFromString(@"setVolumeTo:forCategory:");
+    if (![c respondsToSelector:s]) {
+        JBSQuickLog(@"滑条：AVSystemController 没有 setVolumeTo:forCategory:");
+        return NO;
+    }
+    @try {
+        BOOL ok = ((BOOL (*)(id, SEL, float, id))objc_msgSend)(c, s, v, @"Audio/Video");
+        return ok;
+    } @catch (id e) {
+        JBSQuickLog(@"滑条：写音量抛异常 %@", e);
+        return NO;
+    }
+}
+
+/* 亮度：UIScreen.brightness 在 SpringBoard 进程里读写的就是系统亮度，改完
+ * 控制中心的亮度条也同步。必须主线程写 —— 调用方（行视图拖动手势）本来就在主线程。 */
+float JBSBrightnessGet(void) {
+    return (float)UIScreen.mainScreen.brightness;
+}
+
+void JBSBrightnessSet(float v) {
+    if (v < 0) v = 0;
+    if (v > 1) v = 1;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIScreen.mainScreen.brightness = v;
+        });
+        return;
+    }
+    UIScreen.mainScreen.brightness = v;
+}
+
+BOOL JBSTorchIsOn(void) { return gJBSTorchOn; }
+
+BOOL JBSSilentIsOn(void) {
+    float v = 0;
+    if (!JBSSystemRingVolume(&v)) return NO;
+    return v <= 0.01f;
+}
+
+BOOL JBSRecordingIsOn(void) { return gJBSRecordingOn; }
