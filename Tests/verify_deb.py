@@ -7,7 +7,7 @@
   3) 主库和设置页都是 arm64 + arm64e 双切片
   4) 部署目标 = iOS 15.0
   5) 依赖里没有 libroothide / Preferences.framework
-  6) 注入过滤器只有 com.apple.springboard
+  6) 注入过滤器：主库只有 com.apple.springboard，微信组件只有 com.tencent.xin
   7) 设置 bundle 的 Root.plist / Info.plist / 图标齐全且尺寸正确
   8) 设置页可执行文件在 bundle 内、不在 DynamicLibraries、且可执行位已设
 """
@@ -181,7 +181,15 @@ def verify(deb_path, scheme):
 
         # ---- 3/4/5) 二进制
         binaries = []
-        for binary in [dylib, panel]:
+        # 微信侧小组件：收款码直达要靠它，掉了就是功能静默失效
+        wx_dylib = lib / 'JiboQuickWX.dylib'
+        wx_plist = lib / 'JiboQuickWX.plist'
+        for f in [wx_dylib, wx_plist]:
+            assert f.is_file(), f'missing {f.relative_to(root)}'
+        assert plistlib.loads(wx_plist.read_bytes()) == \
+            {'Filter': {'Bundles': ['com.tencent.xin']}}, 'WeChat filter must be com.tencent.xin only'
+
+        for binary in [dylib, panel, wx_dylib]:
             assert os.stat(binary).st_mode & 0o111, f'{binary.name} not executable'
             slices = run('lipo', '-archs', str(binary)).split()
             assert set(slices) == {'arm64', 'arm64e'}, \

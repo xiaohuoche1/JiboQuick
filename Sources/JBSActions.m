@@ -1620,10 +1620,28 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         qr.altSchemes = @[@"alipays://platformapi/startapp?appId=20000123",
                           @"alipayqr://platformapi/startapp?appId=20000123"];
         /* 点了先看有没有本地码图：有就直接铺在屏幕上给客人扫，
-         * 一分钱不依赖微信版本，也不用等它冷启动。没有才走 scheme。 */
+         * 一分钱不依赖微信版本，也不用等它冷启动。
+         * 没有本地码图就走微信收款码直达：收款码在微信里没有独立 scheme
+         * （weixin:// 全表 326 条已逐个核实，dl/myqr、receivecode 都不存在），
+         * 只能从「收付款」页点「收款」进去。所以这里请注入微信进程的
+         * JiboQuickWX 替用户点那一下；它没生效时用户就停在收付款页，点一下即可。
+         * 先投递请求再拉起微信：冷启动通知会丢，因此同时写一个待处理标记，
+         * 微信侧 dylib 起来 6 秒内看到它也会照做。 */
         qr.handler = ^{
             if (JBSShowMyQRImage()) return;
-            JBSOpenSchemes(@[@"weixin://widget/myqr", @"weixin://dl/myqr"], @"myqr");
+            double now = NSDate.date.timeIntervalSince1970;
+            CFPreferencesSetAppValue(CFSTR("WXPendingReceive"),
+                                     (__bridge CFStringRef)[NSString stringWithFormat:@"%.3f", now],
+                                     CFSTR("com.jiboteng.quick"));
+            CFPreferencesAppSynchronize(CFSTR("com.jiboteng.quick"));
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                CFSTR("com.jiboteng.quick.wxreceive"),
+                                                NULL, NULL, true);
+            JBSQuickLog(@"收款码：已请微信侧直达收款码");
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                JBSOpenSchemes(@[@"weixin://dl/offlinepay"], @"myqr");
+            });
         };
         qr.fallback = @"收";
         [out addObject:qr];

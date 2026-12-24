@@ -314,13 +314,13 @@
 		</dict>
 		<dict>
 			<key>label</key>
-			<string>收款码（点=本地码图/微信，长按=支付宝）</string>
+			<string>收款码（点=本地码图/微信直达，长按=支付宝）</string>
 			<key>key</key>
 			<string>ActionMyQR</string>
 			<key>default</key>
 			<false/>
 			<key>hint</key>
-			<string>把收款码图片（微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存图片）用 Filza 放进 /var/mobile/Library/JiboQuick/，命名 myqr.png。放好后点「收款码」直接全屏亮出这张图给客人扫，不打开微信、不受微信版本影响；没有这张图才去调微信的收款码页面。长按一律是支付宝收款码。</string>
+			<string>把收款码图片（微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存图片）用 Filza 放进 /var/mobile/Library/JiboQuick/，命名 myqr.png。放好后点「收款码」直接全屏亮出这张图给客人扫，不打开微信、不受微信版本影响。没有这张图时自动打开微信「收付款」并替你点「收款」，一步到收款码；微信版本对不上就停在收付款页，点一下「收款」即可。长按一律是支付宝收款码。</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>defaults</key>

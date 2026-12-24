@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.68"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.69"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -76,6 +76,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.68", @"n": @[@"修点开长截图后桌面直接重启：采集画面原来走 Metal 取图，在 SpringBoard 里会把进程带崩",
                                   @"改成纯 CPU 拷贝像素再拼，不碰 GPU，稳定优先",
                                   @"采集帧的像素在回调里就拷完，不在别的队列上用已经回收的缓冲区"]},
+        @{@"v": @"1.3.69", @"n": @[@"「收款码」接上微信直达：点一下自动进微信收款码页，不再停在「我的二维码」",
+                                  @"新增一个只注入微信的小组件（JiboQuickWX），替你点那次「收款」，不改微信任何界面",
+                                  @"微信版本对不上时自动停在「收付款」页，点一下「收款」即可，不会卡住",
+                                  @"有本地码图（myqr.png）时仍然优先亮图，不打开微信"]},
     ];
 }
 

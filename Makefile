@@ -45,6 +45,15 @@ JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation
 JiboPaste_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
                    -Wno-unused-parameter -Wno-deprecated-declarations
 
+# ---- 微信侧：收款码直达（注入 com.tencent.xin，只听一条通知 + 页内点一次） ----
+# 微信没有收款码 scheme，收款码只能进「收付款」页点「收款」。
+# 这个 dylib 让那次点击由插件替用户完成，所以必须注入微信进程。
+TWEAK_NAME += JiboQuickWX
+JiboQuickWX_FILES = Sources/JBSWeChatReceive.m
+JiboQuickWX_FRAMEWORKS = Foundation UIKit CoreFoundation
+JiboQuickWX_CFLAGS = -fobjc-arc -fobjc-exceptions \
+                     -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations
+
 # ---- 设置页：真正的 PreferenceBundle 可执行文件 ----
 # 和 JiboSplit 同一套做法：按 tweak 编译，staging 后把 dylib 搬进 bundle
 # 改名成 JiboQuickPrefs，并删掉注入副本 —— 设置包里只有一个自包含的 Mach-O。
