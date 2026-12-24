@@ -74,12 +74,15 @@ ROOT_ITEMS = [
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
      'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。'
-                   '36～60 都是实际生效的厚度，往左更紧凑、往右更好点。'},
+                   '36～60 都是实际生效的厚度，往左更紧凑、往右更好点。'
+                   '「面板主题」有 9 款：深色玻璃 / 液态玻璃 / 纯黑 OLED / 浅色磨砂 / '
+                   '跟随短柄色 / 霓虹描边 / 日落琥珀 / 雾紫星夜 / 穿越火线怀旧频道。'},
     {'cell': 'PSSliderCell', 'label': '行高', 'action': 'rowHeightSlider',
      'key': 'RingItemDiameter', 'min': 36, 'max': 60, 'default': 46, 'step': 1,
      'defaults': DOMAIN},
     b({'label': '震动反馈', 'key': 'HapticEnabled', 'default': True}),
     b({'label': '面板居中显示（横屏 / iPad 用）', 'key': 'PanelCentered', 'default': False}),
+    {'cell': 'PSButtonCell', 'label': '面板主题', 'action': 'pickPanelTheme'},
     {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',

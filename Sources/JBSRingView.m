@@ -51,6 +51,112 @@ static NSString *hintForAction(NSString *ident) {
     return nil;
 }
 
+
+#pragma mark - 面板主题
+
+/* 面板主题：设置页「面板主题」写 PanelTheme（0…8）。面板的底、描边、阴影、
+ * 行文字、行尾提示、高亮色全部从这里取，不再各处硬编码颜色。
+ * 8 = 穿越火线怀旧频道：钢板菱形纹底 + 整行红高亮 + 行尾青方块，
+ * 照 CF 频道列表那张图的配色做（深灰钢面 / 亮灰分隔线 / 米白描边字 / 青按钮）。 */
+static NSInteger JBSPanelThemeIndex(void) {
+    NSInteger t = JBSQuickPrefInt(@"PanelTheme", 0);
+    if (t < 0 || t > 8) t = 0;
+    return t;
+}
+
+static UIColor *JBSRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    return [UIColor colorWithRed:r / 255.0 green:g / 255.0 blue:b / 255.0 alpha:a];
+}
+
+static UIColor *JBSPanelThemeFill(NSInteger t) {
+    switch (t) {
+        case 1:  return JBSRGB(214, 230, 255, 0.30);                  /* 液态玻璃 */
+        case 2:  return JBSRGB(0, 0, 0, 1.0);                         /* 纯黑 OLED */
+        case 3:  return JBSRGB(252, 252, 255, 0.94);                  /* 浅色磨砂 */
+        case 4:  return [JBSAccentColor() colorWithAlphaComponent:0.90]; /* 跟随短柄色 */
+        case 5:  return JBSRGB(8, 8, 14, 0.95);                       /* 霓虹描边 */
+        case 6:  return JBSRGB(38, 22, 16, 0.88);                     /* 日落琥珀 */
+        case 7:  return JBSRGB(46, 34, 78, 0.86);                     /* 雾紫星夜 */
+        case 8:  return JBSRGB(26, 27, 29, 0.985);                    /* 穿越火线怀旧 */
+        default: return JBSRGB(18, 18, 23, 0.80);                     /* 深色玻璃 */
+    }
+}
+
+static UIColor *JBSPanelThemeBorder(NSInteger t) {
+    switch (t) {
+        case 1:  return JBSRGB(255, 255, 255, 0.42);
+        case 2:  return JBSRGB(255, 255, 255, 0.07);
+        case 3:  return JBSRGB(0, 0, 0, 0.08);
+        case 4:  return JBSRGB(140, 236, 255, 0.35);
+        case 5:  return JBSRGB(0, 214, 255, 0.92);
+        case 6:  return JBSRGB(255, 206, 150, 0.30);
+        case 7:  return JBSRGB(214, 182, 255, 0.35);
+        case 8:  return JBSRGB(150, 155, 160, 0.55);
+        default: return JBSRGB(255, 255, 255, 0.10);
+    }
+}
+
+static CGFloat JBSPanelThemeBorderWidth(NSInteger t) {
+    switch (t) {
+        case 1:  return 0.8;
+        case 4:  return 0.8;
+        case 5:  return 1.2;
+        case 6:  return 0.6;
+        case 7:  return 0.8;
+        case 8:  return 1.4;
+        default: return 0.5;
+    }
+}
+
+/* 浅色主题要把整行的字翻成深色，否则白字压在白底上看不见 */
+static BOOL JBSPanelThemeIsLight(NSInteger t) { return t == 3; }
+
+static UIColor *JBSThemeRowTitle(NSInteger t) {
+    if (t == 3) return JBSRGB(20, 20, 24, 1.0);
+    return JBSRGB(255, 255, 255, 0.96);
+}
+
+static UIColor *JBSThemeRowHint(NSInteger t) {
+    if (t == 3) return JBSRGB(60, 60, 70, 0.60);
+    if (t == 8) return JBSRGB(255, 255, 255, 0.88);   /* 红底上白提示最清楚，青只留给方块 */
+    return JBSRGB(255, 255, 255, 0.50);
+}
+
+/* 高亮态：CF 是整行压红（游戏列表的选中行），其余是强调色淡淡一层 */
+static UIColor *JBSThemeRowHighlight(NSInteger t) {
+    if (t == 8) return JBSRGB(198, 34, 40, 0.92);
+    if (t == 5) return JBSRGB(0, 214, 255, 0.22);
+    return [JBSAccentColor() colorWithAlphaComponent:0.22];
+}
+
+static CGFloat JBSThemeRowRadius(NSInteger t) { return (t == 8) ? 3.0 : 11.0; }
+
+static BOOL JBSThemeUsesBlur(NSInteger t) { return (t != 2 && t != 8); }
+
+/* CF 钢板：两组 45° 斜线交叉成菱形，再压一层细噪点。
+ * 不用图片资源 —— 面板尺寸随行高变，纹理按当前 bounds 现画最稳。 */
+static void JBSBuildPlateTexture(UIView *plate) {
+    for (CALayer *l in [plate.layer.sublayers copy]) [l removeFromSuperlayer];
+    plate.backgroundColor = JBSRGB(26, 27, 29, 1.0);
+    CGFloat w = MAX(24.0, plate.bounds.size.width);
+    CGFloat h = MAX(24.0, plate.bounds.size.height);
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat step = 9.0;
+    for (CGFloat x = -h; x < w; x += step) {
+        [p moveToPoint:CGPointMake(x, 0)];
+        [p addLineToPoint:CGPointMake(x + h, h)];
+        [p moveToPoint:CGPointMake(x + h, 0)];
+        [p addLineToPoint:CGPointMake(x, h)];
+    }
+    CAShapeLayer *grid = [CAShapeLayer layer];
+    grid.frame = CGRectMake(0, 0, w, h);
+    grid.path = p.CGPath;
+    grid.strokeColor = JBSRGB(255, 255, 255, 0.055).CGColor;
+    grid.lineWidth = 1.0;
+    grid.fillColor = nil;
+    [plate.layer addSublayer:grid];
+}
+
 @interface JBSRingItemView : UIControl
 @property(nonatomic, strong) UIView *bubble;
 @property(nonatomic, strong) UIView *indicator;   /* 高亮时左侧那条强调色竖线 */
@@ -66,7 +172,11 @@ static NSString *hintForAction(NSString *ident) {
 @property(nonatomic, strong) UIView *activeDot;
 /* 行尾的操作提示，例如截屏那行的"长按区域"：副动作不写出来没人会去长按。 */
 @property(nonatomic, strong) UILabel *hintLabel;
+/* CF 主题行尾那个青色小方块（游戏列表右侧的执行按钮视觉） */
+@property(nonatomic, strong) UIView *cfChip;
+@property(nonatomic) NSInteger themeIndex;
 - (void)setActiveState:(BOOL)active;
+- (void)applyPanelTheme:(NSInteger)t;
 @end
 
 @implementation JBSRingItemView
@@ -118,8 +228,14 @@ static NSString *hintForAction(NSString *ident) {
 
         CGFloat textX = iconX + iconSide + 10.0;
         CGFloat titleW = rowW - textX - 12.0;
-        /* 有行尾提示的那两行，标题让出 62pt，"长按区域"才不会被压掉 */
-        if (hintForAction(action.identifier).length) titleW -= 62.0;
+        /* 有行尾提示的那两行，标题按提示的实测宽度让位。
+         * 以前这里是固定减 62pt，结果"剪贴板"只剩 41pt、被截成"剪…"。 */
+        NSString *hintEarly = hintForAction(action.identifier);
+        if (hintEarly.length) {
+            CGSize hsEarly = [hintEarly sizeWithAttributes:
+                @{NSFontAttributeName: [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium]}];
+            titleW = rowW - textX - (hsEarly.width + 22.0);
+        }
         _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 0, titleW, rowH)];
         _titleLabel.text = action.title;
         /* 4 个字的标题 + "长按区域"在 164pt 里放得下；6 个字以上就截断 */
@@ -169,6 +285,17 @@ static NSString *hintForAction(NSString *ident) {
         _activeDot.userInteractionEnabled = NO;
         [self addSubview:_activeDot];
 
+        /* 穿越火线怀旧主题的行尾小方块：对应 CF 频道列表右侧的那排青按钮 */
+        _cfChip = [[UIView alloc] initWithFrame:CGRectMake(rowW - 18.0, (rowH - 15.0) * 0.5,
+                                                          12.0, 15.0)];
+        _cfChip.backgroundColor = JBSRGB(41, 182, 232, 1.0);
+        _cfChip.layer.cornerRadius = 2.0;
+        _cfChip.layer.borderWidth = 0.5;
+        _cfChip.layer.borderColor = JBSRGB(11, 74, 102, 1.0).CGColor;
+        _cfChip.hidden = YES;
+        _cfChip.userInteractionEnabled = NO;
+        [self addSubview:_cfChip];
+
         self.accessibilityFrame = UIAccessibilityConvertFrameToScreenCoordinates(self.bounds, self);
     }
     return self;
@@ -181,6 +308,46 @@ static NSString *hintForAction(NSString *ident) {
     _glyph.alpha = active ? 1.0 : 0.86;
 }
 
+/* 面板主题落到这一行：字色、图标色、提示色、高亮色、圆角、CF 的小方块。 */
+- (void)applyPanelTheme:(NSInteger)t {
+    _themeIndex = t;
+    UIColor *title = JBSThemeRowTitle(t);
+    _titleLabel.textColor = title;
+    _fallbackLabel.textColor = title;
+    _glyph.tintColor = title;
+    _hintLabel.textColor = JBSThemeRowHint(t);
+    _activeDot.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
+    _bubble.layer.cornerRadius = JBSThemeRowRadius(t);
+    /* CF 整行压红，左侧那条竖线就不要了，不然红底上再叠一条青线很脏 */
+    _indicator.hidden = (t == 8);
+    if (t == 8) {
+        _titleLabel.layer.shadowColor = UIColor.blackColor.CGColor;
+        _titleLabel.layer.shadowOpacity = 0.9;
+        _titleLabel.layer.shadowRadius = 0.0;
+        _titleLabel.layer.shadowOffset = CGSizeMake(0, 1);
+        _fallbackLabel.layer.shadowColor = UIColor.blackColor.CGColor;
+        _fallbackLabel.layer.shadowOpacity = 0.9;
+        _fallbackLabel.layer.shadowRadius = 0.0;
+        _fallbackLabel.layer.shadowOffset = CGSizeMake(0, 1);
+        _cfChip.hidden = NO;
+        /* 给小方块让位，行尾提示往左挪 */
+        if (_hintLabel) {
+            CGFloat w = _hintLabel.bounds.size.width;
+            _hintLabel.frame = CGRectMake(self.bounds.size.width - w - 20.0,
+                                          _hintLabel.frame.origin.y, w, _hintLabel.frame.size.height);
+        }
+    } else {
+        _titleLabel.layer.shadowOpacity = 0.0;
+        _fallbackLabel.layer.shadowOpacity = 0.0;
+        _cfChip.hidden = YES;
+        if (_hintLabel) {
+            CGFloat w = _hintLabel.bounds.size.width;
+            _hintLabel.frame = CGRectMake(self.bounds.size.width - w - 14.0,
+                                          _hintLabel.frame.origin.y, w, _hintLabel.frame.size.height);
+        }
+    }
+}
+
 /* UIControl 的 highlighted setter 由系统在触摸进出时调用，这里转成自己的存储属性。 */
 - (void)setHighlighted:(BOOL)highlighted {
     [self setJitHighlighted:highlighted];
@@ -190,6 +357,7 @@ static NSString *hintForAction(NSString *ident) {
     if (_jitHighlighted == highlighted) return;
     _jitHighlighted = highlighted;
     UIColor *accent = JBSAccentColor();
+    (void)accent;
     CGAffineTransform iconScale = highlighted
         ? CGAffineTransformMakeScale(1.08, 1.08) : CGAffineTransformIdentity;
     self.indicator.backgroundColor = accent;
@@ -197,7 +365,7 @@ static NSString *hintForAction(NSString *ident) {
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut
                      animations:^{
         self.bubble.backgroundColor = highlighted
-            ? [accent colorWithAlphaComponent:0.22]
+            ? JBSThemeRowHighlight(self.themeIndex)
             : UIColor.clearColor;
         self.indicator.alpha = highlighted ? 1.0 : 0.0;
         self.titleLabel.alpha = highlighted ? 1.0 : 0.92;
@@ -229,6 +397,7 @@ static NSString *hintForAction(NSString *ident) {
 @property(nonatomic, strong) UIView *dim;        /* 轻轻压暗背景，点一下等于取消 */
 @property(nonatomic) NSInteger highlighted;
 @property(nonatomic) BOOL didReveal;   /* 展开动画只播一次 */
+- (void)applyPanelTheme;
 @end
 
 
@@ -358,6 +527,7 @@ static NSString *hintForAction(NSString *ident) {
         _hub.userInteractionEnabled = NO;
         [self addSubview:_hub];
         [self relayoutPositions];
+        [self applyPanelTheme];
 
         /* 点按式的触摸入口。拖出式下 userInteractionEnabled 由宿主控制，
          * 事件全部落到宿主窗口的手势识别器上，这个 recognizer 收不到东西，
@@ -377,6 +547,62 @@ static NSString *hintForAction(NSString *ident) {
         [self addGestureRecognizer:lp];
     }
     return self;
+}
+
+/* 把偏好里的主题落到面板与每一行上。呼出时、尺寸变化后都走一次。 */
+- (void)applyPanelTheme {
+    NSInteger t = JBSPanelThemeIndex();
+    _panel.backgroundColor = JBSPanelThemeFill(t);
+    _panel.layer.borderWidth = JBSPanelThemeBorderWidth(t);
+    _panel.layer.borderColor = JBSPanelThemeBorder(t).CGColor;
+    if (t == 5) {
+        /* 霓虹：黑底改成青色外发光，这是这款唯一的"光" */
+        _panel.layer.shadowColor = JBSRGB(0, 214, 255, 1.0).CGColor;
+        _panel.layer.shadowOpacity = 0.55;
+        _panel.layer.shadowRadius = 12;
+        _panel.layer.shadowOffset = CGSizeZero;
+    } else {
+        _panel.layer.shadowColor = UIColor.blackColor.CGColor;
+        _panel.layer.shadowOpacity = (t == 2 || t == 8) ? 0.42 : 0.30;
+        _panel.layer.shadowRadius = 20;
+        _panel.layer.shadowOffset = CGSizeMake(0, 8);
+    }
+    _panel.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_panel.bounds
+                                                            cornerRadius:22].CGPath;
+
+    UIVisualEffectView *glass = (UIVisualEffectView *)[_panel viewWithTag:901];
+    BOOL blur = JBSThemeUsesBlur(t);
+    glass.hidden = !blur;
+    if (blur) {
+        UIBlurEffect *e = [UIBlurEffect effectWithStyle:JBSPanelThemeIsLight(t)
+                              ? UIBlurEffectStyleSystemThinMaterialLight
+                              : UIBlurEffectStyleSystemThinMaterialDark];
+        if (!e) e = [UIBlurEffect effectWithStyle:JBSPanelThemeIsLight(t)
+                          ? UIBlurEffectStyleExtraLight : UIBlurEffectStyleDark];
+        if (e) glass.effect = e;
+    }
+    UIView *sheen = [_panel viewWithTag:902];
+    sheen.hidden = (t == 2 || t == 8);
+
+    UIView *plate = [_panel viewWithTag:903];
+    if (t == 8) {
+        if (!plate) {
+            plate = [[UIView alloc] initWithFrame:_panel.bounds];
+            plate.tag = 903;
+            plate.userInteractionEnabled = NO;
+            plate.clipsToBounds = YES;
+            plate.layer.cornerRadius = 22;
+            plate.layer.cornerCurve = kCACornerCurveContinuous;
+            [_panel insertSubview:plate atIndex:0];
+        }
+        plate.hidden = NO;
+        plate.frame = _panel.bounds;
+        JBSBuildPlateTexture(plate);
+    } else if (plate) {
+        plate.hidden = YES;
+    }
+
+    for (JBSRingItemView *iv in self.itemViews) [iv applyPanelTheme:t];
 }
 
 /* 计算所有条目落点并写进 _centers。任何尺寸变化都调这个。 */
@@ -408,6 +634,8 @@ static NSString *hintForAction(NSString *ident) {
     glass.frame = self.panel.bounds;
     UIView *sheen = [self.panel viewWithTag:902];
     sheen.frame = CGRectMake(0, 0, panelW, MAX(24.0, panelH * 0.40));
+    UIView *plate = [self.panel viewWithTag:903];
+    plate.frame = self.panel.bounds;
     /* 阴影按圆角路径画：不让系统去算半透明内容的 alpha，边缘更干净 */
     self.panel.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:22].CGPath;
@@ -428,6 +656,8 @@ static NSString *hintForAction(NSString *ident) {
     self.radius = JBSRingRadius(self.bounds.size.width, self.bounds.size.height,
                                 JBSPrefDouble(@"RingRadius", 86.0));
     self.hub.center = anchor;
+    /* 主题可能在设置页刚改过，每次呼出按当前偏好重刷一遍 */
+    [self applyPanelTheme];
     [self relayoutPositions];
     CGFloat progress = self.itemViews.firstObject.alpha > 0.5 ? 1.0 : 0.0;
     [self revealWithProgress:progress];
