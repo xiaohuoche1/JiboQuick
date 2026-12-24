@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.71"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.72"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -90,6 +90,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"「收款码」默认放到面板里了（之前默认隐藏，很多人根本看不到这一行）",
                                   @"修隐根（roothide）下设置页选好的图和桌面读的不是同一个目录",
                                   @"没有本地图时才会去调微信；删除图片后桌面也不再残留旧的"]},
+        @{@"v": @"1.3.72", @"n": @[@"修设置页「选一张收款码图片」一点就闪退：相册配置传了空库，系统直接断言失败",
+                                  @"改成本机相册库再打开；拿不到相册库时不再硬调，改成提示用剪贴板导入",
+                                  @"新增「从剪贴板导入收款码」：相册里拷贝图片，回来点一下就能存成收款码",
+                                  @"带图说明：相册选图打不开时用剪贴板那条，一定能成"]},
     ];
 }
 

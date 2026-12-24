@@ -221,6 +221,7 @@ static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr
 - (void)pickMyQRImage:(id)sender;
 - (void)clearMyQRImage:(id)sender;
 - (void)checkMyQRImage:(id)sender;
+- (void)pasteMyQRImage:(id)sender;
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -1417,7 +1418,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.71";
+    if (!ver.length) ver = @"1.3.72";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -3029,9 +3030,26 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         return;
     }
     @try {
+        /* 1.3.71 在这里崩过：initWithPhotoLibrary: 传 nil 会踩 PhotoFoundation 的
+         * 断言（PFAssertionPolicyAbort → abort，崩溃日志里 faulting thread 就是
+         * -[PHPickerConfiguration initWithPhotoLibrary:]），Preferences 直接闪退。
+         * 必须给一个真的 PHPhotoLibrary；拿不到就别硬调，改走剪贴板导入。 */
+        dlopen("/System/Library/Frameworks/Photos.framework/Photos", RTLD_NOW);
+        Class phCls = NSClassFromString(@"PHPhotoLibrary");
+        id lib = nil;
+        SEL sharedLib = sel_registerName("sharedPhotoLibrary");
+        if (phCls && [(id)phCls respondsToSelector:sharedLib]) {
+            lib = ((id (*)(id, SEL))objc_msgSend)((id)phCls, sharedLib);
+        }
+        if (!lib) {
+            JBSPrefsLog(@"收款码：拿不到 PHPhotoLibrary，改用剪贴板导入");
+            message(self, @"相册组件在这台机上起不来。\n可以：相册里打开收款码图片 → 拷贝 → "
+                           "回来点「从剪贴板导入收款码」。");
+            return;
+        }
         id cfg = ((id (*)(id, SEL))objc_msgSend)((id)cfgCls, sel_registerName("alloc"));
         cfg = ((id (*)(id, SEL, id))objc_msgSend)(cfg,
-                sel_registerName("initWithPhotoLibrary:"), nil);
+                sel_registerName("initWithPhotoLibrary:"), lib);
         if (!cfg) return;
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(cfg,
             sel_registerName("setSelectionLimit:"), 1);
@@ -3102,6 +3120,36 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
     JBSPrefsLog(@"收款码：删除 had=%d ok=%d", had, ok);
     message(self, had ? (ok ? @"已删除收款码图片。" : @"删除失败，可能没有写权限。")
                       : @"现在还没有收款码图片。");
+    JBSPostChanged();
+}
+
+/* 剪贴板导入：相册里长按收款码图片 → 拷贝 → 回设置页点这一行。
+ * 这条路完全不碰 PHPicker 和相册权限，PHPicker 在这台机上出问题时就是它兜底。 */
+- (void)pasteMyQRImage:(id)sender {
+    JBSPrefsLog(@"动作 pasteMyQRImage 开始");
+    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    UIImage *img = nil;
+    @try {
+        img = pb.image;
+        if (!img) {
+            NSData *d = [pb dataForPasteboardType:@"public.png"];
+            if (!d) d = [pb dataForPasteboardType:@"public.jpeg"];
+            if (!d) d = [pb dataForPasteboardType:@"public.heic"];
+            if (d) img = [UIImage imageWithData:d];
+        }
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"收款码：读剪贴板抛异常 %@ %@", e.name, e.reason);
+    }
+    if (!img) {
+        JBSPrefsLog(@"收款码：剪贴板里没有图片");
+        message(self, @"剪贴板里没有图片。\n先在相册里打开收款码图片，长按选「拷贝」，再回这里点一次。");
+        return;
+    }
+    BOOL ok = JBSSaveMyQRImage(img);
+    JBSPrefsLog(@"收款码：剪贴板导入 %@ (%.0fx%.0f)",
+                ok ? @"成功" : @"失败", img.size.width, img.size.height);
+    message(self, ok ? @"收款码图片已保存。回桌面点面板里的「收款码」就会全屏亮出这张图。"
+                     : @"保存失败，检查 /var/mobile/Library/JiboQuick 的写权限。");
     JBSPostChanged();
 }
 

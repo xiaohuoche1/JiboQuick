@@ -448,7 +448,7 @@
 			<key>label</key>
 			<string>收款码图片</string>
 			<key>footerText</key>
-			<string>自己挑一张收款码图片，点面板里的「收款码」就全屏亮出来给客人扫 —— 不打开微信、不等冷启动、不受微信版本影响，最稳的一条。图片来自相册：微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存收款码，点下面「选一张收款码图片」挑进来即可。没有图片时，点「收款码」才会去调微信（会停在收付款页或直接到收款页）。</string>
+			<string>自己挑一张收款码图片，点面板里的「收款码」就全屏亮出来给客人扫 —— 不打开微信、不等冷启动、不受微信版本影响，最稳的一条。图片来自相册：微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存收款码，点下面「选一张收款码图片」挑进来即可。相册选图那条打不开时，用「从剪贴板导入」：相册里打开收款码图片 → 长按拷贝 → 回来点它。没有图片时，点「收款码」才会去调微信（会停在收付款页或直接到收款页）。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -457,6 +457,14 @@
 			<string>选一张收款码图片（从相册）</string>
 			<key>action</key>
 			<string>pickMyQRImage</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>从剪贴板导入收款码</string>
+			<key>action</key>
+			<string>pasteMyQRImage</string>
 		</dict>
 		<dict>
 			<key>cell</key>
