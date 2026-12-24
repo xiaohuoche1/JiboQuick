@@ -2555,14 +2555,20 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
  *              而设置页进程不链 libroot，看到/写到的是真实路径。
  * 所以保存时把图同时写进真实目录和每一个 .jbroot-* 目录，两边都读得到；
  * 删除时也两边一起删，避免"设置页删了、桌面还在弹"。 */
+/* 隐根设备的真身目录在 /var/containers/Bundle/Application/.jbroot-XXXX 下
+ * （不在 / 下），所以两处都要枚举；/var/mobile/... 这条给无根和已重定向的情况。 */
 static NSArray<NSString *> *JBSMyQRImageDirs(void) {
     NSMutableArray<NSString *> *dirs = [NSMutableArray array];
     [dirs addObject:@"/var/mobile/Library/JiboQuick"];
-    NSArray<NSString *> *top = [NSFileManager.defaultManager
-                                contentsOfDirectoryAtPath:@"/" error:NULL];
-    for (NSString *n in top) {
-        if (![n hasPrefix:@".jbroot-"]) continue;
-        [dirs addObject:[NSString stringWithFormat:@"/%@/var/mobile/Library/JiboQuick", n]];
+    for (NSString *root in @[@"/var/containers/Bundle/Application", @"/"]) {
+        NSArray<NSString *> *names = [NSFileManager.defaultManager
+                                      contentsOfDirectoryAtPath:root error:NULL];
+        for (NSString *n in names) {
+            if (![n hasPrefix:@".jbroot-"]) continue;
+            NSString *d = [root stringByAppendingPathComponent:
+                           [n stringByAppendingPathComponent:@"var/mobile/Library/JiboQuick"]];
+            if (![dirs containsObject:d]) [dirs addObject:d];
+        }
     }
     return dirs;
 }

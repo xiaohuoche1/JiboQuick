@@ -123,17 +123,37 @@ static void JBSHideMyQRImage(void);
 
 /* 收款码图片放哪：先看偏好指定的路径，再依次找插件目录里的约定文件名。
  * 用户用 Filza 丢一张图进去就能用，不需要填路径。 */
+/* 收款码图可能落在好几个"同一路径、不同命名空间"的地方：
+ *  - 隐根下 SpringBoard 在 jbroot 命名空间里，/var/mobile/... 会被重定向进 jbroot；
+ *  - 设置页（Preferences）没有重定向，写的是真实 /var/mobile/...；
+ *  - 有时又存在 /var/containers/Bundle/Application/.jbroot-XXXX/var/mobile/... 真身。
+ * 所以读的时候把所有可能的目录都找一遍，谁能读到用谁。 */
+static NSArray<NSString *> *JBSMyQRImageDirs(void) {
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    [dirs addObject:@"/var/mobile/Library/JiboQuick"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *root in @[@"/var/containers/Bundle/Application", @"/"]) {
+        NSArray *names = [fm contentsOfDirectoryAtPath:root error:NULL];
+        for (NSString *n in names) {
+            if (![n hasPrefix:@".jbroot-"]) continue;
+            NSString *d = [root stringByAppendingPathComponent:
+                           [n stringByAppendingPathComponent:@"var/mobile/Library/JiboQuick"]];
+            if (![dirs containsObject:d]) [dirs addObject:d];
+        }
+    }
+    return dirs;
+}
+
 static NSString *JBSMyQRImagePath(void) {
-    NSMutableArray<NSString *> *cands = [NSMutableArray array];
     NSString *custom = JBSQuickPrefString(@"MyQRImagePath", @"");
-    if (custom.length) [cands addObject:custom];
-    NSString *dir = @"/var/mobile/Library/JiboQuick";
-    for (NSString *n in @[@"myqr.png", @"myqr.jpg", @"myqr.jpeg", @"收款码.png", @"收款码.jpg"]) {
-        [cands addObject:[dir stringByAppendingPathComponent:n]];
+    if (custom.length && [[NSFileManager defaultManager] fileExistsAtPath:custom]) return custom;
+    for (NSString *dir in JBSMyQRImageDirs()) {
+        for (NSString *n in @[@"myqr.png", @"myqr.jpg", @"myqr.jpeg", @"收款码.png", @"收款码.jpg"]) {
+            NSString *p = [dir stringByAppendingPathComponent:n];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:p]) return p;
+        }
     }
-    for (NSString *p in cands) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) return p;
-    }
+    JBSQuickLog(@"收款码：所有候选目录都没有码图 → %@", JBSMyQRImageDirs());
     return nil;
 }
 
