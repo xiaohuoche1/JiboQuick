@@ -117,6 +117,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 @property(nonatomic) BOOL centerLoaded;
 @property(nonatomic) CGFloat dragStartY;
 @property(nonatomic) BOOL dragStartLoaded;
+@property(nonatomic) BOOL lockHintShown;   /* 锁定时只提示一次，免得日志刷屏 */
 @property(nonatomic) NSInteger lastChangeCountSeen;
 @property(nonatomic, strong, nullable) NSTimer *hideTimer;   /* 隐藏名单轮询 */
 @property(nonatomic) BOOL hiddenForShot;                     /* 截图期间临时收起短柄 */
@@ -814,6 +815,7 @@ static BOOL JBSDeviceLocked(void) {
 
     if (g.state == UIGestureRecognizerStateBegan) {
         self.swipeFired = NO;
+        self.lockHintShown = NO;
         /* 这里不能马上进入拖动：一进入就会把短柄窗口拉成整条边缘，
          * 布局变化会把同时进行的 tap 取消掉 —— 这正是"点一下经常没反应"的主因。 */
         return;
@@ -836,6 +838,15 @@ static BOOL JBSDeviceLocked(void) {
             }
         }
         if (self.swipeFired) return;
+        /* 「固定短柄位置」打开后，纵向拖动一律不认 —— 轻扫呼出仍然照常，
+         * 只是不再挪地方。想改位置先去设置里关掉这个开关。 */
+        if (JBSQuickPrefBool(@"HandleLocked", NO)) {
+            if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 6.0 && !self.lockHintShown) {
+                self.lockHintShown = YES;
+                JBSQuickLog(@"短柄：位置已固定，忽略拖动");
+            }
+            return;
+        }
         /* 只在明显纵向移动时才当"调位置"，否则留给别的动作 */
         if (fabs(t.y) > fabs(t.x) && fabs(t.y) > 6.0) {
             if (!self.dragging) {
@@ -883,6 +894,14 @@ static BOOL JBSDeviceLocked(void) {
 
 - (void)handleLongPressed:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
+    /* 位置固定时长按不再换边，只给一下轻震表示"收到但锁着" */
+    if (JBSQuickPrefBool(@"HandleLocked", NO)) {
+        JBSQuickLog(@"短柄：位置已固定，长按不换边");
+        UIImpactFeedbackGenerator *fb =
+            [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [fb impactOccurred];
+        return;
+    }
     /* 长按换边 —— 和 JiboSplit 一致，用户已有肌肉记忆 */
     BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
     JBSQuickSetPref(@"HandleEdgeRight", @(!right));

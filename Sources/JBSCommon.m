@@ -166,6 +166,7 @@ void JBSQuickSeedDefaults(void) {
         {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
         {"SwipeToOpen",        @NO},
+        {"HandleLocked",       @NO},
         {"RingRadius",         @86},
         {"RingItemDiameter",   @46},
         {"RevealThreshold",    @28},
