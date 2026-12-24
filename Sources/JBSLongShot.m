@@ -968,7 +968,6 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         CGImageRelease(full);
     });
     [self cleanupSystemShots];
-    [self cleanupSystemShots];
     [self teardown];
 
     if (!out) {
