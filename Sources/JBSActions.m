@@ -1426,11 +1426,12 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         NSArray *wxScan = @[@"weixin://scanqrcode", @"weixin://dl/scan"];
         NSArray *aliScan = @[@"alipays://platformapi/startapp?saId=10000007",
                              @"alipayqr://platformapi/startapp?saId=10000007"];
-        NSArray *scanURLs = JBSQuickPrefBool(@"ScanWeixinFirst", YES)
-            ? [wxScan arrayByAddingObjectsFromArray:aliScan]
-            : [aliScan arrayByAddingObjectsFromArray:wxScan];
+        /* 点 = 微信扫一扫，长按 = 支付宝扫一扫。两边各留对方的前置，
+         * 主通道打不开时由 JBSRunQuickAction 内部顺着同一份列表兜底。 */
+        BOOL wxFirst = JBSQuickPrefBool(@"ScanWeixinFirst", YES);
         JBSQuickAction *scan = JBSMakeURL(@"scan", @"扫一扫", @"qrcode.viewfinder",
-                                          scanURLs, NO);
+                                          wxFirst ? wxScan : aliScan, NO);
+        scan.altSchemes = wxFirst ? aliScan : wxScan;
         scan.fallback = @"扫";
         [out addObject:scan];
     }
@@ -1444,6 +1445,8 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         NSArray *payURLs = @[@"alipays://platformapi/startapp?saId=20000056",
                              @"alipayqr://platformapi/startapp?saId=20000056"];
         JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", payURLs, NO);
+        /* 点 = 支付宝（一步亮码），长按 = 微信收付款。 */
+        pay.altSchemes = @[@"weixin://dl/offlinepay", @"weixin://scanqrcode"];
         pay.fallback = @"付";
         [out addObject:pay];
     }

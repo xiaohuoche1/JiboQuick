@@ -981,6 +981,21 @@ static BOOL JBSDeviceLocked(void) {
             }];
             return;
         }
+        /* 主副配对的动作（扫一扫：点拨微信/长按支付宝；付款码：点拨支付宝/长按微信）。
+         * 副动作走的就是这条通用路，不再逐行写特判。 */
+        if (a.altSchemes.count) {
+            JBSQuickAction *alt = [JBSQuickAction actionWithIdentifier:a.identifier
+                                                                 title:a.title
+                                                                symbol:a.symbol];
+            alt.urlSchemes = a.altSchemes;
+            JBSQuickLog(@"环：长按 %@ -> 副动作（%lu 条）", a.identifier,
+                        (unsigned long)a.altSchemes.count);
+            [s dismissRingCompletion:^{
+                JBSHapticImpact(2);
+                JBSRunQuickAction(alt);
+            }];
+            return;
+        }
         if ([a.identifier isEqualToString:@"clipboard"]) {
             JBSQuickLog(@"环：长按剪贴板 -> 清空历史");
             [s dismissRingCompletion:^{

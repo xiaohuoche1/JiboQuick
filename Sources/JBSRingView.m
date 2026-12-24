@@ -52,6 +52,8 @@ static NSString *hintForAction(NSString *ident) {
     if (!JBSQuickPrefBool(@"ShowHoldHint", NO)) return nil;
     if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
     if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
+    if ([ident isEqualToString:@"pay"]) return @"长按微信";
+    if ([ident isEqualToString:@"scan"]) return @"长按支付宝";
     return nil;
 }
 

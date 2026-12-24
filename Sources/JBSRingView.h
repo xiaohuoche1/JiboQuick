@@ -14,6 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) NSString *fallback;  /* 符号缺失时显示的字 */
 // 支持的 URL scheme 列表（按顺序尝试）。为空表示用 handler。
 @property(nonatomic, copy, nullable) NSArray<NSString *> *urlSchemes;
+// 长按副动作的 URL 列表（点=主，长按=副）。空的表示这行没有长按副动作。
+@property(nonatomic, copy, nullable) NSArray<NSString *> *altSchemes;
 // 直接可执行（非 URL 动作，比如"剪贴板历史""截屏"）。
 @property(nonatomic, copy, nullable) void (^handler)(void);
 @property(nonatomic) BOOL requiresAppInstalled;  /* 装了才显示 */
