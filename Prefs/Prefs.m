@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #import "PSListController.h"
 #import "../Sources/JBSQuick.h"
+#import "../Sources/JBSChangelog.h"
 #import <sqlite3.h>
 #include <stdarg.h>
 
@@ -1314,7 +1315,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.53";
+    if (!ver.length) ver = @"1.3.54";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2637,9 +2638,19 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 }
 
 - (void)showUpdateNotes:(id)sender {
-    JBSQuickLog(@"[prefs] 动作 showUpdateNotes");
-    @try { JBSShowUpdateNotesNow(); }
-    @catch (NSException *e) { JBSPrefsLog(@"更新内容弹窗抛异常：%@ %@", e.name, e.reason); }
+    /* 只在设置页进程里弹，不碰主插件符号（Preferences 链不到那些全局函数）。 */
+    JBSPrefsLog(@"[prefs] 动作 showUpdateNotes");
+    NSString *cur = JBSChangelogVersion();
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSDictionary *d in JBSChangelogTable()) {
+        if (![d[@"v"] isEqualToString:cur]) continue;
+        [lines addObject:d[@"v"]];
+        for (NSString *l in (NSArray *)d[@"n"]) {
+            [lines addObject:[@"· " stringByAppendingString:l]];
+        }
+    }
+    if (!lines.count) [lines addObject:cur];
+    message(self, [lines componentsJoinedByString:@"\n"]);
 }
 
 - (void)pickCustom3App:(id)sender {

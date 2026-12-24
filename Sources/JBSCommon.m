@@ -1,4 +1,5 @@
 #import "JBSQuick.h"
+#import "JBSChangelog.h"
 #import <objc/message.h>
 #include <stdarg.h>
 
@@ -290,31 +291,11 @@ NSString *JBSAppDisplayName(NSString *bundleId) {
 /* 版本号唯一来源：control 的 Version、JBSEntry 载入日志、设置页标题、
  * 更新弹窗都从这里取，改版只改这一处（外加 control/Prefs 两处展示）。
  * Tests/test_deployment.py 会核对这里和 control 是否一致。 */
-NSString *JBSPluginVersion(void) { return @"1.3.53"; }
+NSString *JBSPluginVersion(void) { return JBSChangelogVersion(); }
 
 /* 每出一版，在最下面追加一条。顺序即时间顺序，弹窗按它挑"漏看的"。
  * 只写用户能感知的变化，不写内部重构。 */
-static NSArray<NSDictionary *> *JBSReleaseTable(void) {
-    static NSArray<NSDictionary *> *t;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        t = @[
-            @{@"v": @"1.3.47", @"n": @[@"注销方式只剩「彻底注销」和「ldrestart」，去掉了软重载",
-                                      @"面板行尾的长按提示默认不显示，说明挪进设置页"]},
-            @{@"v": @"1.3.48", @"n": @[@"打开 App 的请求全部移到后台队列，点下去面板不再卡住"]},
-            @{@"v": @"1.3.49", @"n": @[@"修掉每分钟刷满日志的短柄布局记录",
-                                      @"隐藏名单轮询放慢到 2 秒，短柄不再每两秒重排"]},
-            @{@"v": @"1.3.50", @"n": @[@"点开 App 后 1 秒回头看一眼前台，没上屏就自动补激活"]},
-            @{@"v": @"1.3.51", @"n": @[@"扫一扫：点=微信，长按=支付宝",
-                                      @"付款码：点=支付宝，长按=微信（微信只能到收付款页）"]},
-            @{@"v": @"1.3.52", @"n": @[@"自定义槽位从两个增加到五个",
-                                      @"槽位的图标、预启动跟着改为五槽通用"]},
-            @{@"v": @"1.3.53", @"n": @[@"每次更新后自动弹一次「更新内容」",
-                                      @"设置页新增「查看本版更新内容」"]},
-        ];
-    });
-    return t;
-}
+static NSArray<NSDictionary *> *JBSReleaseTable(void) { return JBSChangelogTable(); }
 
 NSArray<NSString *> *JBSReleaseNotesSince(NSString *fromVer) {
     NSArray<NSDictionary *> *t = JBSReleaseTable();

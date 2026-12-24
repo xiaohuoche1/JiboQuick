@@ -130,25 +130,61 @@ def main():
     check(root.get('title') == entry.get('label'),
           f'Root.title {root.get("title")!r} != entry.label {entry.get("label")!r}')
 
-    # ---- 9) 版本号三处必须一致，且这版在更新内容表里有条目
-    #      （漏写 changelog = 用户升级后弹窗空白，等于没弹）
+    # ---- 9) 版本号唯一来源与更新内容表
     ver_control = None
     for line in CONTROL.read_text(errors='replace').splitlines():
         if line.startswith('Version:'):
             ver_control = line.split(':', 1)[1].strip()
             break
-    common = (ROOT / 'Sources/JBSCommon.m').read_text(errors='replace')
-    m = re.search(r'JBSPluginVersion\(void\)\s*\{\s*return\s*@"([^"]+)"', common)
-    check(bool(m), 'JBSPluginVersion() not found in JBSCommon.m')
+    changelog = (ROOT / 'Sources/JBSChangelog.h').read_text(errors='replace')
+    m = re.search(r'JBSChangelogVersion\(void\)\s*\{\s*return\s*@"([^"]+)"', changelog)
+    check(bool(m), 'JBSChangelogVersion() not found in Sources/JBSChangelog.h')
     if m:
         check(m.group(1) == ver_control,
-              f'JBSPluginVersion {m.group(1)!r} != control Version {ver_control!r}')
-        check(f'@"v": @"{ver_control}"' in common,
+              f'JBSChangelogVersion {m.group(1)!r} != control Version {ver_control!r}')
+        check(f'@"v": @"{ver_control}"' in changelog,
               f'changelog has no entry for {ver_control} — update dialog would be empty')
-        check('LastSeenVersion' in common, 'LastSeenVersion key missing')
     entry_m = (ROOT / 'Sources/JBSEntry.m').read_text(errors='replace')
     check('JBSShowUpdateNotesIfNeeded()' in entry_m,
           'JBSEntry never calls JBSShowUpdateNotesIfNeeded()')
+
+    # ---- 10) 设置页不得引用只在主插件 dylib 里定义的全局符号
+    #      踩过两次：JBSClipStore 类、JBSQuickLog 函数。编译期有
+    #      -undefined dynamic_lookup 兜着不会报错，真机 dlopen 才炸成
+    #      "symbol not found in flat namespace"。
+    pb_files = set()
+    mm = re.search(r'JiboQuickPrefs_FILES\s*=\s*((?:[^\n]*\\\n)*[^\n]*)', MAKE.read_text())
+    if mm:
+        for f in re.findall(r'(Sources/\w+\.m|Prefs/\w+\.m)', mm.group(1)):
+            pb_files.add(f)
+    check(bool(pb_files), 'cannot parse JiboQuickPrefs_FILES from Makefile')
+    tw_files = set()
+    mm = re.search(r'JiboQuick_FILES\s*=\s*((?:[^\n]*\\\n)*[^\n]*)', MAKE.read_text())
+    if mm:
+        for f in re.findall(r'(Sources/\w+\.m|Prefs/\w+\.m)', mm.group(1)):
+            tw_files.add(f)
+    pb_only_missing = tw_files - pb_files
+    defined = set()
+    for f in pb_only_missing:
+        src = (ROOT / f).read_text(errors='replace')
+        for line in src.splitlines():
+            t = line.strip()
+            # 只算真正的全局定义：static 是文件内私有，extern 只是声明
+            if t.startswith('static') or t.startswith('extern'):
+                continue
+            if t.endswith(';'):
+                continue          # 只是前向声明，不是定义
+            mm2 = re.match(r'^[A-Za-z_][A-Za-z0-9_ \*]*?\b(JBS[A-Za-z0-9_]+)\s*\(', t)
+            if mm2:
+                defined.add(mm2.group(1))
+    prefs_src = (ROOT / 'Prefs/Prefs.m').read_text(errors='replace')
+    # 注释里提到名字不算调用（否则"同步 SpringBoard 侧某函数"这种说明会误报）
+    prefs_src = re.sub(r'/\*.*?\*/', '', prefs_src, flags=re.S)
+    prefs_src = re.sub(r'//[^\n]*', '', prefs_src)
+    for name in sorted(defined):
+        if re.search(r'\b' + name + r'\s*\(', prefs_src):
+            check(False, f'Prefs.m calls {name}() — defined only in the SpringBoard dylib, '
+                         f'Preferences would fail to dlopen (symbol not found in flat namespace)')
 
     print(f'deployment: checks={checks} failures={len(fails)}')
     for x in fails:
