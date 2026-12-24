@@ -1275,7 +1275,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.35";
+    if (!ver.length) ver = @"1.3.36";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1353,7 +1353,8 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     NSDictionary *sliderSpec = JBSSliderSpec(it[@"action"]);
     if (sliderSpec) return [self jbsSliderCellInTable:tv item:it spec:sliderSpec];
     BOOL isSwitch = [it[@"cell"] isEqualToString:@"PSSwitchCell"];
-    NSString *reuse = isSwitch ? @"jbs_switch" : @"jbs_button";
+    BOOL isText = [it[@"cell"] isEqualToString:@"PSEditTextCell"];
+    NSString *reuse = isSwitch ? @"jbs_switch" : (isText ? @"jbs_text" : @"jbs_button");
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:reuse];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1
@@ -1384,6 +1385,20 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = isSwitch ? UITableViewCellSelectionStyleNone
                                    : UITableViewCellSelectionStyleDefault;
+
+    if (isText) {
+        /* 文本行：右边显示当前填的值，点一下弹输入框。
+         * 自定义槽位用它填 App 名 / bundle id / URL。 */
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:15];
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        id v = JBSPrefValue(it[@"key"], nil);
+        NSString *vs = [v isKindOfClass:NSString.class] ? v : @"";
+        NSString *ph = it[@"placeholder"] ?: @"未填";
+        cell.detailTextLabel.text = vs.length ? (vs.length > 16
+            ? [[vs substringToIndex:16] stringByAppendingString:@"…"] : vs) : ph;
+        return cell;
+    }
 
     if (isSwitch) {
         UISwitch *sw = [[UISwitch alloc] init];
@@ -1514,6 +1529,38 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     JBSPrefsLog(@"开关 %@ = %d", key, sw.isOn);
 }
 
+/* 文本行输入。用系统 alert 带一个 textField：
+ * Preferences 进程本身就是普通 App 环境，弹键盘安全。 */
+- (void)jbsEditTextRow:(NSDictionary *)it {
+    NSString *key = it[@"key"];
+    if (!key.length) return;
+    id cur = JBSPrefValue(key, nil);
+    NSString *curStr = [cur isKindOfClass:NSString.class] ? cur : @"";
+    UIAlertController *ac =
+        [UIAlertController alertControllerWithTitle:it[@"label"] ?: @"输入"
+                                            message:it[@"hint"]
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = curStr;
+        tf.placeholder = it[@"placeholder"] ?: @"";
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
+        tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [ac addAction:[UIAlertAction actionWithTitle:@"取消"
+                                          style:UIAlertActionStyleCancel
+                                        handler:nil]];
+    [ac addAction:[UIAlertAction actionWithTitle:@"保存"
+                                          style:UIAlertActionStyleDefault
+                                        handler:^(UIAlertAction *a) {
+        NSString *v = ac.textFields.firstObject.text ?: @"";
+        JBSPrefStore(key, v);
+        JBSPrefsLog(@"文本行 %@ = %@", key, v);
+        [gJBSTable reloadData];
+    }]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
@@ -1521,6 +1568,10 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     if (!action.length) return;
 
     JBSPrefsLog(@"点击 action=%@", action);
+    if ([it[@"cell"] isEqualToString:@"PSEditTextCell"]) {
+        [self jbsEditTextRow:it];
+        return;
+    }
     if (JBSSliderSpec(action)) return;   /* 滑块行：点行不改值，拖那条 */
     if (JBSCycleTable()[action]) {
         [self cycleValueForAction:action];
@@ -2199,6 +2250,66 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     JBSCloseOverlay();
 }
 
+/* ---- 配置导入导出 ----
+ * 群友之间分享一套调好的配置时，最烦的就是"截图 + 一项项对"。
+ * 这里把整个偏好域打成一个短字符串（JQCFG1: + base64 JSON）放进剪贴板，
+ * 对方粘回来就还原。激活状态和赞助提示不跟着走，避免白送解锁。 */
+static NSString *const kJBSConfigPrefix = @"JQCFG1:";
+
+- (void)jbsImpl_copyConfig:(id)sender {
+    NSDictionary *all = (__bridge_transfer NSDictionary *)CFPreferencesCopyMultiple(
+        NULL, (__bridge CFStringRef)kDomain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    NSMutableDictionary *d = [all mutableCopy] ?: [NSMutableDictionary dictionary];
+    [d removeObjectForKey:@"Unlocked"];
+    [d removeObjectForKey:@"SponsorNoticeShown"];
+    NSError *err = nil;
+    NSData *js = [NSJSONSerialization dataWithJSONObject:d options:0 error:&err];
+    if (!js) {
+        message(self, [NSString stringWithFormat:@"打包失败：%@", err.localizedDescription ?: @"未知"]);
+        return;
+    }
+    NSString *payload = [kJBSConfigPrefix stringByAppendingString:
+                         [js base64EncodedStringWithOptions:0]];
+    UIPasteboard.generalPasteboard.string = payload;
+    JBSPrefsLog(@"导出配置：%lu 项，%lu 字符",
+                (unsigned long)d.count, (unsigned long)payload.length);
+    message(self, [NSString stringWithFormat:
+                   @"配置已复制（%lu 项）。粘给对方，他在「导入配置」里粘上就行。",
+                   (unsigned long)d.count]);
+}
+
+- (void)jbsImpl_importConfig:(id)sender {
+    NSString *payload = UIPasteboard.generalPasteboard.string;
+    payload = [payload stringByTrimmingCharactersInSet:
+               NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (![payload hasPrefix:kJBSConfigPrefix]) {
+        message(self, @"剪贴板里没有配置文本。先让对方点「导出配置」，再把那段粘过来。");
+        return;
+    }
+    NSString *b64 = [payload substringFromIndex:kJBSConfigPrefix.length];
+    NSData *js = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
+    if (!js) { message(self, @"这段配置不完整，让人重发一次。"); return; }
+    id obj = [NSJSONSerialization JSONObjectWithData:js options:0 error:NULL];
+    if (![obj isKindOfClass:NSDictionary.class]) {
+        message(self, @"这段配置解不开，可能被截断或改坏了。");
+        return;
+    }
+    NSDictionary *d = obj;
+    NSUInteger n = 0;
+    for (NSString *k in d) {
+        if (![k isKindOfClass:NSString.class]) continue;
+        if ([k isEqualToString:@"Unlocked"] || [k isEqualToString:@"SponsorNoticeShown"]) continue;
+        id v = d[k];
+        if ([v isKindOfClass:NSNull.class]) continue;
+        JBSPrefStore(k, v);      /* 内部会按类型写盘并 post 通知 */
+        n++;
+    }
+    JBSPrefsLog(@"导入配置：写入 %lu 项", (unsigned long)n);
+    [gJBSTable reloadData];
+    message(self, [NSString stringWithFormat:
+                   @"已导入 %lu 项配置，桌面会立刻刷新短柄。", (unsigned long)n]);
+}
+
 - (void)jbsImpl_showGuide:(id)sender {
     message(self, @"【短柄】\n"
                   @"① 桌面边缘有一根短柄（默认右边缘、竖向 46% 位置）。\n"
@@ -2210,11 +2321,17 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                   @"⑥ 手电开着、已静音、正在录屏时，面板里对应那行会亮一个小圆点，"
                   @"图标也不再压暗——不用猜现在是什么状态。\n"
                   @"⑦ 长按面板里的「截屏」= 直接进区域截屏；长按「剪贴板」= 清空历史"
-                  @"（不用再进设置里清）。\n\n"
+                  @"（不用再进设置里清）。\n"
+                  @"⑧ 「注销」= 只重新加载本插件（短柄、面板、剪贴板），桌面不黑屏、"
+                  @"App 不关；改完设置想立刻看到效果就用它，比整机 respring 省事。\n"
+                  @"⑨ 设置里可开两个「自定义槽位」，填 App 显示名（微信）、bundle id"
+                  @"（com.tencent.xin）或一段 URL / shortcuts://run-shortcut?name=名字。\n"
+                  @"⑩ 面板可选「居中显示」，横屏和 iPad 上比贴边顺手。\n\n"
                   @"【剪贴板】\n"
                   @"① 复制过的文字会自动进历史（图片/文件、密码类不记）。\n"
                   @"② 面板里点一条 = 直接粘到当前输入框；长按一条 = 只复制不粘贴。\n"
-                  @"③ 左滑一条可固定或删除；顶部可在「全部 / 收藏」之间切换。\n\n"
+                  @"③ 左滑一条可固定或删除；顶部可在「全部 / 收藏」之间切换。\n"
+                  @"④ 每条下面会标来源 App（微信、Safari…）和时间，翻旧记录好认。\n\n"
                   @"【截图与录屏】\n"
                   @"① 「截屏」走系统截屏；「区域截屏」在屏幕上划一个框，抬手即截，"
                   @"✕ 取消，框太小会提示重划。\n"
@@ -2225,7 +2342,9 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
                   @"选中、长按、清空都不再震，省电也安静。\n\n"
                   @"【其他】\n"
                   @"扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。\n"
-                  @"装完或升级后如果行为不对，先注销桌面一次（respring）；"
+                  @"一套调好的配置可以在「导出配置」里复制成一段文本，对方用"
+                  @"「导入配置」粘回来就还原（激活状态不会跟着走）。\n"
+                  @"装完或升级后如果行为不对，先在面板里点一次「注销」（重载插件）；"
                   @"换了新版注入的 App 也需要杀进程重开才生效。");
 }
 

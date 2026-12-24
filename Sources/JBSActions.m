@@ -129,6 +129,37 @@ static void JBSAlert(NSString *title, NSString *text) {
     } @catch (NSException *e) {}
 }
 
+
+/* 注销：不杀 SpringBoard 进程，只把这个插件从头载一次。
+ * 效果上等于"注销后重新生效"——短柄重建、偏好重读、剪贴板监控重开，
+ * 但桌面不黑屏、日志不断。
+ * 之所以不做 kill(getpid())/_relaunchSpringBoardNow：
+ * 那会真的重启 SpringBoard，正在用的 App 和日志全断，代价太高。 */
+static void JBSSoftReloadNow(void) {
+    JBSQuickLog(@"注销：开始（插件重载，不杀进程）");
+    [[JBSQuickController shared] softReload];
+}
+
+/* 注销会把面板和短柄重建一次，误点代价是不小的动作，先确认。 */
+static void JBSConfirmSoftReload(void) {
+    UIWindow *k = UIApplication.sharedApplication.keyWindow;
+    UIViewController *vc = k.rootViewController;
+    if (!vc) { JBSSoftReloadNow(); return; }
+    UIAlertController *a =
+        [UIAlertController alertControllerWithTitle:@"注销"
+                                            message:@"会重新加载插件（短柄、面板、剪贴板）。"
+                                                     "桌面不会黑屏，App 也不会关。"
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"注销"
+                                         style:UIAlertActionStyleDefault
+                                       handler:^(UIAlertAction *x) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ JBSSoftReloadNow(); });
+    }]];
+    @try { [vc presentViewController:a animated:YES completion:nil]; } @catch (NSException *e) {}
+}
+
 /* 手电开关状态：以前是 handler 里的局部 static，面板拿不到，
  * 没法在图标上标"已开"。提到文件级，供 JBSActionIsOn 查询。 */
 static BOOL gJBSTorchOn = NO;
@@ -734,6 +765,88 @@ static BOOL JBSRecordingToggle(void) {
 
 #pragma mark - 默认动作集
 
+
+#pragma mark - 自定义槽位
+
+/* 自定义槽位的 target 支持三种写法：
+ *   shortcuts://run-shortcut?name=上班打卡   —— 任何 URL/scheme，直接开
+ *   微信                                    —— App 显示名，按名字找 bundle id
+ *   com.tencent.xin                         —— bundle id，直接用
+ * 全部走动态调用，不硬链私有类，缺类时只提示不崩。 */
+static id JBSLaunchWorkspace(void) {
+    Class wsc = NSClassFromString(@"LSApplicationWorkspace");
+    if (!wsc) return nil;
+    SEL sel = NSSelectorFromString(@"defaultWorkspace");
+    if (![wsc respondsToSelector:sel]) return nil;
+    id ws = nil;
+    @try { ws = ((id (*)(id, SEL))objc_msgSend)(wsc, sel); } @catch (id e) { ws = nil; }
+    return ws;
+}
+
+static NSString *JBSResolveBundleId(NSString *target) {
+    if (!target.length) return nil;
+    if ([target containsString:@"."]) return target;      /* 已经是 bundle id */
+    id ws = JBSLaunchWorkspace();
+    if (!ws) return nil;
+    SEL all = NSSelectorFromString(@"allInstalledApplications");
+    if (![ws respondsToSelector:all]) return nil;
+    NSArray *apps = nil;
+    @try { apps = ((id (*)(id, SEL))objc_msgSend)(ws, all); } @catch (id e) { return nil; }
+    if (![apps isKindOfClass:NSArray.class]) return nil;
+    for (id proxy in apps) {
+        NSString *name = nil, *bid = nil;
+        @try {
+            name = [proxy valueForKey:@"localizedName"];
+            bid = [proxy valueForKey:@"applicationIdentifier"];
+        } @catch (id e) { continue; }
+        if (![name isKindOfClass:NSString.class] || ![bid isKindOfClass:NSString.class]) continue;
+        if ([name isEqualToString:target]) return bid;
+    }
+    /* 名字没命中再试一次"包含"：用户多半只记得"微信读书"这种简称 */
+    for (id proxy in apps) {
+        NSString *name = nil, *bid = nil;
+        @try {
+            name = [proxy valueForKey:@"localizedName"];
+            bid = [proxy valueForKey:@"applicationIdentifier"];
+        } @catch (id e) { continue; }
+        if (![name isKindOfClass:NSString.class] || ![bid isKindOfClass:NSString.class]) continue;
+        if ([name containsString:target]) return bid;
+    }
+    return nil;
+}
+
+static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
+    if (!target.length) {
+        JBSAlert(title ?: @"自定义槽", @"还没填目标。去设置里写上 App 名、bundle id 或 URL。");
+        return;
+    }
+    if ([target containsString:@"://"]) {
+        NSURL *u = [NSURL URLWithString:target];
+        if (!u) { JBSAlert(title ?: @"自定义槽", @"这个链接格式不对。"); return; }
+        JBSQuickLog(@"自定义槽：开链接 %@", target);
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+        return;
+    }
+    NSString *bid = JBSResolveBundleId(target);
+    if (!bid.length) {
+        JBSQuickLog(@"自定义槽：找不到 %@", target);
+        JBSAlert(title ?: @"自定义槽",
+                 [NSString stringWithFormat:@"找不到「%@」。填 App 的显示名、bundle id，或一段 URL。", target]);
+        return;
+    }
+    id ws = JBSLaunchWorkspace();
+    SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
+    if (ws && [ws respondsToSelector:open]) {
+        BOOL ok = NO;
+        @try { ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bid); } @catch (id e) { ok = NO; }
+        JBSQuickLog(@"自定义槽：拉起 %@ -> %d", bid, ok);
+        if (!ok) JBSAlert(title ?: @"自定义槽",
+                          [NSString stringWithFormat:@"系统没让拉起 %@", bid]);
+        return;
+    }
+    JBSAlert(title ?: @"自定义槽", @"这台机器上打不开应用启动接口。");
+}
+
 static JBSQuickAction *JBSMakeURL(NSString *ident, NSString *title, NSString *symbol,
                                   NSArray<NSString *> *schemes, BOOL needsInstall) {
     JBSQuickAction *a = [JBSQuickAction actionWithIdentifier:ident title:title symbol:symbol];
@@ -955,6 +1068,37 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                          @[@"prefs:root=General"], YES);
         set.fallback = @"设";
         [out addObject:set];
+    }
+
+    /* 9.5 注销 —— 改完设置/换包后让插件重新生效，不用整机 respring。 */
+    if (JBSQuickPrefBool(@"ActionRespring", NO)) {
+        JBSQuickAction *rs = [JBSQuickAction actionWithIdentifier:@"respring"
+                                                            title:@"注销"
+                                                           symbol:@"arrow.triangle.2.circlepath"];
+        rs.fallback = @"注";
+        rs.handler = ^{ JBSConfirmSoftReload(); };
+        [out addObject:rs];
+    }
+
+    /* 10/11. 自定义槽位：面板多两行，填 App 名/bundle id/URL 都行。 */
+    for (NSInteger i = 1; i <= 2; i++) {
+        NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
+        if (!JBSQuickPrefBool(onKey, NO)) continue;
+        NSString *tKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
+        NSString *gKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
+        NSString *ctitle = JBSQuickPrefString(tKey, @"");
+        NSString *ctarget = JBSQuickPrefString(gKey, @"");
+        ctarget = [ctarget stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (!ctitle.length) ctitle = (i == 1) ? @"自定义一" : @"自定义二";
+        JBSQuickAction *cu = [JBSQuickAction actionWithIdentifier:
+                              [NSString stringWithFormat:@"custom%ld", (long)i]
+                                                         title:ctitle
+                                                        symbol:@"star.circle.fill"];
+        cu.fallback = @"定";
+        cu.handler = ^{ JBSLaunchCustomTarget(ctarget, ctitle); };
+        [out addObject:cu];
+        JBSQuickLog(@"自定义槽%ld：%@ -> %@", (long)i, ctitle, ctarget.length ? ctarget : @"(空)");
     }
 
     /* 用户自定义顺序：ActionOrder 里列出的按它的先后排，没列到的接在后面。

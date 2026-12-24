@@ -93,7 +93,10 @@ def main():
         check(bool(action), f'button "{it.get("label")}" without action')
         if not action:
             continue
-        pat = re.compile(r'-\s*\(\s*void\s*\)\s*' + re.escape(action) + r'\s*:\s*\(\s*id\s*\)')
+        # 实现允许两种写法：原名，或带 jbsImpl_ 前缀（历史上为避开
+        # Preferences 的同名 selector 才加的，别把前缀当成"没实现"）。
+        pat = re.compile(r'-\s*\(\s*void\s*\)\s*(?:jbsImpl_)?' + re.escape(action)
+                         + r'\s*:\s*\(\s*id\s*\)')
         check(pat.search(prefs_src) is not None,
               f'button action "{action}" has no "- (void){action}:(id)" in Prefs.m '
               f'— tapping it will do nothing')

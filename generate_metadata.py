@@ -79,6 +79,7 @@ ROOT_ITEMS = [
      'key': 'RingItemDiameter', 'min': 36, 'max': 60, 'default': 46, 'step': 1,
      'defaults': DOMAIN},
     b({'label': '震动反馈', 'key': 'HapticEnabled', 'default': True}),
+    b({'label': '面板居中显示（横屏 / iPad 用）', 'key': 'PanelCentered', 'default': False}),
     {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
@@ -94,6 +95,27 @@ ROOT_ITEMS = [
     b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
+    b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
+
+    {'cell': 'PSGroupCell', 'label': '自定义槽位',
+     'footerText': '面板最下面多两行，填什么都行：App 的显示名（如「微信」）、'
+                   'bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令'
+                   '（如 shortcuts://run-shortcut?name=上班打卡）。'
+                   '名称留空就显示「自定义一 / 自定义二」。'},
+    b({'label': '启用自定义槽一', 'key': 'ActionCustom1', 'default': False}),
+    {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',
+     'placeholder': '自定义一',
+     'hint': '面板那一行显示的字，留空就是「自定义一」。'},
+    {'cell': 'PSEditTextCell', 'label': '自定义一 · 打开什么', 'key': 'Custom1Target',
+     'placeholder': '微信 / com.tencent.xin / https://…',
+     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
+    b({'label': '启用自定义槽二', 'key': 'ActionCustom2', 'default': False}),
+    {'cell': 'PSEditTextCell', 'label': '自定义二 · 名称', 'key': 'Custom2Title',
+     'placeholder': '自定义二',
+     'hint': '面板那一行显示的字，留空就是「自定义二」。'},
+    {'cell': 'PSEditTextCell', 'label': '自定义二 · 打开什么', 'key': 'Custom2Target',
+     'placeholder': '支付宝 / com.eg.android.AlipayGphone',
+     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
 
     {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',
      'footerText': '扫一扫可以选微信或支付宝打头，另一个留作兜底。'
@@ -117,6 +139,8 @@ ROOT_ITEMS = [
 
     {'cell': 'PSGroupCell', 'label': '说明与帮助',
      'footerText': '季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。'},
+    {'cell': 'PSButtonCell', 'label': '导出配置（复制到剪贴板）', 'action': 'copyConfig'},
+    {'cell': 'PSButtonCell', 'label': '导入配置（从剪贴板粘贴）', 'action': 'importConfig'},
     {'cell': 'PSButtonCell', 'label': '使用说明', 'action': 'showGuide'},
     {'cell': 'PSButtonCell', 'label': '输入激活码', 'action': 'activateLicense'},
     {'cell': 'PSButtonCell', 'label': '支持作者（赞助 / 反馈）', 'action': 'showSponsor'},
@@ -202,6 +226,10 @@ Description: 此为赞助插件进群找群主获取激活码，不限赞助金�
  长按「截屏」直接进区域截屏，长按「剪贴板」一键清空历史。
  触感反馈（面板展开、选中、长按）可在设置里开关。
  行高、短柄长度都是滑动条，数值就是实际生效尺寸。
+ 面板可加两个自定义槽位，绑任意 App、bundle id 或 URL / 快捷指令。
+ 面板里可放「注销」：重载插件让改动立刻生效，不重启桌面进程、不黑屏。
+ 剪贴板历史标注来源 App；整套配置可导出成一段文本、再导入还原。
+ 面板支持居中显示（横屏 / iPad 更合适）。
  适配 iOS 15.0 - 17.3.1，无根（Dopamine 等）/ 隐根（roothide）双包可选。
 Maintainer: 季伯腾
 Author: 季伯腾

@@ -20,6 +20,10 @@ BOOL JBSActionIsOn(NSString *ident);
 /* 0=light 1=medium 2=heavy；受 HapticEnabled 开关控制 */
 void JBSHapticImpact(int style);
 void JBSHapticNotify(BOOL ok);
+/* 当前前台 App 的 bundle id（无则 nil）；后台线程安全 */
+NSString *JBSFrontBundleId(void);
+/* bundle id 对应的 App 显示名，查不到返回 nil */
+NSString *JBSAppDisplayName(NSString *bundleId);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
 NSString * _Nullable JBSQuickPrefString(NSString *key, NSString * _Nullable fallback);

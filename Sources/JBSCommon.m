@@ -1,4 +1,5 @@
 #import "JBSQuick.h"
+#import <objc/message.h>
 #include <stdarg.h>
 
 NSString *const kJBSQuickDomain = @"com.jiboteng.quick";
@@ -173,6 +174,14 @@ void JBSQuickSeedDefaults(void) {
         {"ClipHistoryEnabled", @YES},
         {"ClipPublicRead", @NO},
         {"HapticEnabled", @YES},
+        {"PanelCentered", @NO},
+        {"ActionRespring", @NO},
+        {"ActionCustom1", @NO},
+        {"ActionCustom2", @NO},
+        {"Custom1Title", @""},
+        {"Custom2Title", @""},
+        {"Custom1Target", @""},
+        {"Custom2Target", @""},
         {"ClipMaxEntries",     @200},
     };
     NSInteger added = 0;
@@ -210,4 +219,54 @@ void JBSHapticNotify(BOOL ok) {
     [fb prepare];
     [fb notificationOccurred:ok ? UINotificationFeedbackTypeSuccess
                                 : UINotificationFeedbackTypeError];
+}
+
+/* 现在最前面那个 App 的 bundle id。SpringBoard 里拿它只有这条路：
+ * UIApplication 的私有 _accessibilityFrontMostApplication。
+ * 剪贴板记录来源、粘贴回前台都要用，所以放公共层。
+ * 后台线程调会踩到 UIKit，统一在这里切主线程。 */
+static NSString *JBSFrontBundleIdMain(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
+    if (![app respondsToSelector:sel]) return nil;
+    id front = nil;
+    @try { front = ((id (*)(id, SEL))objc_msgSend)(app, sel); }
+    @catch (id e) { return nil; }
+    if (!front) return nil;
+    id bid = nil;
+    @try { bid = [front valueForKey:@"bundleIdentifier"]; } @catch (id e) { return nil; }
+    return [bid isKindOfClass:NSString.class] ? bid : nil;
+}
+
+NSString *JBSFrontBundleId(void) {
+    if (NSThread.isMainThread) return JBSFrontBundleIdMain();
+    __block NSString *r = nil;
+    dispatch_sync(dispatch_get_main_queue(), ^{ r = JBSFrontBundleIdMain(); });
+    return r;
+}
+
+/* bundle id -> App 显示名。查不到就返回 nil，界面回落到 bundle id 尾巴。 */
+NSString *JBSAppDisplayName(NSString *bundleId) {
+    if (!bundleId.length) return nil;
+    static NSMutableDictionary<NSString *, NSString *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    NSString *hit = cache[bundleId];
+    if (hit.length) return hit;
+    Class wsc = NSClassFromString(@"LSApplicationWorkspace");
+    SEL def = NSSelectorFromString(@"defaultWorkspace");
+    if (!wsc || ![wsc respondsToSelector:def]) return nil;
+    id ws = nil;
+    @try { ws = ((id (*)(id, SEL))objc_msgSend)(wsc, def); } @catch (id e) { return nil; }
+    SEL one = NSSelectorFromString(@"applicationForBundleIdentifier:");
+    if (!ws || ![ws respondsToSelector:one]) return nil;
+    id proxy = nil;
+    @try { proxy = ((id (*)(id, SEL, id))objc_msgSend)(ws, one, bundleId); } @catch (id e) { return nil; }
+    NSString *name = nil;
+    @try { name = [proxy valueForKey:@"localizedName"]; } @catch (id e) { name = nil; }
+    if ([name isKindOfClass:NSString.class] && name.length) {
+        cache[bundleId] = name;
+        return name;
+    }
+    return nil;
 }

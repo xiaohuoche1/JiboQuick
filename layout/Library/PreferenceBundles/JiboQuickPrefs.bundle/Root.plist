@@ -157,6 +157,20 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>面板居中显示（横屏 / iPad 用）</string>
+			<key>key</key>
+			<string>PanelCentered</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
@@ -313,6 +327,104 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>注销（重载插件，不重启桌面）</string>
+			<key>key</key>
+			<string>ActionRespring</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>自定义槽位</string>
+			<key>footerText</key>
+			<string>面板最下面多两行，填什么都行：App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一 / 自定义二」。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>启用自定义槽一</string>
+			<key>key</key>
+			<string>ActionCustom1</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义一 · 名称</string>
+			<key>key</key>
+			<string>Custom1Title</string>
+			<key>placeholder</key>
+			<string>自定义一</string>
+			<key>hint</key>
+			<string>面板那一行显示的字，留空就是「自定义一」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义一 · 打开什么</string>
+			<key>key</key>
+			<string>Custom1Target</string>
+			<key>placeholder</key>
+			<string>微信 / com.tencent.xin / https://…</string>
+			<key>hint</key>
+			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>启用自定义槽二</string>
+			<key>key</key>
+			<string>ActionCustom2</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义二 · 名称</string>
+			<key>key</key>
+			<string>Custom2Title</string>
+			<key>placeholder</key>
+			<string>自定义二</string>
+			<key>hint</key>
+			<string>面板那一行显示的字，留空就是「自定义二」。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>自定义二 · 打开什么</string>
+			<key>key</key>
+			<string>Custom2Target</string>
+			<key>placeholder</key>
+			<string>支付宝 / com.eg.android.AlipayGphone</string>
+			<key>hint</key>
+			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
@@ -431,6 +543,22 @@
 			<string>说明与帮助</string>
 			<key>footerText</key>
 			<string>季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>导出配置（复制到剪贴板）</string>
+			<key>action</key>
+			<string>copyConfig</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>导入配置（从剪贴板粘贴）</string>
+			<key>action</key>
+			<string>importConfig</string>
 		</dict>
 		<dict>
 			<key>cell</key>

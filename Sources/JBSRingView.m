@@ -356,7 +356,12 @@ static UIColor *JBSAccentColor(void) {
 
     CGFloat panelH = padY * 2 + rowH * _count + gap * (_count - 1);
     CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
+    /* 居中模式：面板水平居中，给横屏和 iPad 用；贴边仍是默认。
+     * 居中时不再按边距塞，屏幕上左右留白一样多。 */
     CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 5.0) : 5.0;
+    if (JBSPrefBool(@"PanelCentered", NO)) {
+        x = (self.bounds.size.width - panelW) * 0.5;
+    }
     CGFloat y = self.anchor.y - panelH * 0.5;
     CGFloat minY = self.safeInsets.top + 10.0;
     CGFloat maxY = self.bounds.size.height - self.safeInsets.bottom - panelH - 10.0;

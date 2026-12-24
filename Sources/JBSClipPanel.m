@@ -18,19 +18,8 @@ static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
     gJBSPasteAck = [name hasSuffix:@"paste.done"] ? 1 : 2;
 }
 
-static NSString *JBSClipFrontBundleId(void) {
-    UIApplication *app = UIApplication.sharedApplication;
-    SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
-    if (![app respondsToSelector:sel]) return nil;
-    id front = nil;
-    @try {
-        front = ((id (*)(id, SEL))objc_msgSend)(app, sel);
-    } @catch (id e) { return nil; }
-    if (!front) return nil;
-    id bid = nil;
-    @try { bid = [front valueForKey:@"bundleIdentifier"]; } @catch (id e) { return nil; }
-    return [bid isKindOfClass:NSString.class] ? bid : nil;
-}
+/* 前台 App 的 bundle id 现在在 JBSCommon 里（JBSFrontBundleId），
+ * 剪贴板记录来源和粘贴回前台都用同一份实现。 */
 
 /* 剪贴板历史面板。
  *
@@ -216,7 +205,20 @@ forControlEvents:UIControlEventTouchUpInside];
     NSString *when = [NSString stringWithUTF8String:label] ?: @"";
     NSString *prefix = e.pinned ? @"📌 " : @"";
     NSString *kindTag = e.kind == 1 ? @"链接 · " : @"";
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@%@", prefix, kindTag, when];
+    /* 来源标注：历史攒多了只看到时间根本分不出哪条是从哪抄的。
+     * 早期记录没有 source，就只显示时间。 */
+    NSString *from = @"";
+    if (e.sourceBundle.length) {
+        NSString *nm = JBSAppDisplayName(e.sourceBundle);
+        if (!nm.length) {
+            /* 查不到名字就退回 bundle id 最后一段，如 com.tencent.xin -> xin */
+            NSArray *parts = [e.sourceBundle componentsSeparatedByString:@"."];
+            nm = parts.lastObject;
+        }
+        if (nm.length) from = [nm stringByAppendingString:@" · "];
+    }
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@%@%@%@",
+                                 prefix, kindTag, from, when];
     return cell;
 }
 
@@ -247,7 +249,7 @@ forControlEvents:UIControlEventTouchUpInside];
     UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
     [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
 
-    NSString *front = JBSClipFrontBundleId();
+    NSString *front = JBSFrontBundleId();
     BOOL hasApp = (front.length
                    && ![front isEqualToString:@"com.apple.springboard"]
                    && ![front hasPrefix:@"com.apple.Preferences"]);

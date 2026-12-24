@@ -52,22 +52,9 @@ static NSArray<UIColor *> *JBSHandleGradient(void) {
 /* 短柄只在屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。 */
 static const CGFloat kJBSHandleEdgeBand = 24.0;
 
-/* 前台应用。SpringBoard 的 UIApplication 上有 _accessibilityFrontMostApplication，
- * 它返回当前真正在前面的 SBApplication —— 比翻 scene 的窗口可靠，
- * 也避开了要 entitlement 的 SBApplicationController。 */
-static NSString *JBSFrontBundleId(void) {
-    UIApplication *app = UIApplication.sharedApplication;
-    SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
-    if (![app respondsToSelector:sel]) return nil;
-    id front = nil;
-    @try {
-        front = ((id (*)(id, SEL))objc_msgSend)(app, sel);
-    } @catch (id e) { return nil; }
-    if (!front) return nil;
-    id bid = nil;
-    @try { bid = [front valueForKey:@"bundleIdentifier"]; } @catch (id e) { return nil; }
-    return [bid isKindOfClass:NSString.class] ? bid : nil;
-}
+/* 前台应用：实现统一在 JBSCommon 的 JBSFrontBundleId()（那边也做了主线程切换），
+ * 这里不再留一份 static 副本，免得两份逻辑各自演化。
+ * 上层调用点仍写 JBSFrontBundleId()。 */
 
 /* 设置里填的"在这些应用内隐藏短柄"，逗号分隔 bundle id。 */
 static BOOL JBSHandleShouldHideForFrontApp(void) {
@@ -653,6 +640,25 @@ static BOOL JBSDeviceLocked(void) {
     [self layoutHandle];
     [self updateHandleVisibility];
     [self refreshHideTimer];
+}
+
+/* 软注销：把插件自己从头载一次 —— 重读偏好、拆掉旧短柄、重新建窗、
+ * 重开剪贴板监控，但 SpringBoard 进程不动（不黑屏、日志不断）。
+ * 改完设置想立刻看到效果、或换包后不想整机 respring 时用它。 */
+- (void)softReload {
+    JBSQuickLog(@"注销：插件重载开始（SpringBoard 进程保留）");
+    [self dismissRing];
+    JBSQuickSeedDefaults();          /* 缺键补齐，再读偏好 */
+    self.centerLoaded = NO;
+    [self teardownHandle];           /* 旧窗口整个拆掉，别复用半死状态 */
+    [self refreshHandle];
+    [self layoutHandle];
+    [self updateHandleVisibility];
+    [self refreshHideTimer];
+    [JBSClipStore.shared startMonitoring];
+    JBSQuickLog(@"注销：完成 短柄=%@ 历史=%ld 条",
+                self.handleWindow ? @"有" : @"无",
+                (long)JBSClipStore.shared.count);
 }
 
 - (void)teardownHandle {

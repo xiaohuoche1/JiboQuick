@@ -113,7 +113,8 @@ def main():
 
     # ---- 6) cell 类型白名单
     known = {'PSGroupCell', 'PSSwitchCell', 'PSButtonCell', 'PSLinkCell',
-             'PSSliderCell', 'PSSegmentCell', 'PSListGroup', 'PSStaticTextCell'}
+             'PSSliderCell', 'PSSegmentCell', 'PSListGroup', 'PSStaticTextCell',
+             'PSEditTextCell'}
     root = plistlib.loads((BUNDLE / 'Root.plist').read_bytes())
     for it in root['items']:
         c = it.get('cell')

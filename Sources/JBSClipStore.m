@@ -381,7 +381,10 @@ static dispatch_queue_t JBSClipQueue(void) {
     JBSQuickLog(@"剪贴板：准备入库 len=%zu 路径=%s", len,
                 hasURL ? "url" : JBSPbValuePathName());
 
-    [self insertText:text preview:preview source:nil kind:hasURL ? 1 : 0];
+    /* 记下来源 App：用户在微信复制的，历史里标「微信」。
+     * poll 在后台队列，JBSFrontBundleId 内部会切主线程。 */
+    NSString *src = JBSFrontBundleId();
+    [self insertText:text preview:preview source:src kind:hasURL ? 1 : 0];
     _captureFailed = NO;
     self.busy = NO;
 }

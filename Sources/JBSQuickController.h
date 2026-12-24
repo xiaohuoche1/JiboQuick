@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)dismissRing;
 
 @property(nonatomic, readonly) BOOL ringVisible;
+/* 软注销：重读偏好、拆掉并重建短柄、重开剪贴板监控，不重启 SpringBoard。 */
+- (void)softReload;
 @end
 
 NS_ASSUME_NONNULL_END
