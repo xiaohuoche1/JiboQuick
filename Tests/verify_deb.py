@@ -130,19 +130,31 @@ def verify(deb_path, scheme):
             assert key in switches, f'Root.plist missing switch {key}'
         assert switches['Enabled']['default'] is True
         assert switches['ActionClipboard']['default'] is True
-        # 1.1.0 起滑块全部改为「点一下切档」的 PSButtonCell（PSSliderCell 在
-        # 这套 Preferences 里拖不动）；这里只校验残留滑块本身的区间是否合法。
+        # 1.3.29 起「短柄长度」「行高」是真滑块（自绘 UISlider，不走
+        # PSControlCell）。全表滑块都要有合法区间，并且这两项的范围必须
+        # 等于 SpringBoard 侧的夹取范围 —— 否则又会退回"数字和实际不一致"。
         sliders = [i for i in root_plist['items'] if i.get('cell') == 'PSSliderCell']
         for s in sliders:
             assert 'min' in s and 'max' in s, f'slider {s.get("key")} missing min/max'
             assert s['min'] < s['max'], f'slider {s.get("key")} has min>=max'
+            if s.get('key'):
+                assert 'step' in s, f'slider {s["key"]} missing step'
+                assert s['min'] <= s['default'] <= s['max'], \
+                    f'slider {s["key"]} default outside range'
+        by_action = {i.get('action'): i for i in sliders}
+        for act, key, lo, hi in [('handleLengthSlider', 'HandleLength', 60, 220),
+                                 ('rowHeightSlider', 'RingItemDiameter', 36, 60)]:
+            s = by_action.get(act)
+            assert s, f'Root.plist missing slider {act}'
+            assert s['key'] == key, f'{act} binds {s["key"]}, expected {key}'
+            assert (s['min'], s['max']) == (lo, hi), \
+                f'{act} range {(s["min"], s["max"])} != SpringBoard clamp {(lo, hi)}'
 
         buttons = {i.get('action') for i in root_plist['items']
                    if i.get('cell') == 'PSButtonCell'}
         # cycleRingRadius 是旧环形菜单的半径档位，1.1.8 起面板改成贴边列表，
         # 半径不再有意义，只剩行高（cycleItemDiameter）这一项可调。
-        for act in ['cycleHandleLength', 'cycleItemDiameter',
-                    'cycleClipMax', 'showLog', 'openNow', 'resetHandlePosition',
+        for act in ['cycleClipMax', 'showLog', 'openNow', 'resetHandlePosition',
                     'clearClipboard', 'showStats']:
             assert act in buttons, f'Root.plist missing button action {act}'
 
