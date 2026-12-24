@@ -450,6 +450,21 @@ static void JBSBuildPlateTexture(UIView *plate) {
     [self pushSliderToSystem:v];
 }
 
+/* 点按前进一档：+25%，已经到顶就绕回 25%。 */
+- (void)stepSliderBy:(CGFloat)delta {
+    if (!_sliderRow || !_sliderTrack) return;
+    CGFloat w = CGRectGetWidth(_sliderTrack.frame);
+    CGFloat cur = (w > 1.0) ? CGRectGetWidth(_sliderFill.frame) / w : 0.0;
+    CGFloat next = cur + delta;
+    if (next > 0.999) next = delta;      /* 满格再点回到第一档 */
+    next = MAX(0.0, MIN(1.0, next));
+    [self applySliderValue:next notify:YES];
+    _hasPendingSliderWrite = NO;
+    [self pushSliderToSystem:next];
+    JBSHapticImpact(1);
+    JBSQuickLog(@"滑条：%@ 点按 -> %ld%%", _action.identifier, (long)lround(next * 100.0));
+}
+
 - (void)pushSliderToSystem:(CGFloat)v {
     if ([_action.identifier isEqualToString:@"volume"]) {
         JBSVolumeSet((float)v);
@@ -1232,10 +1247,12 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
 - (void)itemTapped:(JBSRingItemView *)iv {
     if (!self.tapSelectEnabled) return;
-    /* 滑条行：点它什么都不做，也不收面板 —— 手指是按下去准备拖的，
-     * 这时把面板收掉会让人以为"点一下就没了"。 */
+    /* 滑条行：点一下前进一档（+25%，到头回到 25%），不收面板。
+     * 拖动是主用法，但手指按不稳的时候（录屏、单手、戴手套）点按还能调，
+     * 不然"拖不动"就等于这条滑条废了。 */
     if (iv.sliderRow) {
-        JBSQuickLog(@"环：点了滑条行 %@，不执行动作", iv.action.identifier);
+        [iv stepSliderBy:0.25];
+        JBSQuickLog(@"环：点了滑条行 %@，前进一档", iv.action.identifier);
         return;
     }
     NSUInteger found = [self.itemViews indexOfObject:iv];

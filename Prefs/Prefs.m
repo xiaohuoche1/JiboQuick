@@ -2011,7 +2011,25 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     NSString *path = @"/var/mobile/Library/JiboQuick/quick.log";
     NSString *content = [NSString stringWithContentsOfFile:path
                                                   encoding:NSUTF8StringEncoding error:NULL];
-    if (!content.length) { message(self, @"还没有日志。\n先复制一段文字，或点一下短柄，再回来看。"); return; }
+    if (!content.length) {
+        /* 以前这里只说"还没有日志"，没法判断是"插件没跑"还是"读不到"。
+         * 把目录与文件状态一起摆出来，一眼就能分辨。 */
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *dir = @"/var/mobile/Library/JiboQuick";
+        BOOL dirExists = [fm fileExistsAtPath:dir];
+        NSDictionary *attr = [fm attributesOfItemAtPath:path error:NULL];
+        unsigned long long size = [attr[NSFileSize] unsignedLongLongValue];
+        NSArray *names = dirExists ? [fm contentsOfDirectoryAtPath:dir error:NULL] : nil;
+        NSString *diag = [NSString stringWithFormat:
+            @"还没有日志。\n\n目录 %@\n目录存在：%@\n日志文件：%@（%llu 字节）\n目录内容：%@\n\n"
+             "如果目录里只有空文件或什么都没有，说明 SpringBoard 里的插件这一版没跑起来，"
+             "先在设置页最下面点一次「立刻呼出」，或直接注销桌面（respring）再看。",
+            dir, dirExists ? @"是" : @"否（插件从没写成功过）",
+            attr ? @"有" : @"没有", size,
+            names.count ? [names componentsJoinedByString:@", "] : @"（空）"];
+        JBSShowText(self, @"运行日志", diag);
+        return;
+    }
     /* 整份日志手机上看不完，只取最后 60 行 */
     NSArray<NSString *> *lines = [content componentsSeparatedByString:@"\n"];
     NSUInteger from = lines.count > 60 ? lines.count - 60 : 0;

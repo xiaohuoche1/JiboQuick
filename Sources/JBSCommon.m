@@ -151,8 +151,14 @@ void JBSQuickSeedDefaults(void) {
      * 老用户域里被播种成 0，开关修好之后如果还停在 0，用户会以为"没修"。
      * 只迁一次，之后完全尊重用户自己的选择。 */
     if (!JBSQuickPrefBool(@"HintDefaultFixed", NO)) {
-        JBSQuickSetPref(@"ShowHoldHint", @YES);
-        JBSQuickSetPref(@"HintDefaultFixed", @YES);
+        /* 这里只写盘、不发 Darwin 通知：本函数在 dylib 载入时调，
+         * 那个时间点 controller 的窗口还没建，广播会引一次不必要的重排。 */
+        CFPreferencesSetAppValue(CFSTR("ShowHoldHint"),
+                                 (__bridge CFPropertyListRef)@YES,
+                                 (__bridge CFStringRef)kJBSQuickDomain);
+        CFPreferencesSetAppValue(CFSTR("HintDefaultFixed"),
+                                 (__bridge CFPropertyListRef)@YES,
+                                 (__bridge CFStringRef)kJBSQuickDomain);
         JBSQuickLog(@"偏好：1.3.62 把「行尾长按提示」统一打开一次");
     }
 

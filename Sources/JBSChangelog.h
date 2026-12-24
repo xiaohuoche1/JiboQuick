@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.62"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.63"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -54,6 +54,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"「行尾显示长按提示」开关真正管全部行（原来三行绕开了它）",
                                   @"每页行数上限从 8 提到 10，设置里 4~10 可选",
                                   @"新增「固定短柄位置」：锁住后长按不换边、拖动不挪位"]},
+        @{@"v": @"1.3.63", @"n": @[@"亮度改走 BackBoardServices（控制中心那根亮度条走的同一条路），能真改背光",
+                                  @"亮度读值也优先读真实背光，滑条位置不再跟屏幕对不上",
+                                  @"滑条行点一下前进 25%，拖不稳的时候点按也能调，满格再点回到 25%",
+                                  @"「查看运行日志」没内容时直接列出目录/文件状态，能看出是插件没跑还是读不到"]},
     ];
 }
 
