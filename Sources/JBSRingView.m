@@ -42,6 +42,15 @@ static UIColor *JBSAccentColor(void) {
     }
 }
 
+
+/* 哪些行有"长按副动作"，以及行尾该印什么。集中在这里，
+ * 免得布局和文案两处各写一遍、以后改漏一处。 */
+static NSString *hintForAction(NSString *ident) {
+    if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
+    if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
+    return nil;
+}
+
 @interface JBSRingItemView : UIControl
 @property(nonatomic, strong) UIView *bubble;
 @property(nonatomic, strong) UIView *indicator;   /* 高亮时左侧那条强调色竖线 */
@@ -55,6 +64,8 @@ static UIColor *JBSAccentColor(void) {
 /* "这个动作现在是开着的"：手电、静音、录屏。开着时行尾亮一个小圆点。 */
 @property(nonatomic) BOOL active;
 @property(nonatomic, strong) UIView *activeDot;
+/* 行尾的操作提示，例如截屏那行的"长按区域"：副动作不写出来没人会去长按。 */
+@property(nonatomic, strong) UILabel *hintLabel;
 - (void)setActiveState:(BOOL)active;
 @end
 
@@ -106,8 +117,13 @@ static UIColor *JBSAccentColor(void) {
         }
 
         CGFloat textX = iconX + iconSide + 10.0;
-        _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 0, rowW - textX - 12.0, rowH)];
+        CGFloat titleW = rowW - textX - 12.0;
+        /* 有行尾提示的那两行，标题让出 62pt，"长按区域"才不会被压掉 */
+        if (hintForAction(action.identifier).length) titleW -= 62.0;
+        _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(textX, 0, titleW, rowH)];
         _titleLabel.text = action.title;
+        /* 4 个字的标题 + "长按区域"在 164pt 里放得下；6 个字以上就截断 */
+        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _titleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.96];
         _titleLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightRegular];
         _titleLabel.userInteractionEnabled = NO;
@@ -126,6 +142,23 @@ static UIColor *JBSAccentColor(void) {
             [self addSubview:_glyph];
         }
         [self addSubview:_titleLabel];
+
+        /* 行尾提示：把"长按能干什么"直接印在那一行上。
+         * 只给有副动作的两行，别的行不加，免得整块面板都在喊。 */
+        NSString *hint = hintForAction(action.identifier);
+        if (hint.length) {
+            _hintLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+            _hintLabel.text = hint;
+            _hintLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+            _hintLabel.textColor = [UIColor colorWithWhite:1 alpha:0.50];
+            _hintLabel.textAlignment = NSTextAlignmentRight;
+            _hintLabel.userInteractionEnabled = NO;
+            CGSize hs = [hint sizeWithAttributes:@{NSFontAttributeName: _hintLabel.font}];
+            /* 右边留出圆点的位置，有提示的行不会同时是"开着"状态 */
+            _hintLabel.frame = CGRectMake(rowW - hs.width - 14.0, (rowH - 14.0) * 0.5,
+                                          hs.width + 2.0, 14.0);
+            [self addSubview:_hintLabel];
+        }
 
         /* 开着的动作：行尾一个强调色小圆点，图标也不再压暗 */
         _activeDot = [[UIView alloc] initWithFrame:CGRectMake(rowW - 18.0, (rowH - 6.0) * 0.5,
