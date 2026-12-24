@@ -88,7 +88,7 @@ ROOT_ITEMS = [
     b({'label': '震动反馈', 'key': 'HapticEnabled', 'default': True}),
     b({'label': '面板居中显示（横屏 / iPad 用）', 'key': 'PanelCentered', 'default': False}),
     {'cell': 'PSButtonCell', 'label': '面板主题', 'action': 'pickPanelTheme'},
-    {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
+    {'cell': 'PSButtonCell', 'label': '面板顺序（拖动排序）', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
@@ -98,6 +98,9 @@ ROOT_ITEMS = [
                    '扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。'
                    '三个双入口动作：扫一扫、付款码、收款码——点=主用那家，长按=支付宝，'
                    '行尾的「长按支付宝」是常显的，不然没人知道还有长按。'
+                   '面板一行行往下排，超过「每页行数」就分成第 2 页：点面板顶部的翻页条左右两角，'
+                   '或者直接在面板里左右一划都能翻。顶上那条分段指示就是现在的页码。'
+                   '「面板顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。'
                    '另外两个长按：剪贴板长按清空历史、截屏长按框选区域；'
                    '这两行的行尾小字默认不显示，想让它出现就打开下面这一项。'},
     b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': False}),

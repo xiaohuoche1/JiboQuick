@@ -367,3 +367,66 @@ void JBSShowUpdateNotesNow(void) {
     JBSUpdateAlert([@"季伯快捷 " stringByAppendingString:cur],
                    [lines componentsJoinedByString:@"\n"], nil);
 }
+
+#pragma mark - 面板顺序与分页
+
+/* 默认顺序：滑条在最上面（手指刚呼出就够得到），扫码付款紧跟，系统类垫底。
+ * 这份表是"面板里所有可能的行"，设置页的拖放列表也用它。 */
+static NSArray<NSString *> *JBSDefaultPanelIdentOrder(void) {
+    return @[@"volume", @"brightness", @"scan", @"pay", @"myqr", @"transit",
+             @"clipboard", @"screenshot", @"torch", @"record", @"mute", @"respring",
+             @"custom1", @"custom2", @"custom3", @"custom4", @"custom5"];
+}
+
+NSArray<NSString *> *JBSPanelAllIdents(void) {
+    return JBSDefaultPanelIdentOrder();
+}
+
+NSString *JBSPanelTitleForIdent(NSString *ident) {
+    static NSDictionary<NSString *, NSString *> *m = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        m = @{@"volume": @"音量",
+              @"brightness": @"亮度",
+              @"scan": @"扫一扫",
+              @"pay": @"付款码",
+              @"myqr": @"收款码",
+              @"transit": @"乘车码",
+              @"clipboard": @"剪贴板",
+              @"screenshot": @"截屏",
+              @"torch": @"手电",
+              @"record": @"录屏",
+              @"mute": @"静音",
+              @"respring": @"注销",
+              @"custom1": @"自定义 1",
+              @"custom2": @"自定义 2",
+              @"custom3": @"自定义 3",
+              @"custom4": @"自定义 4",
+              @"custom5": @"自定义 5"};
+    });
+    NSString *t = m[ident];
+    return t.length ? t : ident;
+}
+
+/* 把当前实际存在的 ident 按偏好顺序排；偏好里没写的追加在后面（保持原顺序）。
+ * 偏好里写了但这次没出现的（被开关关掉了）自然消失。 */
+NSArray<NSString *> *JBSPanelOrderedIdents(NSArray<NSString *> *idents) {
+    if (idents.count <= 1) return idents ?: @[];
+    NSString *raw = JBSQuickPrefString(@"ActionOrder", nil);
+    NSMutableArray<NSString *> *result = [NSMutableArray arrayWithCapacity:idents.count];
+    NSMutableArray<NSString *> *rest = [NSMutableArray arrayWithArray:idents];
+    if (raw.length) {
+        for (NSString *piece in [raw componentsSeparatedByString:@","]) {
+            NSString *k = [piece stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!k.length) continue;
+            if ([rest containsObject:k]) {
+                [result addObject:k];
+                [rest removeObject:k];
+            }
+        }
+    }
+    [result addObjectsFromArray:rest];
+    return result;
+}
+

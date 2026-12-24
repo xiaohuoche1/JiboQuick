@@ -585,6 +585,15 @@ static void JBSBuildPlateTexture(UIView *plate) {
 @property(nonatomic) CGPoint anchor;
 @property(nonatomic) CGFloat radius;
 @property(nonatomic, strong) NSArray<JBSRingItemView *> *itemViews;
+/* 分页：全部动作留在 allActions 里，itemViews 只装当前页的行。
+ * 一行行往下排，超过 PanelPerPage（默认 6）就翻页，面板顶部有翻页条。 */
+@property(nonatomic, strong) NSArray<JBSQuickAction *> *allActions;
+@property(nonatomic) NSInteger pageSize;
+@property(nonatomic) NSInteger page;
+@property(nonatomic) NSInteger pageCount;
+@property(nonatomic, strong) UIView *pager;
+@property(nonatomic, strong) UILabel *pagerLabel;
+@property(nonatomic, strong) NSMutableArray<UIView *> *pagerDots;
 @property(nonatomic, strong) UIView *hub;
 @property(nonatomic, strong) UIView *tray;      /* 环心的"取消"提示 */
 @property(nonatomic, strong) UIView *panel;      /* 贴边的深色玻璃卡片，所有行都在它里面 */
@@ -635,7 +644,9 @@ static void JBSBuildPlateTexture(UIView *plate) {
             }
             [usable addObject:a];
         }
-        if (usable.count > 12) [usable removeObjectsInRange:NSMakeRange(12, usable.count - 12)];
+        /* 分页之后一屏最多 8 行，_centers[12] 只装当前页，所以总数上限可以放到
+         * 全部动作表那么长（17 个：12 个内置 + 5 个自定义槽）。 */
+        if (usable.count > 17) [usable removeObjectsInRange:NSMakeRange(17, usable.count - 17)];
 
         CGFloat diameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
         if (diameter < 36.0) diameter = 36.0;
@@ -698,15 +709,17 @@ static void JBSBuildPlateTexture(UIView *plate) {
         [sheen.layer addSublayer:sheenLayer];
         [_panel addSubview:sheen];
 
-        NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
-        for (JBSQuickAction *a in usable) {
-            JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:a diameter:diameter];
-            iv.alpha = 0.0;   /* 交给展开动画逐行浮现，避免先闪一下全亮 */
-            [_panel addSubview:iv];
-            [views addObject:iv];
-        }
-        self.itemViews = views;
-        _count = (NSInteger)views.count;
+        /* 分页：usable 是这次要显示的全部动作，按 PanelPerPage 切页，
+         * 面板里一次只装一页的行。翻页就重建这一页（最多 8 行，重建很便宜），
+         * 这样 _centers / 高亮 / 命中判断全都不用改成"跨页索引"。 */
+        self.allActions = usable;
+        self.pageSize = JBSPanelPerPage();
+        NSInteger total = (NSInteger)usable.count;
+        self.pageCount = (NSInteger)((total + self.pageSize - 1) / MAX(self.pageSize, (NSInteger)1));
+        if (self.pageCount < 1) self.pageCount = 1;
+        self.page = 0;
+        [self installPageRows];
+        [self buildPager];
 
         /* 环心的取消区：手指回到环心即取消。视觉上是个小圆点，不用文字。 */
         CGFloat hubSide = diameter * 0.34;
@@ -739,8 +752,145 @@ static void JBSBuildPlateTexture(UIView *plate) {
         lp.minimumPressDuration = 0.42;
         lp.cancelsTouchesInView = NO;
         [self addGestureRecognizer:lp];
+
+        /* 面板里左右一划也可翻页（和点顶部翻页条等价）。
+         * 不抢行的 pan：滑条行的 pan 在子视图上，优先级高于这里。 */
+        UISwipeGestureRecognizer *swL =
+            [[UISwipeGestureRecognizer alloc] initWithTarget:self
+                                                      action:@selector(swipeLeftTapped)];
+        swL.direction = UISwipeGestureRecognizerDirectionLeft;
+        swL.cancelsTouchesInView = NO;
+        [self addGestureRecognizer:swL];
+        UISwipeGestureRecognizer *swR =
+            [[UISwipeGestureRecognizer alloc] initWithTarget:self
+                                                      action:@selector(swipeRightTapped)];
+        swR.direction = UISwipeGestureRecognizerDirectionRight;
+        swR.cancelsTouchesInView = NO;
+        [self addGestureRecognizer:swR];
     }
     return self;
+}
+
+#pragma mark - 分页
+
+/* 只装当前页的行。init 时（didReveal=NO）行 alpha 留 0，交给展开动画逐行浮现。 */
+- (void)installPageRows {
+    for (JBSRingItemView *iv in self.itemViews) [iv removeFromSuperview];
+
+    CGFloat d = JBSPrefDouble(@"RingItemDiameter", 46.0);
+    if (d < 36.0) d = 36.0;
+    if (d > 60.0) d = 60.0;
+
+    NSInteger start = self.page * self.pageSize;
+    NSInteger end = MIN(start + self.pageSize, (NSInteger)self.allActions.count);
+    NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
+    for (NSInteger i = start; i < end; i++) {
+        JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:self.allActions[(NSUInteger)i]
+                                                             diameter:d];
+        iv.alpha = self.didReveal ? 1.0 : 0.0;
+        [_panel addSubview:iv];
+        [views addObject:iv];
+    }
+    self.itemViews = views;
+    _count = (NSInteger)views.count;
+    NSInteger t = JBSPanelThemeIndex();
+    for (JBSRingItemView *iv in views) [iv applyPanelTheme:t];
+    /* 展开之后的翻页才需要立刻刷状态；init 阶段交给 controller 统一刷一次就够，
+     * 免得在呼出的关键几帧里去查剪贴板数据库。 */
+    if (self.didReveal) [self refreshActiveStates];
+}
+
+/* 面板顶部的翻页条：左右两个小箭头 + 中间一条分段指示 + 右侧 "1/2"。
+ * 只有一页时整个不建，面板顶部不留空白。 */
+- (void)buildPager {
+    if (self.pageCount <= 1 || self.pageCount <= 1 || _pager) return;
+    CGFloat rowW = 164.0;
+    _pager = [[UIView alloc] initWithFrame:CGRectMake(8.0, 4.0, rowW, 22.0)];
+    _pager.userInteractionEnabled = YES;
+    [_panel addSubview:_pager];
+
+    UIButton *prev = [UIButton buttonWithType:UIButtonTypeSystem];
+    prev.frame = CGRectMake(-8.0, 0, 34.0, 22.0);
+    [prev setImage:[UIImage systemImageNamed:@"chevron.left"] forState:UIControlStateNormal];
+    prev.tintColor = [UIColor colorWithWhite:1 alpha:0.55];
+    [prev addTarget:self action:@selector(pagerPrevTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_pager addSubview:prev];
+
+    UIButton *next = [UIButton buttonWithType:UIButtonTypeSystem];
+    next.frame = CGRectMake(rowW - 26.0, 0, 34.0, 22.0);
+    [next setImage:[UIImage systemImageNamed:@"chevron.right"] forState:UIControlStateNormal];
+    next.tintColor = [UIColor colorWithWhite:1 alpha:0.55];
+    [next addTarget:self action:@selector(pagerNextTapped) forControlEvents:UIControlEventTouchUpInside];
+    [_pager addSubview:next];
+
+    CGFloat segW = 20.0, segGap = 6.0, segH = 4.0;
+    CGFloat totalW = self.pageCount * segW + (self.pageCount - 1) * segGap;
+    CGFloat sx = (rowW - totalW) * 0.5 - 10.0;
+    self.pagerDots = [NSMutableArray array];
+    for (NSInteger i = 0; i < self.pageCount; i++) {
+        UIView *seg = [[UIView alloc] initWithFrame:CGRectMake(sx + i * (segW + segGap),
+                                                               (22.0 - segH) * 0.5, segW, segH)];
+        seg.layer.cornerRadius = segH * 0.5;
+        seg.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
+        seg.userInteractionEnabled = NO;
+        [_pager addSubview:seg];
+        [self.pagerDots addObject:seg];
+    }
+
+    _pagerLabel = [[UILabel alloc] initWithFrame:CGRectMake(sx + totalW + 6.0, 0, 34.0, 22.0)];
+    _pagerLabel.font = [UIFont monospacedDigitSystemFontOfSize:9.5 weight:UIFontWeightMedium];
+    _pagerLabel.textColor = [UIColor colorWithWhite:1 alpha:0.50];
+    [_pager addSubview:_pagerLabel];
+
+    [self updatePager];
+}
+
+- (void)updatePager {
+    if (!_pager) return;
+    _pagerLabel.text = [NSString stringWithFormat:@"%ld/%ld",
+                        (long)(self.page + 1), (long)self.pageCount];
+    UIColor *on = JBSAccentColor();
+    if (JBSPanelThemeIndex() == 8) on = JBSRGB(41, 182, 232, 1.0);
+    for (NSInteger i = 0; i < (NSInteger)self.pagerDots.count; i++) {
+        self.pagerDots[(NSUInteger)i].backgroundColor =
+            (i == self.page) ? on : [UIColor colorWithWhite:1 alpha:0.22];
+    }
+}
+
+- (void)pagerPrevTapped { [self changePage:-1]; }
+- (void)pagerNextTapped { [self changePage:1]; }
+- (void)swipeLeftTapped { [self changePage:1]; }
+- (void)swipeRightTapped { [self changePage:-1]; }
+
+- (void)changePage:(NSInteger)delta {
+    NSInteger np = self.page + delta;
+    if (np < 0 || np >= self.pageCount) {
+        JBSHapticImpact(0);
+        return;
+    }
+    self.page = np;
+    self.highlighted = -1;
+    [self installPageRows];
+    [self relayoutPositions];
+    [self updatePager];
+    /* 新一页从翻页方向滑进来一点点，方向感清楚 */
+    CGFloat dx = (delta > 0) ? 14.0 : -14.0;
+    for (JBSRingItemView *iv in self.itemViews) {
+        iv.alpha = 0.0;
+        iv.transform = CGAffineTransformMakeTranslation(dx, 0.0);
+    }
+    [UIView animateWithDuration:0.18 delay:0
+                        options:UIViewAnimationOptionCurveEaseOut |
+                                UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        for (JBSRingItemView *iv in self.itemViews) {
+            iv.alpha = 1.0;
+            iv.transform = CGAffineTransformIdentity;
+        }
+    } completion:nil];
+    JBSHapticImpact(1);
+    JBSQuickLog(@"面板：翻到第 %ld/%ld 页（%lu 行）",
+                (long)(self.page + 1), (long)self.pageCount, (unsigned long)_count);
 }
 
 /* 把偏好里的主题落到面板与每一行上。呼出时、尺寸变化后都走一次。 */
@@ -807,7 +957,9 @@ static void JBSBuildPlateTexture(UIView *plate) {
     CGFloat padY = 8.0;
     CGFloat gap = 2.0;
 
-    CGFloat panelH = padY * 2 + rowH * _count + gap * (_count - 1);
+    /* 有翻页条时顶部多留 30pt（条 22 + 间隙 8），一页时不多占地方 */
+    CGFloat topPad = (_pageCount > 1) ? 30.0 : padY;
+    CGFloat panelH = topPad + padY + rowH * _count + gap * (_count - 1);
     CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
     /* 居中模式：面板水平居中，给横屏和 iPad 用；贴边仍是默认。
      * 居中时不再按边距塞，屏幕上左右留白一样多。 */
@@ -834,9 +986,10 @@ static void JBSBuildPlateTexture(UIView *plate) {
     self.panel.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:22].CGPath;
     for (CALayer *l in sheen.layer.sublayers) l.frame = sheen.bounds;
+    _pager.frame = CGRectMake(8.0, 6.0, rowW, 22.0);
     for (NSInteger i = 0; i < _count; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-        iv.frame = CGRectMake(8.0, padY + i * (rowH + gap), rowW, rowH);
+        iv.frame = CGRectMake(8.0, topPad + i * (rowH + gap), rowW, rowH);
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
         _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
     }

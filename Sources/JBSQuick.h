@@ -60,6 +60,33 @@ void JBSShowUpdateNotesIfNeeded(void);
 /* 设置页「查看更新内容」按钮：无条件弹当前版本，不改 LastSeenVersion。 */
 void JBSShowUpdateNotesNow(void);
 
+/* ---- 面板顺序与分页 ----
+ * 顺序存在偏好键 PanelOrder 里（CSV，例如 "volume,brightness,scan,pay"）。
+ * 设置页拖放就是重写这一串；运行时不认识的 ident 直接丢掉，缺的补在后面，
+ * 所以老用户升级上来（没有这个键）看到的就是原来的顺序。 */
+NSArray<NSString *> *JBSPanelOrderedIdents(NSArray<NSString *> *idents);
+/* 每页显示几行：4~8，默认 6。面板一行行往下排，超过就翻页。
+ * 必须写成 static inline：设置页（Preferences 进程）也要读这个数，
+ * 而 JBSCommon.m 只编进桌面 dylib —— 声明成外部函数的话，
+ * 设置包 dlopen 时会报 symbol not found（1.3.53 就是栽在这上面）。
+ * 这里直接读偏好域，不走 JBSQuickPrefInt，两个进程各有一份内联实现。 */
+static inline NSInteger JBSPanelPerPage(void) {
+    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("PanelPerPage"),
+                                                    CFSTR("com.jiboteng.quick"));
+    NSInteger n = 6;
+    if (v) {
+        if (CFGetTypeID(v) == CFNumberGetTypeID()) n = (NSInteger)[(__bridge NSNumber *)v integerValue];
+        CFRelease(v);
+    }
+    if (n < 4) n = 4;
+    if (n > 8) n = 8;
+    return n;
+}
+/* 设置页里那个可拖放列表用的一行标题；不认识的 ident 返回 ident 本身。 */
+NSString *JBSPanelTitleForIdent(NSString *ident);
+/* 设置页里列出的全部可排行（含自定义槽 1~5），按默认顺序。 */
+NSArray<NSString *> *JBSPanelAllIdents(void);
+
 /* 首次安装播种默认值。缺失键就写一份，已有键绝不覆盖 ——
  * 0.8.9 那个"呼出永远失效"就是因为只写不播种，Root.plist 的 default 只是显示值。 */
 void JBSQuickSeedDefaults(void);

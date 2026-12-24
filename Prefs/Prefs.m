@@ -732,9 +732,15 @@ static BOOL JBSShowAppPicker(UIViewController *page, NSArray<NSDictionary *> *ap
 /* 面板里能出现的动作（和 JBSActions 的 identifier 一一对应）。
  * 顺序编辑只改这个列表的先后，启用与否仍由各自动作开关控制。 */
 static NSArray<NSDictionary *> *JBSActionCatalog(void) {
+    /* 顺序和运行时的 JBSDefaultQuickActions 一一对应：新增动作必须在这里补一行，
+     * 否则设置页排不到它（会掉到末尾），用户会以为"少了一项"。 */
     return @[
+        @{@"id": @"volume", @"name": @"音量滑条", @"key": @"ActionVolume", @"sym": @"speaker.wave.2.fill"},
+        @{@"id": @"brightness", @"name": @"亮度滑条", @"key": @"ActionBrightness",
+          @"sym": @"sun.max.fill"},
         @{@"id": @"scan", @"name": @"扫一扫", @"key": @"ActionScan", @"sym": @"qrcode.viewfinder"},
         @{@"id": @"pay", @"name": @"付款码", @"key": @"ActionPay", @"sym": @"creditcard.fill"},
+        @{@"id": @"myqr", @"name": @"收款码", @"key": @"ActionMyQR", @"sym": @"qrcode"},
         @{@"id": @"transit", @"name": @"乘车码", @"key": @"ActionTransit", @"sym": @"tram.fill"},
         @{@"id": @"clipboard", @"name": @"剪贴板", @"key": @"ActionClipboard",
           @"sym": @"doc.on.clipboard"},
@@ -743,7 +749,13 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
         @{@"id": @"torch", @"name": @"手电", @"key": @"ActionTorch", @"sym": @"flashlight.on.fill"},
         @{@"id": @"record", @"name": @"录屏", @"key": @"ActionRecord", @"sym": @"record.circle"},
         @{@"id": @"mute", @"name": @"静音", @"key": @"ActionMute", @"sym": @"bell.slash.fill"},
-        @{@"id": @"settings", @"name": @"设置", @"key": @"ActionSettings", @"sym": @"gearshape.fill"},
+        @{@"id": @"respring", @"name": @"注销", @"key": @"ActionRespring",
+          @"sym": @"arrow.triangle.2.circlepath"},
+        @{@"id": @"custom1", @"name": @"自定义一", @"key": @"ActionCustom1", @"sym": @"star.circle.fill"},
+        @{@"id": @"custom2", @"name": @"自定义二", @"key": @"ActionCustom2", @"sym": @"star.circle.fill"},
+        @{@"id": @"custom3", @"name": @"自定义三", @"key": @"ActionCustom3", @"sym": @"star.circle.fill"},
+        @{@"id": @"custom4", @"name": @"自定义四", @"key": @"ActionCustom4", @"sym": @"star.circle.fill"},
+        @{@"id": @"custom5", @"name": @"自定义五", @"key": @"ActionCustom5", @"sym": @"star.circle.fill"},
     ];
 }
 
@@ -770,6 +782,8 @@ static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
 @interface JBSOrderPickerController : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *rows;
 @property(nonatomic, strong) UITableView *table;
+@property(nonatomic, strong) UILabel *perPageLabel;
+@property(nonatomic, strong) UISegmentedControl *perPageSeg;
 @property(nonatomic, copy, nullable) void (^onDone)(NSArray<NSString *> *);
 @end
 
@@ -806,20 +820,43 @@ static JBSOrderPickerController *gJBSOrderPicker;
     [card addSubview:title];
 
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, 38, cw - pad * 2, 16)];
-    hint.text = @"点右侧 ↑ ↓ 调整，面板按这个顺序显示";
+    hint.text = @"按住右侧 ≡ 上下拖动排序，面板就按这个顺序排";
     hint.font = [UIFont systemFontOfSize:11.5];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;
     [card addSubview:hint];
 
+    /* 每页几行：分页就靠这个数切。默认 6，拖完顺手就能看到"第几页"变了。 */
+    UILabel *perPageLabel = [[UILabel alloc] initWithFrame:CGRectMake(pad, 58, cw - pad * 2, 16)];
+    perPageLabel.text = [NSString stringWithFormat:@"每页显示 %ld 行", (long)JBSPanelPerPage()];
+    perPageLabel.font = [UIFont systemFontOfSize:11.5];
+    perPageLabel.textColor = UIColor.secondaryLabelColor;
+    perPageLabel.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:perPageLabel];
+    self.perPageLabel = perPageLabel;
+
+    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"4", @"5", @"6", @"7", @"8"]];
+    seg.frame = CGRectMake(pad, 78, cw - pad * 2, 30);
+    NSInteger cur = JBSPanelPerPage();
+    seg.selectedSegmentIndex = (cur >= 4 && cur <= 8) ? (cur - 4) : 2;
+    [seg addTarget:self action:@selector(perPageChanged:)
+  forControlEvents:UIControlEventValueChanged];
+    [card addSubview:seg];
+    self.perPageSeg = seg;
+
     CGFloat btnH = 46;
-    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 62, cw, ch - 62 - btnH)
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 116, cw, ch - 116 - btnH)
                                               style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
     self.table.dataSource = self;
     self.table.delegate = self;
     self.table.rowHeight = 52;
     self.table.separatorInset = UIEdgeInsetsMake(0, 16, 0, 16);
+    /* 常开编辑模式：系统给每行右边一个 ≡ 把手，按住就能拖。
+     * 之前用 ↑ ↓ 点按是因为怕拖拽不稳，现在需求就是"自己拖放"，
+     * 走 table 自己的 reorder，不依赖 drag&drop API，在这个宿主里最稳。 */
+    self.table.editing = YES;
+    self.table.allowsSelectionDuringEditing = NO;
     [card addSubview:self.table];
 
     UIView *line = [[UIView alloc] initWithFrame:CGRectMake(0, ch - btnH, cw, 0.5)];
@@ -864,7 +901,15 @@ static JBSOrderPickerController *gJBSOrderPicker;
     NSDictionary *d = self.rows[(NSUInteger)ip.row];
     cell.textLabel.text = d[@"name"];
     BOOL on = JBSPanelPrefBool(d[@"key"], YES);
-    cell.detailTextLabel.text = on ? @"显示中" : @"已关闭（顺序仍保留）";
+    NSInteger per = JBSPanelPerPage();
+    NSInteger page = (NSInteger)ip.row / MAX(per, (NSInteger)1) + 1;
+    NSString *state = on ? @"显示中" : @"已关闭";
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"第 %ld 页 · %@", (long)page, state];
+    /* 每页第一行加一条淡分隔，拖完能立刻看出分页边界落在哪 */
+    if (ip.row > 0 && (NSInteger)ip.row % MAX(per, (NSInteger)1) == 0) {
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"—— 第 %ld 页 ——  %@",
+                                     (long)page, state];
+    }
 
     UIImageSymbolConfiguration *cfg =
         [UIImageSymbolConfiguration configurationWithPointSize:15
@@ -873,36 +918,34 @@ static JBSOrderPickerController *gJBSOrderPicker;
     cell.imageView.image = sym ? [sym imageWithTintColor:JBSPanelAccent()
                                            renderingMode:UIImageRenderingModeAlwaysOriginal] : nil;
 
-    /* 右侧两个小按钮：这个宿主里拖拽排序不可靠，用点击上下移最稳 */
-    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 84, 34)];
-    for (NSInteger i = 0; i < 2; i++) {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(i * 44, 0, 38, 34);
-        b.tag = (NSInteger)ip.row * 10 + i;      /* 十位=行，个位=方向 */
-        UIImageSymbolConfiguration *bc =
-            [UIImageSymbolConfiguration configurationWithPointSize:15
-                                                            weight:UIImageSymbolWeightSemibold];
-        [b setImage:[UIImage systemImageNamed:(i ? @"chevron.down" : @"chevron.up")
-                            withConfiguration:bc]
-           forState:UIControlStateNormal];
-        b.tintColor = JBSPanelAccent();
-        b.enabled = i ? (ip.row + 1 < (NSInteger)self.rows.count) : (ip.row > 0);
-        b.alpha = b.enabled ? 1.0 : 0.25;
-        [b addTarget:self action:@selector(moveTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [box addSubview:b];
-    }
-    cell.accessoryView = box;
     return cell;
 }
 
-- (void)moveTapped:(UIButton *)b {
-    NSInteger row = b.tag / 10;
-    NSInteger dir = b.tag % 10 == 0 ? -1 : 1;
-    NSInteger to = row + dir;
-    if (row < 0 || row >= (NSInteger)self.rows.count) return;
-    if (to < 0 || to >= (NSInteger)self.rows.count) return;
-    [self.rows exchangeObjectAtIndex:(NSUInteger)row withObjectAtIndex:(NSUInteger)to];
+- (void)perPageChanged:(UISegmentedControl *)seg {
+    NSInteger n = seg.selectedSegmentIndex + 4;
+    self.perPageLabel.text = [NSString stringWithFormat:@"每页显示 %ld 行", (long)n];
     [self.table reloadData];
+}
+
+/* 系统在拖动完成后调这里：把内存里的顺序跟着换，保存时直接拼 CSV。 */
+- (BOOL)tableView:(UITableView *)tv canMoveRowAtIndexPath:(NSIndexPath *)ip {
+    return YES;
+}
+
+- (void)tableView:(UITableView *)tv moveRowAtIndexPath:(NSIndexPath *)from
+       toIndexPath:(NSIndexPath *)to {
+    if (from.row >= (NSInteger)self.rows.count || to.row >= (NSInteger)self.rows.count) return;
+    NSDictionary *d = self.rows[(NSUInteger)from.row];
+    [self.rows removeObjectAtIndex:(NSUInteger)from.row];
+    [self.rows insertObject:d atIndex:(NSUInteger)to.row];
+    /* 页码要跟着重排，但别在系统 move 动画中间 reloadData（会把拖动状态弄乱），
+     * 等动画收尾再刷一次。 */
+    __weak UITableView *weakTable = tv;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakTable reloadData];
+    });
+    JBSPrefsLog(@"排序面板：第 %ld 行 -> 第 %ld 行", (long)from.row, (long)to.row);
 }
 
 - (void)save {
@@ -911,6 +954,10 @@ static JBSOrderPickerController *gJBSOrderPicker;
     NSString *joined = [ids componentsJoinedByString:@","];
     CFPreferencesSetAppValue(CFSTR("ActionOrder"),
                              (__bridge CFPropertyListRef)(joined.length ? joined : nil),
+                             (__bridge CFStringRef)kDomain);
+    NSInteger per = self.perPageSeg ? (self.perPageSeg.selectedSegmentIndex + 4) : 6;
+    CFPreferencesSetAppValue(CFSTR("PanelPerPage"),
+                             (__bridge CFPropertyListRef)@(per),
                              (__bridge CFStringRef)kDomain);
     JBSPostChanged();
     JBSPrefsLog(@"面板按钮顺序 = %@", joined);
@@ -1322,7 +1369,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.60";
+    if (!ver.length) ver = @"1.3.61";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
