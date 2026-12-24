@@ -1000,6 +1000,45 @@ static BOOL JBSShowOrderPicker(UIViewController *page, NSArray<NSString *> *sele
 }
 
 /* 整页文字（运行日志）。白底不透明，顶部一行标题和关闭。 */
+/* 读日志尾巴：整文件一次性按 UTF-8 解，只要文件里混进一个半截字节
+ * （异步写队列被杀在半行、某条参数带乱码）整份就解不出来，界面就报
+ * "还没有日志"——文件明明 295KB。所以按 0x0A 逐行切、逐行解，
+ * 坏行丢掉，好行照显。 */
+static NSString *JBSReadLogTail(NSString *path, NSUInteger cap, NSInteger maxLines) {
+    NSData *data = [NSData dataWithContentsOfFile:path options:0 error:NULL];
+    if (!data.length) return nil;
+    if (data.length > cap) {
+        NSUInteger start = data.length - cap;
+        const uint8_t *b = data.bytes;
+        while (start < data.length && b[start] != '\n') start++;   /* 对齐到行首 */
+        data = [data subdataWithRange:NSMakeRange(start, data.length - start)];
+    }
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    const uint8_t *b = data.bytes;
+    NSUInteger begin = 0;
+    for (NSUInteger i = 0; i <= data.length; i++) {
+        if (i == data.length || b[i] == '\n') {
+            if (i > begin) {
+                NSData *seg = [data subdataWithRange:NSMakeRange(begin, i - begin)];
+                NSString *line = [[NSString alloc] initWithData:seg encoding:NSUTF8StringEncoding];
+                if (!line) line = [[NSString alloc] initWithData:seg
+                                                        encoding:NSUTF16LittleEndianStringEncoding];
+                if (!line) line = [[NSString alloc] initWithData:seg
+                                                        encoding:NSISOLatin1StringEncoding];
+                if (line.length) [lines addObject:line];
+            }
+            begin = i + 1;
+        }
+    }
+    if (!lines.count) return nil;
+    if (maxLines > 0 && lines.count > (NSUInteger)maxLines) {
+        NSUInteger from = lines.count - (NSUInteger)maxLines;
+        return [[lines subarrayWithRange:NSMakeRange(from, (NSUInteger)maxLines)]
+                componentsJoinedByString:@"\n"];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
 static void JBSShowText(UIViewController *page, NSString *title, NSString *text) {
     UIWindow *w = JBSHostWindow(page);
     if (!w) return;
@@ -1373,7 +1412,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.62";
+    if (!ver.length) ver = @"1.3.64";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2009,8 +2048,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 
 - (void)jbsImpl_showLog:(id)sender {
     NSString *path = @"/var/mobile/Library/JiboQuick/quick.log";
-    NSString *content = [NSString stringWithContentsOfFile:path
-                                                  encoding:NSUTF8StringEncoding error:NULL];
+    NSString *content = JBSReadLogTail(path, 128 * 1024, 120);
     if (!content.length) {
         /* 以前这里只说"还没有日志"，没法判断是"插件没跑"还是"读不到"。
          * 把目录与文件状态一起摆出来，一眼就能分辨。 */
@@ -2022,8 +2060,8 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
         NSArray *names = dirExists ? [fm contentsOfDirectoryAtPath:dir error:NULL] : nil;
         NSString *diag = [NSString stringWithFormat:
             @"还没有日志。\n\n目录 %@\n目录存在：%@\n日志文件：%@（%llu 字节）\n目录内容：%@\n\n"
-             "如果目录里只有空文件或什么都没有，说明 SpringBoard 里的插件这一版没跑起来，"
-             "先在设置页最下面点一次「立刻呼出」，或直接注销桌面（respring）再看。",
+             "文件有大小却读不出内容，说明里面混了半截字节；"
+             "文件是 0 字节或不存在，才是插件这一版没跑起来，先注销桌面一次再看。",
             dir, dirExists ? @"是" : @"否（插件从没写成功过）",
             attr ? @"有" : @"没有", size,
             names.count ? [names componentsJoinedByString:@", "] : @"（空）"];
@@ -2035,7 +2073,11 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     NSUInteger from = lines.count > 60 ? lines.count - 60 : 0;
     NSString *tail = [[lines subarrayWithRange:NSMakeRange(from, lines.count - from)]
                       componentsJoinedByString:@"\n"];
-    JBSShowText(self, @"运行日志", tail);
+    NSDictionary *sa = [NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL];
+    unsigned long long total = [sa[NSFileSize] unsignedLongLongValue];
+    NSString *title = total ? [NSString stringWithFormat:@"运行日志（%.0f KB，末尾 120 行）",
+                               total / 1024.0] : @"运行日志";
+    JBSShowText(self, title, tail);
 }
 
 /* 自定义槽「从应用列表选」：点一条就把 bundle id 写进槽里，

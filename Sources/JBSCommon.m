@@ -94,15 +94,22 @@ static dispatch_queue_t JBSLogQueue(void) {
 
 static void JBSQuickLogWrite(NSString *line, BOOL allowRotate) {
     @autoreleasepool {
+        NSData *payload = [line dataUsingEncoding:NSUTF8StringEncoding];
+        /* 编不出 UTF-8（参数里混了坏字符）就整行丢掉：以前这里 writeData:nil
+         * 直接抛异常被 @catch 吞掉，fd 也没关，写得越多漏得越多，最后
+         * 连新日志都写不进去。 */
+        if (!payload.length) return;
         @try {
             NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:JBSQuickLogPath()];
             if (fh) {
-                [fh seekToEndOfFile];
-                [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-                [fh closeFile];
+                @try {
+                    [fh seekToEndOfFile];
+                    [fh writeData:payload];
+                } @finally {
+                    [fh closeFile];
+                }
             } else {
-                [line writeToFile:JBSQuickLogPath() atomically:YES
-                         encoding:NSUTF8StringEncoding error:NULL];
+                [payload writeToFile:JBSQuickLogPath() atomically:YES];
             }
             /* 超过 512KB 就截一半，防止长期使用撑爆 */
             if (allowRotate) {
