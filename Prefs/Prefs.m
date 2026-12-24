@@ -1215,7 +1215,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.31";
+    if (!ver.length) ver = @"1.3.32";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1891,7 +1891,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     cancel.frame = CGRectMake(0, y, bw, 46);
     [cancel setTitle:@"取消" forState:UIControlStateNormal];
     cancel.titleLabel.font = [UIFont systemFontOfSize:16];
-    [cancel addTarget:self action:@selector(jbsDismissOverlay)
+    [cancel addTarget:self action:@selector(jbsLicenseCancel:)
      forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:cancel];
 
@@ -1908,30 +1908,47 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     [card addSubview:div];
 
     JBSCardFinish(card, y + 46);
-    /* 键盘放到下一拍再弹：卡片自己的 0.18s 淡入动画还没跑完就喊键盘，
-     * 两条动画一起抢主线程，越狱机上第一次弹第三方键盘会明显顿一下。 */
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [gJBSLicenseField becomeFirstResponder];
-    });
+    /* 1.3.32：这里原来会自动 becomeFirstResponder 弹键盘。
+     * 群友反馈"点解锁没反应、取消也取消不了"，最像的就是第三方键盘
+     * （搜狗/百度）首次加载把主线程卡住，键盘一直没起来、整屏点不动。
+     * 现在不主动弹键盘，用户点输入框才弹，按钮始终可点。 */
+    JBSPrefsLog(@"激活：卡片已弹出（不自动弹键盘）");
 }
 
 - (void)jbsLicenseConfirm:(UIButton *)sender {
+    JBSPrefsLog(@"激活：点击解锁");
+    /* 先让按钮自己有反应：点了立刻变"校验中…"，避免用户以为没点中又连点。 */
+    sender.enabled = NO;
+    [sender setTitle:@"校验中…" forState:UIControlStateNormal];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self jbsLicenseCheckNow:sender];
+    });
+}
+
+- (void)jbsLicenseCheckNow:(UIButton *)sender {
     CFTimeInterval t0 = CACurrentMediaTime();
     UITextField *field = gJBSLicenseField;
     NSString *code = field.text ?: @"";
     BOOL pass = JBSLicenseCheckCode(code);
     CFTimeInterval t1 = CACurrentMediaTime();
-    JBSPrefsLog(@"激活：校验 %.1fms 结果=%@", (t1 - t0) * 1000.0, pass ? @"通过" : @"不通过");
+    JBSPrefsLog(@"激活：校验 %.1fms 码=%@ 结果=%@", (t1 - t0) * 1000.0, code,
+                pass ? @"通过" : @"不通过");
 
     if (!pass) {
         gJBSLicenseError.hidden = NO;
-        gJBSLicenseError.text = @"激活码无效，请核对后重试。";
+        gJBSLicenseError.text = code.length ? @"激活码无效，请核对后重试。"
+                                            : @"请先输入激活码。";
         field.layer.borderColor = UIColor.systemRedColor.CGColor;
+        /* 明确反馈：红字 + 震动，避免"点了没反应"的错觉 */
+        UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+        [fb notificationOccurred:UINotificationFeedbackTypeError];
+        sender.enabled = YES;
+        [sender setTitle:@"解锁" forState:UIControlStateNormal];
         return;
     }
 
-    /* 关键：先摘掉静态引用，避免键盘还在收的时候用户又点一次“解锁”重入。 */
+    /* 关键：先摘掉静态引用，避免键盘还在收的时候用户又点一次"解锁"重入。 */
     gJBSLicenseField = nil;
 
     /* 写授权只碰内存缓存，真正的 CFPreferences 写盘在 JBSLicense.m 里丢到
@@ -1946,7 +1963,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
      * 真机上就是"点完解锁整个屏幕冻住一两秒"。 */
     [field resignFirstResponder];
 
-    /* 拆旧卡、建“解锁成功”提示卡再往后推一拍：这一帧主线程要处理键盘的
+    /* 拆旧卡、建"解锁成功"提示卡再往后推一拍：这一帧主线程要处理键盘的
      * 跨进程消息，同时再拆一层全屏遮罩、建一层新的，UIKit 会重排好几次，
      * 触摸事件全排在后面，表现就是点了没反应。推到下一 RunLoop 就顺了。 */
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
@@ -1958,6 +1975,18 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
         JBSPrefsLog(@"激活：拆卡+提示 %.1fms 总耗时 %.1fms（校验后）",
                     (CACurrentMediaTime() - t3) * 1000.0, (CACurrentMediaTime() - t1) * 1000.0);
     });
+}
+
+/* 取消：直接拆遮罩，顺手清掉静态引用。不走通用 dismiss，
+ * 保证键盘弹着的时候点一下也能关掉。 */
+- (void)jbsLicenseCancel:(id)sender {
+    JBSPrefsLog(@"激活：点击取消");
+    UITextField *field = gJBSLicenseField;
+    gJBSLicenseField = nil;
+    gJBSLicenseError = nil;
+    if (field) [field resignFirstResponder];
+    [self.view endEditing:YES];
+    JBSCloseOverlay();
 }
 
 /* 赞助面板：沿用原来那套"蒙层 + 圆角卡片 + 约束"的结构，
