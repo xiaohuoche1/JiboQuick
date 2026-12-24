@@ -399,5 +399,14 @@ BOOL JBSQuickOpenClipboardHistory(void) {
     [vc.view addSubview:panel];
     gClipWindow = w;
     JBSQuickLog(@"剪贴板：面板已弹出，%ld 条", (long)[JBSClipStore.shared count]);
+
+    /* 打开面板先主动同步一次粘贴板：轮询是 2 秒一拍，用户"复制完立刻点开"
+     * 时那一拍可能还没到，面板会显得少一条。这里补一次，0.45 秒后再刷列表。 */
+    [JBSClipStore.shared syncNow];
+    __weak JBSClipPanel *weakPanel = panel;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakPanel reload];
+    });
     return YES;
 }

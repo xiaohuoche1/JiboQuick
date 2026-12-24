@@ -619,7 +619,19 @@ static BOOL JBSRecordingToggle(void) {
      * 而 SpringBoard 里 presentViewController: 是不显示的（还会带崩进程）。
      * 系统录屏这条路径不弹预览，视频由 replayd 直接落相册。
      * 红条交给 ReplayKitAngel（我们不连也照样录，只是没有系统红条）。 */
+    /* ReplayKit 在 SpringBoard 进程里默认不加载：objc_getClass("RPScreenRecorder")
+     * 直接是 nil，于是每次都跳过系统录屏、掉进兜底，日志里就是
+     * "录屏：没找到屏幕录制服务"（群友这次反馈的就是这条）。
+     * 控制中心的录屏按钮能work，是因为它那侧早就把框架拉起来了。这里显式 dlopen。 */
+    static void *sReplayKitHandle = NULL;
+    if (!sReplayKitHandle) {
+        sReplayKitHandle = dlopen("/System/Library/PrivateFrameworks/ReplayKit.framework/ReplayKit",
+                                  RTLD_LAZY);
+        JBSQuickLog(@"录屏：dlopen ReplayKit=%p（%@）", sReplayKitHandle,
+                    sReplayKitHandle ? @"成功" : @"失败");
+    }
     Class cls = objc_getClass("RPScreenRecorder");
+    JBSQuickLog(@"录屏：RPScreenRecorder 类=%p", cls);
     if (cls) {
         JBScreenRecorder *rec = [JBScreenRecorder shared];
         BOOL on = NO;
@@ -670,6 +682,10 @@ static BOOL JBSRecordingToggle(void) {
         gJBSRecordingOn = want;
         gJBSRecordingKnown = YES;
         return YES;
+    }
+    if (!sReplayKitHandle) {
+        dlopen("/System/Library/PrivateFrameworks/ReplayKit.framework/ReplayKit", RTLD_LAZY);
+        dlopen("/System/Library/PrivateFrameworks/ReplayKitUI.framework/ReplayKitUI", RTLD_LAZY);
     }
     id svc = JBSScreenRecordingService();
     if (!svc) {

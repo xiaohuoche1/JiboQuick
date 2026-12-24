@@ -64,19 +64,6 @@ static dispatch_queue_t JBSClipQueue(void) {
 
 /* 锁屏就别碰粘贴板：锁屏时系统会 gate 粘贴板服务，读一次可能等好几秒。
  * 这里只读 notify state（纯内存），不调任何私有锁屏接口。 */
-static BOOL JBSClipLocked(void) {
-    static int token = 0;
-    static BOOL registered = NO;
-    if (!registered) {
-        registered = YES;
-        notify_register_check("com.apple.springboard.lockstate", &token);
-    }
-    if (!token) return NO;
-    uint64_t state = 0;
-    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK) return NO;
-    return state != 0;
-}
-
 @implementation JBSClipEntry
 @end
 
@@ -166,7 +153,8 @@ static BOOL JBSClipLocked(void) {
                                   (uint64_t)(0.5 * NSEC_PER_SEC));
         dispatch_source_set_event_handler(s.pollTimer, ^{ [weak poll]; });
         dispatch_resume(s.pollTimer);
-        JBSQuickLog(@"剪贴板：开始监控 changeCount=%ld（后台队列）", (long)s->_lastChangeCount);
+        JBSQuickLog(@"剪贴板：开始监控 changeCount=%ld（后台队列）库内 %ld 条",
+                    (long)s->_lastChangeCount, (long)[s count]);
     });
 }
 
@@ -181,11 +169,13 @@ static BOOL JBSClipLocked(void) {
 
 - (void)poll {
     if (self.busy) return;
-    /* 锁屏一律跳过：这时候系统会 gate 粘贴板服务，读一次能等好几秒。 */
-    if (JBSClipLocked()) return;
     if (!JBSQuickPrefBool(@"ClipHistoryEnabled", YES)) return;
     UIPasteboard *pb = UIPasteboard.generalPasteboard;
     if (!pb) return;
+    /* 只比 changeCount（一次轻量 XPC），变了才去读类型/内容。
+     * 1.3.26 在这里加过"锁屏就跳过"，但 notify state 单源会误报锁定，
+     * 结果每次都提前 return，历史一条都记不进去（用户看到的"剪切板没有复制内容"）。
+     * 读本来就在后台队列，慢一点也不会卡界面，不需要这层跳过。 */
     NSInteger cc = pb.changeCount;
     if (cc == self.lastChangeCount) return;
     _lastChangeCount = cc;

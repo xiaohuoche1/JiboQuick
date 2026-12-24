@@ -314,6 +314,13 @@ static void JBSShowCard(UIViewController *page, NSString *title, NSString *body,
     b.textColor = UIColor.labelColor;
     b.numberOfLines = 0;
     CGFloat bh = JBSLabelHeight(body, inner, b.font);
+    /* 长文案（比如使用说明）不能把按钮顶出屏幕：正文高度按可用高度封顶，
+     * 超出的部分省略。按钮永远留在屏内，点得到。 */
+    UIView *hostMask = card.superview;
+    if (hostMask) {
+        CGFloat maxH = hostMask.bounds.size.height - 80.0;
+        if (y + bh + 18 + 46 > maxH) bh = MAX(60.0, maxH - y - 18 - 46);
+    }
     b.frame = CGRectMake(pad, y, inner, bh);
     [card addSubview:b];
     y += bh + 18;
@@ -1205,7 +1212,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.27";
+    if (!ver.length) ver = @"1.3.28";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1978,13 +1985,26 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 }
 
 - (void)jbsImpl_showGuide:(id)sender {
-    message(self, @"① 桌面边缘会有一根短柄（默认右边、竖向 46% 的位置）。\n"
-                  @"② 点一下短柄 = 弹出贴边快捷面板。\n"
-                  @"③ 面板里点到哪个就执行哪个；点空白处收起。\n"
-                  @"④ 长按短柄 = 换到另一边。上下拖 = 调位置。\n"
-                  @"⑤ 设置里的开关可以关掉不想要的动作。\n\n"
-                  @"扫码/付款/乘车都走各应用自己的 URL scheme，"
-                  @"对应应用没装就不会有反应，属正常。");
+    message(self, @"【短柄】\n"
+                  @"① 桌面边缘有一根短柄（默认右边缘、竖向 46% 位置）。\n"
+                  @"② 点一下 = 弹出贴边快捷面板（默认就是这个）。\n"
+                  @"③ 打开设置里的「轻扫呼出」后改成：从屏幕边缘往里一划才弹出，"
+                  @"点按不再呼出，防边缘误触。\n"
+                  @"④ 长按短柄 = 换到另一边；上下拖 = 调高度。\n"
+                  @"⑤ 面板里点到哪个执行哪个，点空白处收起。\n\n"
+                  @"【剪贴板】\n"
+                  @"① 复制过的文字会自动进历史（图片/文件、密码类不记）。\n"
+                  @"② 面板里点一条 = 直接粘到当前输入框；长按一条 = 只复制不粘贴。\n"
+                  @"③ 左滑一条可固定或删除；顶部可在「全部 / 收藏」之间切换。\n\n"
+                  @"【截图与录屏】\n"
+                  @"① 「截屏」走系统截屏；「区域截屏」在屏幕上划一个框，抬手即截，"
+                  @"✕ 取消，框太小会提示重划。\n"
+                  @"② 「录屏」走系统录屏（等同控制中心那个按钮），再点一次停止，"
+                  @"视频直接进相册。\n\n"
+                  @"【其他】\n"
+                  @"扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。\n"
+                  @"装完或升级后如果行为不对，先注销桌面一次（respring）；"
+                  @"换了新版注入的 App 也需要杀进程重开才生效。");
 }
 
 - (void)jbsImpl_joinQQGroup:(id)sender {

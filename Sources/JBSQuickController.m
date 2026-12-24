@@ -674,7 +674,9 @@ static BOOL JBSDeviceLocked(void) {
     /* 热区宽度只是"窗口"宽度，真正让不让点由 hitTest 的 24pt 边缘带决定。
      * 之前热区做宽到 68pt 又全部放行，结果把 App 靠边的按钮一起吞了。 */
     CGFloat hotW = 56.0 * scale;
-    CGFloat hotH = len * scale + 20.0;      /* 上下各留 10pt 误差 */
+    /* 长度按 pt 直接用，不再乘屏幕缩放：设置里写 140，屏幕上就该是 140。
+     * 以前 hotH 和视觉条都乘了 scale（430 宽的机器上 ×0.9），数字和眼睛看到的永远差一截。 */
+    CGFloat hotH = len + 20.0;              /* 上下各留 10pt 误差 */
     CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
                                safe.top, safe.bottom, hotH);
     /* 夹取后回写：用户拖到边界、之后屏幕变小时仍然有效 */
@@ -692,7 +694,12 @@ static BOOL JBSDeviceLocked(void) {
     }
 
     CGFloat barW = 7.0 * scale;
-    CGFloat barH = MIN(64.0, len * 0.46) * scale;
+    /* 视觉条长度 = 设置里那个数。
+     * 老写法 MIN(64, len*0.46)*scale 有两个毛病：
+     *   1) 64pt 封顶 → 140 和 200 两档算出来完全一样长，拨了数字看不出变化；
+     *   2) 再乘 0.9 缩放 → 140 只画成 126。
+     * 现在直接取 len，档位之间差异一眼看得出，数字也就是真实长度。 */
+    CGFloat barH = MIN(len, hotH - 4.0);
     self.handleBar.frame = CGRectMake(right ? hotW - barW - 3.0 : 3.0,
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;
