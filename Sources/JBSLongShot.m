@@ -39,115 +39,144 @@ extern void JBSToastShow(NSString *text);
 #pragma mark - 帧工具
 
 /* CVPixelBuffer -> 从上到下的灰度缩略图（只读采样，不做任何图像转换） */
-static NSData *JBSLSThumbFromPixelBuffer(CVPixelBufferRef pb) {
-    if (!pb) return nil;
-    if (CVPixelBufferGetPixelFormatType(pb) != kCVPixelFormatType_32BGRA) return nil;
-    CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
-    size_t w = CVPixelBufferGetWidth(pb);
-    size_t h = CVPixelBufferGetHeight(pb);
-    size_t stride = CVPixelBufferGetBytesPerRow(pb);
-    const uint8_t *base = CVPixelBufferGetBaseAddress(pb);
-    NSData *out = nil;
-    if (base && w > 8 && h > 8) {
-        NSInteger tw = JBSLS_ThumbWidth;
-        NSInteger th = MAX(1, (NSInteger)(h * tw / w));
-        uint8_t *buf = malloc((size_t)(tw * th));
-        if (buf) {
-            for (NSInteger y = 0; y < th; y++) {
-                size_t sy = (size_t)((double)y * h / th);
-                const uint8_t *row = base + sy * stride;
-                uint8_t *dst = buf + y * tw;
-                for (NSInteger x = 0; x < tw; x++) {
-                    size_t sx = (size_t)((double)x * w / tw);
-                    const uint8_t *p = row + sx * 4;      /* B G R A */
-                    dst[x] = (uint8_t)((p[2] * 77 + p[1] * 151 + p[0] * 28) >> 8);
-                }
-            }
-            out = [NSData dataWithBytes:buf length:(NSUInteger)(tw * th)];
-            free(buf);
-        }
-    }
-    CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
-    return out;
-}
+/* ------------------------------------------------------------------
+ * 位移估计：移植自用户提供的 long-screenshot（stitcher.js）那套算法 ——
+ * 粗分辨率全范围搜 → 细分辨率局部搜 → 抛物线亚像素修正。
+ *
+ * 和原来那套"每行 16 点指纹找重叠"比，好处是：
+ *   - 纯色块、渐变、图片混排这些"行指纹一样"的页面不会认错位置；
+ *   - 一次能给出"本帧相对上一帧上移了多少行"，不需要靠重叠行数反推；
+ *   - 亚像素修正让很慢的滑动（每次 2~3 行）也能连续接上，不会越滑越歪。
+ * ------------------------------------------------------------------ */
 
-static NSData *JBSLSThumbFromCGImage(CGImageRef cg) {
-    if (!cg) return nil;
-    NSInteger tw = JBSLS_ThumbWidth;
-    NSInteger sh = (NSInteger)CGImageGetHeight(cg), sw = (NSInteger)CGImageGetWidth(cg);
-    if (sw < 16 || sh < 16) return nil;
-    NSInteger th = MAX(1, (NSInteger)lround((CGFloat)sh * tw / (CGFloat)sw));
-    uint8_t *buf = calloc((size_t)(tw * th), 1);
-    if (!buf) return nil;
-    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-    CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)tw, (size_t)th, 8, (size_t)tw,
-                                             gray, kCGImageAlphaNone);
-    CGColorSpaceRelease(gray);
-    if (!ctx) { free(buf); return nil; }
-    CGContextTranslateCTM(ctx, 0, th);
+typedef struct {
+    NSInteger w, h;
+    NSData *px;              /* w*h 灰度，第 0 行 = 图像顶行 */
+} JBSLSGray;
+
+/* 缩到 targetW 宽并转灰度，行序从上到下（和 CGImage 一致） */
+static JBSLSGray JBSLSGrayMake(CGImageRef cg, NSInteger targetW) {
+    JBSLSGray g = {0, 0, nil};
+    if (!cg || targetW < 16) return g;
+    NSInteger sw = (NSInteger)CGImageGetWidth(cg), sh = (NSInteger)CGImageGetHeight(cg);
+    if (sw < 16 || sh < 16) return g;
+    NSInteger w = targetW;
+    NSInteger h = (NSInteger)lround((double)sh * (double)w / (double)sw);
+    if (h < 16) return g;
+    NSMutableData *d = [NSMutableData dataWithLength:(NSUInteger)(w * h)];
+    if (!d.length) return g;
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(d.mutableBytes, (size_t)w, (size_t)h, 8,
+                                             (size_t)w, cs, kCGImageAlphaNone);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return g;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
+    /* 翻转：让内存第 0 行 = 图像顶行，后面的位移计算全按"向下 = 行号增大" */
+    CGContextTranslateCTM(ctx, 0, h);
     CGContextScaleCTM(ctx, 1.0, -1.0);
-    CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), cg);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cg);
     CGContextRelease(ctx);
-    NSData *d = [NSData dataWithBytes:buf length:(NSUInteger)(tw * th)];
-    free(buf);
-    return d;
+    g.w = w; g.h = h; g.px = d;
+    return g;
 }
 
-static double JBSLSThumbDiff(NSData *a, NSData *b) {
-    if (!a.length || a.length != b.length) return 255.0;
-    const uint8_t *pa = a.bytes, *pb = b.bytes;
-    NSUInteger n = a.length;
+/* dy 下的匹配误差（平均绝对差 0-255）。约定 cur 的第 y 行 = prev 的第 y+dy 行。
+ * 只看中间区域：顶部状态栏（时间/电量会变）、底部手势条、两侧滚动条都不参战。 */
+static double JBSLSMAD(const uint8_t *prev, const uint8_t *cur, NSInteger w, NSInteger h,
+                       NSInteger dy, double bail) {
+    if (!prev || !cur || w < 16 || h < 32) return 1e9;
+    NSInteger top = (NSInteger)(h * 0.06);
+    NSInteger bottom = (NSInteger)(h * 0.96);
+    NSInteger left = (NSInteger)(w * 0.04);
+    NSInteger right = (NSInteger)(w * 0.96);
+    NSInteger y0 = MAX(top, -dy);
+    NSInteger y1 = MIN(bottom, h - dy);
+    if (y1 - y0 < 6) return 1e9;
+    NSInteger colStep = (w > 600) ? 3 : 1;
     uint64_t sum = 0;
-    for (NSUInteger i = 0; i < n; i++) {
-        int d = (int)pa[i] - (int)pb[i];
-        sum += (uint64_t)(d < 0 ? -d : d);
+    NSInteger n = 0;
+    for (NSInteger y = y0; y < y1; y += 2) {
+        const uint8_t *cp = cur + y * w;
+        const uint8_t *pp = prev + (y + dy) * w;
+        for (NSInteger x = left; x < right; x += colStep) {
+            int d = (int)cp[x] - (int)pp[x];
+            sum += (uint64_t)(d < 0 ? -d : d);
+            n++;
+        }
+        if (bail < 1e8 && n > 32 && (double)sum / (double)n > bail) return (double)sum / (double)n;
     }
-    return (double)sum / (double)n;
+    return n ? (double)sum / (double)n : 1e9;
 }
 
-/* 每行 16 点指纹 */
-static NSMutableData *JBSLSSignatures(NSData *gray, NSInteger rows, NSInteger rowBytes) {
-    if (!gray.length || rows < 1) return nil;
-    NSMutableData *out = [NSMutableData dataWithLength:(NSUInteger)rows * sizeof(uint64_t)];
-    if (!out) return nil;
-    const uint8_t *p = gray.bytes;
-    uint64_t *dst = out.mutableBytes;
-    for (NSInteger r = 0; r < rows; r++) {
-        const uint8_t *line = p + r * rowBytes;
-        uint64_t h = 1469598103934665603ULL;
-        for (NSInteger i = 0; i < 16; i++) {
-            NSInteger col = (NSInteger)((i + 0.5) * rowBytes / 16.0);
-            if (col >= rowBytes) col = rowBytes - 1;
-            h ^= line[col];
-            h *= 1099511628211ULL;
-        }
-        dst[r] = h;
+/* 粗分辨率：从 0 向两侧按步长扫一遍，先定大致位置 */
+static double JBSLSEstimateCoarse(JBSLSGray p, JBSLSGray c, double *outMad) {
+    if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
+    NSInteger w = p.w, h = p.h;
+    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.28));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.72));
+    const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
+    double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
+    double bestMad = mad0;
+    NSInteger bestDy = 0;
+    for (NSInteger k = 3; k <= maxDy; k += 3) {
+        double bail = bestMad * 1.5 + 0.5;
+        double m1 = JBSLSMAD(pp, cp, w, h, k, bail);
+        if (m1 < bestMad) { bestMad = m1; bestDy = k; }
+        double m2 = JBSLSMAD(pp, cp, w, h, -k, bail);
+        if (m2 < bestMad) { bestMad = m2; bestDy = -k; }
     }
-    return out;
+    if (outMad) *outMad = bestMad;
+    return (double)bestDy;
 }
 
-static NSInteger JBSLSFindOverlap(NSMutableData *acc, NSMutableData *fresh) {
-    NSInteger accRows = (NSInteger)(acc.length / sizeof(uint64_t));
-    NSInteger freshRows = (NSInteger)(fresh.length / sizeof(uint64_t));
-    if (accRows < JBSLS_MinOverlap || freshRows < JBSLS_MinOverlap) return 0;
-    const uint64_t *a = acc.bytes;
-    const uint64_t *b = fresh.bytes;
-    NSInteger maxK = MIN(accRows, freshRows);
-    if (maxK < JBSLS_MinOverlap) return 0;
-    NSInteger bestK = 0;
-    double bestScore = 0.0;
-    for (NSInteger k = maxK; k >= JBSLS_MinOverlap; k--) {
-        NSInteger match = 0;
-        NSInteger aFrom = accRows - k;
-        for (NSInteger i = 0; i < k; i++) {
-            if (a[aFrom + i] == b[i]) match++;
-        }
-        double score = (double)match / (double)k;
-        if (score > bestScore) { bestScore = score; bestK = k; }
-        if (score >= 0.97) break;
+/* 细分辨率：在 guess±band 内逐像素精修，再用抛物线求亚像素 */
+static double JBSLSRefine(JBSLSGray p, JBSLSGray c, double guess, NSInteger band, double *outMad) {
+    if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
+    NSInteger w = p.w, h = p.h;
+    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.28));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.72));
+    const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
+    double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
+    NSInteger lo = MAX(-maxDy, (NSInteger)lround(guess) - band);
+    NSInteger hi = MIN(maxDy, (NSInteger)lround(guess) + band);
+    NSInteger small = MIN(maxDy, MAX(8, band));
+    NSInteger scanLo = MIN(lo, -small), scanHi = MAX(hi, small);
+    double bestMad = mad0;
+    NSInteger bestDy = 0;
+    for (NSInteger dy = scanLo; dy <= scanHi; dy++) {
+        if (dy == 0) continue;
+        BOOL inRange = (dy >= lo && dy <= hi) || labs((long)dy) <= small;
+        if (!inRange) continue;
+        double m = JBSLSMAD(pp, cp, w, h, dy, bestMad * 1.5 + 0.5);
+        if (m < bestMad) { bestMad = m; bestDy = dy; }
     }
-    if (bestScore < 0.55) return 0;
-    return bestK;
+    double sub = 0;
+    if (bestDy != 0) {
+        double mM = (bestDy - 1 == 0) ? mad0 : JBSLSMAD(pp, cp, w, h, bestDy - 1, 1e9);
+        double mP = (bestDy + 1 == 0) ? mad0 : JBSLSMAD(pp, cp, w, h, bestDy + 1, 1e9);
+        if (mM < 1e8 && mP < 1e8) {
+            double denom = mM - 2.0 * bestMad + mP;
+            if (denom > 1e-6) {
+                sub = 0.5 * (mM - mP) / denom;
+                if (sub > 0.5) sub = 0.5;
+                else if (sub < -0.5) sub = -0.5;
+            }
+        }
+    }
+    if (outMad) *outMad = bestMad;
+    return (double)bestDy + sub;
+}
+
+/* 两级：粗定位置 → 换算到细坐标 → 细精修 */
+static double JBSLSEstimateDyFine(JBSLSGray finePrev, JBSLSGray fineCur,
+                                  JBSLSGray coarsePrev, JBSLSGray coarseCur, double *outMad) {
+    if (!finePrev.px || !fineCur.px) return 0;
+    double coarseMad = 0;
+    double cdy = JBSLSEstimateCoarse(coarsePrev, coarseCur, &coarseMad);
+    double ratio = (coarsePrev.h > 0) ? (double)finePrev.h / (double)coarsePrev.h : 1.0;
+    NSInteger guess = (NSInteger)lround(cdy * ratio);
+    NSInteger band = (NSInteger)ceil(ratio * 1.2) + 2;
+    return JBSLSRefine(finePrev, fineCur, (double)guess, band, outMad);
 }
 
 /* CVPixelBuffer -> CGImage：整块像素拷贝一份再建图。
@@ -333,8 +362,13 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, strong) NSMutableData *sig;
 @property (nonatomic, assign) NSInteger sigRows;
 
-@property (nonatomic, strong) NSData *lastThumb;
-@property (nonatomic, assign) NSTimeInterval lastThumbAt;
+@property (nonatomic, strong) NSData *anchorFine;
+@property (nonatomic, assign) NSInteger anchorFineW;
+@property (nonatomic, assign) NSInteger anchorFineH;
+@property (nonatomic, strong) NSData *anchorCoarse;
+@property (nonatomic, assign) NSInteger anchorCoarseW;
+@property (nonatomic, assign) NSInteger anchorCoarseH;
+@property (nonatomic, assign) NSTimeInterval lastFeedAt;
 @property (nonatomic, assign) BOOL moved;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) BOOL finishing;
@@ -382,6 +416,12 @@ static JBSLongShotSession *gJBSLongShot = nil;
                                         (size_t)JBSLS_OutWidth * 4, cs,
                                         kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(cs);
+    if (self.canvas) {
+        /* 画布翻转成"y 向下增长"：拼进来的每一帧按 written 往下接，
+         * 取图时从 (0,0) 开始拿，顺序和方向就不用再倒一次。 */
+        CGContextTranslateCTM(self.canvas, 0, (CGFloat)self.canvasHeight);
+        CGContextScaleCTM(self.canvas, 1.0, -1.0);
+    }
     if (!self.canvas) {
         JBSQuickLog(@"长截图：累积画布建不起来");
         [self teardown];
@@ -494,9 +534,10 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.beganAt = [NSDate.date timeIntervalSince1970];
     self.lastMoveAt = self.beganAt;
     self.lastCandidateAt = 0;
-    self.lastThumbAt = 0;
+    self.lastFeedAt = 0;
     self.moved = NO;
-    self.lastThumb = nil;
+    self.anchorFine = nil;
+    self.anchorCoarse = nil;
 
     /* 横幅留在状态栏那一格里：拼接时每帧顶部 59pt 整块裁掉，
      * 所以它不会进长图，但用户能一直看到进度、随时点「完成」。 */
@@ -520,62 +561,19 @@ static JBSLongShotSession *gJBSLongShot = nil;
 }
 
 - (void)handleSampleBuffer:(CMSampleBufferRef)sample {
-    @try {
     if (self.finishing || !self.capturing) return;
-    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-
-    /* 帧差判定最高 20 帧/秒，60fps 全算没必要 */
-    if (now - self.lastThumbAt >= JBSLS_ThumbGap) {
-        self.lastThumbAt = now;
-        CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(sample);
-        NSData *thumb = JBSLSThumbFromPixelBuffer(pb);
-        if (thumb) {
-            if (self.lastThumb) {
-                double d = JBSLSThumbDiff(self.lastThumb, thumb);
-                if (d > JBSLS_MoveDiff) {
-                    self.moved = YES;
-                    self.lastMoveAt = now;
-                }
-            }
-            self.lastThumb = thumb;
-        }
-    }
-
-    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：屏静止 %.1fs，收尾", now - self.lastMoveAt);
-        dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
-        return;
-    }
-    if (now - self.beganAt > JBSLS_MaxSeconds) {
-        JBSQuickLog(@"长截图：超过 %.0fs，收尾", JBSLS_MaxSeconds);
-        dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
-        return;
-    }
-
-    BOOL first = (self.written == 0 && self.frames == 0);
-    if (!first) {
-        if (!self.moved) return;                                  /* 还没开始滑，不存帧 */
-        if (now - self.lastCandidateAt < JBSLS_CandidateGap) return;
-    }
-    if (self.busyAppend) return;
-    self.lastCandidateAt = now;
-    self.busyAppend = YES;
-
+    CVPixelBufferRef pb = CMSampleBufferGetImageBuffer(sample);
+    if (!pb) return;
     /* 像素必须在回调内拷完：CMSampleBuffer 一出回调就回收，
-     * 把它的 CVPixelBuffer 带到别的队列上用，指针悬空就是秒崩。 */
-    CGImageRef cg = JBSCopyCGImageFromPixelBuffer(CMSampleBufferGetImageBuffer(sample));
-    if (!cg) { self.busyAppend = NO; return; }
+     * 把 CVPixelBuffer 带到别的队列上用，指针悬空就是秒崩。 */
+    CGImageRef cg = JBSCopyCGImageFromPixelBuffer(pb);
+    if (!cg) return;
     dispatch_async(self.workQueue, ^{
         @autoreleasepool {
-            [self appendCGImage:cg];
+            [self feedCGImage:cg];
             CGImageRelease(cg);
-            self.busyAppend = NO;
         }
     });
-    } @catch (id e) {
-        JBSQuickLog(@"长截图：帧处理抛异常 %@", e);
-        self.busyAppend = NO;
-    }
 }
 
 - (void)watchdog {
@@ -597,22 +595,89 @@ static JBSLongShotSession *gJBSLongShot = nil;
     }
 }
 
-#pragma mark 拼接
+#pragma mark 拼接（成帧 → 估计位移 → 只追加新露出的底部）
 
-/* 只吃"砍掉顶部状态栏之后"的那一段，签名与绘制在同一坐标系 */
-- (void)appendCGImage:(CGImageRef)cg {
+/* 一帧进来：缩两级灰度 → 估位移 → 决定要不要追加、追加多少。
+ * 全部在 workQueue 上串行跑，不再需要 busyAppend 那种互斥。 */
+- (void)feedCGImage:(CGImageRef)cg {
     if (self.finishing || !self.canvas || !cg) {
         JBSQuickLog(@"长截图：丢帧 收尾中=%d 画布=%d 图=%d",
                     self.finishing, self.canvas != NULL, cg != NULL);
         return;
     }
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    /* 最多约 8 帧/秒：估计一次要缩两级灰度，60fps 全算纯属浪费 */
+    if (self.anchorFine && now - self.lastFeedAt < 0.12) return;
+    self.lastFeedAt = now;
+
+    JBSLSGray fineC = JBSLSGrayMake(cg, 720);
+    JBSLSGray coarseC = JBSLSGrayMake(cg, 144);
+    if (!fineC.px || !coarseC.px) {
+        JBSQuickLog(@"长截图：灰度化失败，跳过这帧");
+        return;
+    }
+
+    if (!self.anchorFine) {
+        self.anchorFine = fineC.px;
+        self.anchorFineW = fineC.w;
+        self.anchorFineH = fineC.h;
+        self.anchorCoarse = coarseC.px;
+        self.anchorCoarseW = coarseC.w;
+        self.anchorCoarseH = coarseC.h;
+        [self appendImage:cg newSrcRows:(NSInteger)CGImageGetHeight(cg) fullFrame:YES];
+        self.lastMoveAt = now;
+        JBSQuickLog(@"长截图：首帧入画布 %zux%zu", CGImageGetWidth(cg), CGImageGetHeight(cg));
+        return;
+    }
+
+    JBSLSGray fp = {self.anchorFineW, self.anchorFineH, self.anchorFine};
+    JBSLSGray cp = {self.anchorCoarseW, self.anchorCoarseH, self.anchorCoarse};
+
+    /* 整体差异太小就不做位移估计：省算力，也避免把压缩噪点当成滑动 */
+    double mad0 = JBSLSMAD(fp.px.bytes, fineC.px.bytes, fp.w, fp.h, 0, 1e9);
+    double dyFine = 0;
+    double mad = mad0;
+    if (mad0 > 0.25) dyFine = JBSLSEstimateDyFine(fp, fineC, cp, coarseC, &mad);
+
+    if (fabs(dyFine) >= 2.5) {
+        self.moved = YES;
+        self.lastMoveAt = now;
+    }
+    if (self.moved && dyFine > 3.0) {
+        double scale = (double)CGImageGetHeight(cg) / (double)fineC.h;
+        NSInteger newRows = (NSInteger)lround(dyFine * scale);
+        if (newRows > 0) [self appendImage:cg newSrcRows:newRows fullFrame:NO];
+    }
+
+    /* 当前帧成为下一帧的锚点 */
+    self.anchorFine = fineC.px;
+    self.anchorFineW = fineC.w;
+    self.anchorFineH = fineC.h;
+    self.anchorCoarse = coarseC.px;
+    self.anchorCoarseW = coarseC.w;
+    self.anchorCoarseH = coarseC.h;
+
+    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
+        JBSQuickLog(@"长截图：屏静止 %.1fs，收尾", now - self.lastMoveAt);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
+        return;
+    }
+    if (now - self.beganAt > JBSLS_MaxSeconds) {
+        JBSQuickLog(@"长截图：超过 %.0fs，收尾", JBSLS_MaxSeconds);
+        dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
+    }
+}
+
+/* 把这一帧的底部 newRows 行（源像素行）接到画布底部。
+ * 首帧 fullFrame=YES：整屏接进去（含状态栏，之后不会重复出现）。 */
+- (void)appendImage:(CGImageRef)cg newSrcRows:(NSInteger)newRows fullFrame:(BOOL)full {
+    if (self.finishing || !self.canvas || !cg) return;
     size_t sw = CGImageGetWidth(cg), sh = CGImageGetHeight(cg);
     if (sw < 16 || sh < 16) {
         JBSQuickLog(@"长截图：丢帧 尺寸太小 %zux%zu", sw, sh);
         return;
     }
-
-    /* topInsetPx 是输出像素高，换算回源图像素 */
+    /* 状态栏那一条每帧都在变（时间、电量），拼接时统一砍掉 */
     NSInteger srcTop = (NSInteger)lround((CGFloat)self.topInsetPx * (CGFloat)sw / JBSLS_OutWidth);
     if (srcTop < 0) srcTop = 0;
     if (srcTop > (NSInteger)sh - 16) srcTop = (NSInteger)sh - 16;
@@ -627,84 +692,40 @@ static JBSLongShotSession *gJBSLongShot = nil;
         CGImageRelease(use);
         return;
     }
-    NSInteger outH = (NSInteger)lround((CGFloat)bodyH * JBSLS_OutWidth / (CGFloat)bodyW);
-
-    /* 缩略 + 指纹 */
-    NSInteger tw = JBSLS_ThumbWidth;
-    NSInteger th = MAX(1, (NSInteger)lround((CGFloat)bodyH * tw / (CGFloat)bodyW));
-    uint8_t *buf = calloc((size_t)(tw * th), 1);
-    if (!buf) { if (body) CGImageRelease(body); CGImageRelease(use); return; }
-    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-    CGContextRef tctx = CGBitmapContextCreate(buf, (size_t)tw, (size_t)th, 8, (size_t)tw,
-                                              gray, kCGImageAlphaNone);
-    CGColorSpaceRelease(gray);
-    if (!tctx) { free(buf); if (body) CGImageRelease(body); CGImageRelease(use); return; }
-    CGContextTranslateCTM(tctx, 0, th);
-    CGContextScaleCTM(tctx, 1.0, -1.0);
-    CGContextDrawImage(tctx, CGRectMake(0, 0, tw, th), use);
-    CGContextRelease(tctx);
-    NSData *thumb = [NSData dataWithBytes:buf length:(NSUInteger)(tw * th)];
-    free(buf);
-    NSMutableData *fresh = JBSLSSignatures(thumb, th, tw);
-
-    NSInteger overlapRows = 0;
-    if (self.sigRows > 0 && fresh.length) overlapRows = JBSLSFindOverlap(self.sig, fresh);
-    NSInteger skipPx = (NSInteger)lround((CGFloat)overlapRows * (CGFloat)outH / (CGFloat)th);
-    if (skipPx > outH) skipPx = outH;
-    NSInteger takePx = outH - skipPx;
-
-    if (self.written > 0 && takePx < 12) {
-        JBSQuickLog(@"长截图：这帧全是重叠，跳过（重叠 %ld 行）", (long)overlapRows);
+    NSInteger takeSrc = full ? bodyH : MIN(newRows, bodyH);
+    if (takeSrc < 2) {
+        if (body) CGImageRelease(body);
+        CGImageRelease(use);
+        return;
+    }
+    NSInteger takePx = (NSInteger)lround((CGFloat)takeSrc * JBSLS_OutWidth / (CGFloat)bodyW);
+    if (takePx < 2) {
         if (body) CGImageRelease(body);
         CGImageRelease(use);
         return;
     }
     if (self.written + takePx > self.canvasHeight) {
-        JBSQuickLog(@"长截图：到高度上限，后续帧不再接");
-        if (body) CGImageRelease(body);
-        CGImageRelease(use);
-        return;
+        takePx = self.canvasHeight - self.written;
+        if (takePx < 2) {
+            JBSQuickLog(@"长截图：到高度上限，后续帧不再接");
+            if (body) CGImageRelease(body);
+            CGImageRelease(use);
+            return;
+        }
     }
 
-    CGRect dst = CGRectMake(0, self.written, JBSLS_OutWidth, takePx);
-    if (skipPx > 0) {
-        CGFloat srcPerOut = (CGFloat)bodyH / (CGFloat)outH;
-        CGRect sub = CGRectMake(0, (CGFloat)skipPx * srcPerOut,
-                                (CGFloat)bodyW, (CGFloat)takePx * srcPerOut);
-        CGImageRef piece = CGImageCreateWithImageInRect(use, sub);
-        if (piece) {
-            CGContextDrawImage(self.canvas, dst, piece);
-            CGImageRelease(piece);
-        } else {
-            CGContextDrawImage(self.canvas, dst, use);
-        }
-    } else {
-        CGContextDrawImage(self.canvas, dst, use);
-    }
+    CGRect sub = CGRectMake(0, (CGFloat)((NSInteger)bodyH - takeSrc), (CGFloat)bodyW,
+                            (CGFloat)takeSrc);
+    CGImageRef piece = CGImageCreateWithImageInRect(use, sub);
+    CGRect dst = CGRectMake(0, (CGFloat)self.written, JBSLS_OutWidth, (CGFloat)takePx);
+    CGContextDrawImage(self.canvas, dst, piece ? piece : use);
+    if (piece) CGImageRelease(piece);
     self.written += takePx;
     self.frames += 1;
-
-    /* 累积指纹只留尾部 4 屏 */
-    NSInteger keep = 4 * th;
-    if (self.sigRows + th > keep) {
-        NSInteger keepBytes = MAX(0, keep - th) * (NSInteger)sizeof(uint64_t);
-        NSMutableData *trimmed = [NSMutableData dataWithLength:(NSUInteger)keepBytes];
-        if (trimmed.length && self.sig.length >= (NSUInteger)keepBytes) {
-            memcpy(trimmed.mutableBytes,
-                   (uint8_t *)self.sig.bytes + (self.sig.length - (NSUInteger)keepBytes),
-                   (NSUInteger)keepBytes);
-        }
-        self.sig = trimmed;
-        self.sigRows = (NSInteger)(trimmed.length / sizeof(uint64_t));
-    }
-    if (!self.sig) self.sig = [NSMutableData data];
-    if (fresh.length) [self.sig appendData:fresh];
-    self.sigRows += th;
-
     if (body) CGImageRelease(body);
     CGImageRelease(use);
-    JBSQuickLog(@"长截图：第 %ld 帧 重叠 %ld 行 新增 %ld px 累计 %ld px",
-                (long)self.frames, (long)overlapRows, (long)takePx, (long)self.written);
+    JBSQuickLog(@"长截图：第 %ld 帧 接入 %ld 源行 → %ld px（累计 %ld px）",
+                (long)self.frames, (long)takeSrc, (long)takePx, (long)self.written);
 }
 
 #pragma mark 抓屏回退
@@ -718,7 +739,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.lastMoveAt = now;
     self.lastCandidateAt = 0;
     self.moved = NO;
-    self.lastThumb = nil;
+    self.anchorFine = nil;
+    self.anchorCoarse = nil;
     self.bar.hidden = YES;          /* 抓屏抓的是屏幕合成，横幅必须先撤 */
     [self.pollTimer invalidate];
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.30
@@ -731,7 +753,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
 
 - (void)pollScreen {
     if (self.finishing || !self.polling) return;
-    if (self.busyAppend) return;
     CGImageRef cg = JBSCARenderScreen();
     if (!cg) {
         /* 连续取不到就换"系统截图"那条路（iOS 16 上个别机型渲染服务器不给图） */
@@ -742,41 +763,26 @@ static JBSLongShotSession *gJBSLongShot = nil;
         if (self.pollMisses >= 5) [self startSystemShotFallback];
         return;
     }
-    self.pollMisses = 0;
     /* 全黑图不算画面：渲染服务器还没画出内容时就是一张黑图 */
     int luma = JBSCImageMeanLuma(cg);
     if (luma >= 0 && luma < 3) {
         CGImageRelease(cg);
         self.pollMisses += 1;
+        if (self.pollMisses % 5 == 1) {
+            JBSQuickLog(@"长截图：抓屏拿到全黑图（第 %ld 次）", (long)self.pollMisses);
+        }
         if (self.pollMisses >= 5) [self startSystemShotFallback];
         return;
     }
-    NSData *thumb = JBSLSThumbFromCGImage(cg);
-    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (thumb) {
-        if (self.lastThumb) {
-            double d = JBSLSThumbDiff(self.lastThumb, thumb);
-            if (d > JBSLS_MoveDiff) {
-                self.moved = YES;
-                self.lastMoveAt = now;
-            }
+    self.pollMisses = 0;
+    dispatch_async(self.workQueue, ^{
+        @autoreleasepool {
+            [self feedCGImage:cg];
+            CGImageRelease(cg);
         }
-        self.lastThumb = thumb;
-    }
+    });
 
-    BOOL first = (self.written == 0 && self.frames == 0);
-    if (first || (self.moved && now - self.lastCandidateAt >= 0.25)) {
-        self.lastCandidateAt = now;
-        self.busyAppend = YES;
-        dispatch_async(self.workQueue, ^{
-            @autoreleasepool {
-                [self appendCGImage:cg];
-                self.busyAppend = NO;
-            }
-        });
-    }
-    CGImageRelease(cg);
-
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
         JBSQuickLog(@"长截图：屏静止 %.1fs（抓屏模式），收尾", now - self.lastMoveAt);
         [self finish];
@@ -880,37 +886,18 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     NSString *path = JBSLSNewestShotSince(self.sysShotAskedAt);
     if (path) {
         self.sysShotAskedAt = now;
+        self.sysShotMisses = 0;
         [self.sysShotFiles addObject:path];
         UIImage *img = [UIImage imageWithContentsOfFile:path];
         CGImageRef cg = img.CGImage ? CGImageRetain(img.CGImage) : NULL;
-        if (cg && !self.busyAppend) {
-            NSData *thumb = JBSLSThumbFromCGImage(cg);
-            if (thumb) {
-                if (self.lastThumb) {
-                    double d = JBSLSThumbDiff(self.lastThumb, thumb);
-                    if (d > JBSLS_MoveDiff) {
-                        self.moved = YES;
-                        self.lastMoveAt = now;
-                    }
+        if (cg) {
+            dispatch_async(self.workQueue, ^{
+                @autoreleasepool {
+                    [self feedCGImage:cg];
+                    CGImageRelease(cg);
                 }
-                self.lastThumb = thumb;
-            }
-            BOOL first = (self.written == 0 && self.frames == 0);
-            if (first || (self.moved && now - self.lastCandidateAt >= 0.25)) {
-                self.lastCandidateAt = now;
-                self.busyAppend = YES;
-                dispatch_async(self.workQueue, ^{
-                    @autoreleasepool {
-                        [self appendCGImage:cg];
-                        self.busyAppend = NO;
-                    }
-                });
-            }
+            });
         }
-        if (cg) CGImageRelease(cg);
-    }
-    if (path) {
-        self.sysShotMisses = 0;
     } else {
         self.sysShotMisses += 1;
         if (self.sysShotMisses == 6) {
@@ -925,10 +912,11 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     }
 }
 
-/* 我们自己截的那些，收尾时从相册里删掉 */
+/* 自己触发系统截的那几张图用完就删，别污染用户相册 */
 - (void)cleanupSystemShots {
-    for (NSString *p in self.sysShotFiles) {
-        [[NSFileManager defaultManager] removeItemAtPath:p error:NULL];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *path in self.sysShotFiles) {
+        if (path.length) [fm removeItemAtPath:path error:NULL];
     }
     [self.sysShotFiles removeAllObjects];
 }
@@ -971,7 +959,7 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         if (written < 40 || !self.canvas) return;
         CGImageRef full = CGBitmapContextCreateImage(self.canvas);
         if (!full) return;
-        CGRect crop = CGRectMake(0, self.canvasHeight - written, JBSLS_OutWidth, written);
+        CGRect crop = CGRectMake(0, 0, JBSLS_OutWidth, written);
         CGImageRef part = CGImageCreateWithImageInRect(full, crop);
         if (part) {
             out = [UIImage imageWithCGImage:part scale:1.0 orientation:UIImageOrientationUp];
@@ -1018,8 +1006,10 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     self.countLabel = nil;
     self.tipLabel = nil;
     if (self.canvas) { CGContextRelease(self.canvas); self.canvas = NULL; }
-    self.sig = nil;
-    self.sigRows = 0;
+    self.anchorFine = nil;
+    self.anchorCoarse = nil;
+    self.anchorFineW = self.anchorFineH = 0;
+    self.anchorCoarseW = self.anchorCoarseH = 0;
     self.written = 0;
     self.frames = 0;
     [[JBSQuickController shared] endScreenshotHiding];

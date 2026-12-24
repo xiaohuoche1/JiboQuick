@@ -222,6 +222,7 @@ static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr
 - (void)clearMyQRImage:(id)sender;
 - (void)checkMyQRImage:(id)sender;
 - (void)pasteMyQRImage:(id)sender;
+- (BOOL)presentLegacyImagePicker;
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -1418,7 +1419,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.72";
+    if (!ver.length) ver = @"1.3.73";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -3019,6 +3020,58 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 /* 选图：PHPicker（iOS 14+，不需要相册权限，图只在用户在 App 里点了才给）。
  * 设置页进程里拿不到 SDWebImage 之类的东西，全程 objc_msgSend 动态调，
  * 不引 PhotosUI 头文件，省得链接期再多个框架依赖。 */
+/* PHPicker 起不来时的兜底：UIImagePickerController 走的是另一条 IPC，
+ * 在 Preferences 进程里通常还能用（代价是第一次会弹一次照片权限）。 */
+- (BOOL)presentLegacyImagePicker {
+    @try {
+        Class ipCls = NSClassFromString(@"UIImagePickerController");
+        if (!ipCls) return NO;
+        NSInteger type = 0; /* UIImagePickerControllerSourceTypePhotoLibrary */
+        SEL avail = sel_registerName("isSourceTypeAvailable:");
+        if ([(id)ipCls respondsToSelector:avail]) {
+            BOOL ok = ((BOOL (*)(id, SEL, NSInteger))objc_msgSend)((id)ipCls, avail, type);
+            if (!ok) type = 1; /* savedPhotosAlbum */
+        }
+        id ip = ((id (*)(id, SEL))objc_msgSend)((id)ipCls, sel_registerName("alloc"));
+        ip = ((id (*)(id, SEL))objc_msgSend)(ip, sel_registerName("init"));
+        if (!ip) return NO;
+        ((void (*)(id, SEL, NSInteger))objc_msgSend)(ip, sel_registerName("setSourceType:"), type);
+        ((void (*)(id, SEL, id))objc_msgSend)(ip, sel_registerName("setDelegate:"), self);
+        [self presentViewController:ip animated:YES completion:nil];
+        JBSPrefsLog(@"收款码：已弹出老式选图（type=%ld）", (long)type);
+        return YES;
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"收款码：老式选图也失败 %@ %@", e.name, e.reason);
+        return NO;
+    }
+}
+
+/* UIImagePickerController 回调 */
+- (void)imagePickerController:(id)picker didFinishPickingMediaWithInfo:(NSDictionary *)info {
+    UIImage *img = nil;
+    @try {
+        id key = @"UIImagePickerControllerOriginalImage";
+        img = [info isKindOfClass:NSDictionary.class] ? info[key] : nil;
+        if (![img isKindOfClass:UIImage.class]) img = nil;
+    } @catch (NSException *e) { img = nil; }
+    ((void (*)(id, SEL, BOOL, id))objc_msgSend)(picker,
+        sel_registerName("dismissViewControllerAnimated:completion:"), YES, nil);
+    if (!img) {
+        message(self, @"这张图读不出来，换一张试试。");
+        return;
+    }
+    BOOL ok = JBSSaveMyQRImage(img);
+    JBSPrefsLog(@"收款码：老式选图保存 ok=%d", ok);
+    message(self, ok ? @"收款码图片已保存。回桌面点面板里的「收款码」就会全屏亮出这张图。"
+                     : @"保存失败，检查 /var/mobile/Library/JiboQuick 的权限。");
+    JBSPostChanged();
+}
+
+- (void)imagePickerControllerDidCancel:(id)picker {
+    ((void (*)(id, SEL, BOOL, id))objc_msgSend)(picker,
+        sel_registerName("dismissViewControllerAnimated:completion:"), YES, nil);
+}
+
 - (void)pickMyQRImage:(id)sender {
     JBSPrefsLog(@"动作 pickMyQRImage 开始");
     dlopen("/System/Library/Frameworks/PhotosUI.framework/PhotosUI", RTLD_NOW);
@@ -3042,7 +3095,8 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
             lib = ((id (*)(id, SEL))objc_msgSend)((id)phCls, sharedLib);
         }
         if (!lib) {
-            JBSPrefsLog(@"收款码：拿不到 PHPhotoLibrary，改用剪贴板导入");
+            JBSPrefsLog(@"收款码：拿不到 PHPhotoLibrary，改走 UIImagePickerController");
+            if ([self presentLegacyImagePicker]) return;
             message(self, @"相册组件在这台机上起不来。\n可以：相册里打开收款码图片 → 拷贝 → "
                            "回来点「从剪贴板导入收款码」。");
             return;
@@ -3067,7 +3121,10 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         id picker = ((id (*)(id, SEL))objc_msgSend)((id)pickerCls, sel_registerName("alloc"));
         picker = ((id (*)(id, SEL, id))objc_msgSend)(picker,
                     sel_registerName("initWithConfiguration:"), cfg);
-        if (!picker) return;
+        if (!picker) {
+            if ([self presentLegacyImagePicker]) return;
+            return;
+        }
         ((void (*)(id, SEL, id))objc_msgSend)(picker, sel_registerName("setDelegate:"), self);
         [self presentViewController:picker animated:YES completion:nil];
         JBSPrefsLog(@"收款码：已弹出相册选图");

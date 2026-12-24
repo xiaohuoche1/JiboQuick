@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.72"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.73"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -94,6 +94,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"改成本机相册库再打开；拿不到相册库时不再硬调，改成提示用剪贴板导入",
                                   @"新增「从剪贴板导入收款码」：相册里拷贝图片，回来点一下就能存成收款码",
                                   @"带图说明：相册选图打不开时用剪贴板那条，一定能成"]},
+        @{@"v": @"1.3.73", @"n": @[@"长截图换拼接算法：改成跟你发的那套网页版同样的做法——粗搜定位 + 细搜精修 + 亚像素修正",
+                                  @"不再靠“行指纹找重叠”，纯色块、渐变、图文混排的页面也不会认错位置",
+                                  @"画布改成向下累积，长图顺序不会再上下颠倒",
+                                  @"抓屏/系统截图两条通道都走新算法，静止 2 秒或 45 秒到点自动收尾",
+                                  @"选图加兜底：相册组件起不来时自动改用老式选图，两条都失败才提示用剪贴板"]},
     ];
 }
 
