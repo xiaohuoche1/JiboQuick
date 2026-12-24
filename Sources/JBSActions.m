@@ -354,7 +354,7 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
             if (JBSOpenURLString(scheme)) {
                 JBSQuickLog(@"动作：成功 %@", scheme);
                 /* openSensitiveURL 常返 YES 但只把 App 拉到首页（微信 8.0.8x
-                 * 的 dl/* 就这样）。1.2 秒回头看一眼前台是谁，把"受理"和
+                 * 的 dl 系列地址就这样）。1.2 秒回头看一眼前台是谁，把"受理"和
                  * "真到位"分开写进日志 —— 用户贴日志就能知道哪条链有效。 */
                 NSString *want = JBSBundleIdForScheme(scheme);
                 if (want.length) {
