@@ -1346,6 +1346,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
         @"ActionTransit": @"tram.fill",
         @"ActionClipboard": @"doc.on.clipboard",
         @"ActionScreenshot": @"camera.viewfinder",
+        @"ActionLongShot": @"scroll",
         @"ActionRegion": @"crop",
         @"ActionTorch": @"flashlight.on.fill",
         @"ActionLock": @"lock.fill",
@@ -1413,7 +1414,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.66";
+    if (!ver.length) ver = @"1.3.67";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";

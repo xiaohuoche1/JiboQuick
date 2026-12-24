@@ -358,6 +358,22 @@
 		</dict>
 		<dict>
 			<key>label</key>
+			<string>长截图（滑完自动拼成一张）</string>
+			<key>key</key>
+			<string>ActionLongShot</string>
+			<key>default</key>
+			<true/>
+			<key>hint</key>
+			<string>点一下顶部先倒计时 3 秒，然后开始采集；自己往上滑页面，手停下来 2 秒自动结束并拼成长图存进相册。录屏被系统拒绝时会自动回退成逐帧抓屏，同样能用。</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
 			<string>手电筒</string>
 			<key>key</key>
 			<string>ActionTorch</string>

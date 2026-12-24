@@ -119,6 +119,10 @@ ROOT_ITEMS = [
                '没有这张图才去调微信的收款码页面。长按一律是支付宝收款码。'}),
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
+    b({'label': '长截图（滑完自动拼成一张）', 'key': 'ActionLongShot', 'default': True,
+       'hint': '点一下顶部先倒计时 3 秒，然后开始采集；自己往上滑页面，'
+               '手停下来 2 秒自动结束并拼成长图存进相册。'
+               '录屏被系统拒绝时会自动回退成逐帧抓屏，同样能用。'}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
     b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),

@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.66"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.67"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -69,6 +69,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"手停下来 2 秒自动结束并拼成一张长图，不用点任何按钮",
                                   @"帧连续、不落视频文件，滑快也不会中间断一截",
                                   @"状态栏统一不拼进长图；采集 4 秒没画面会自动退出并提示，不会卡在后台"]},
+        @{@"v": @"1.3.67", @"n": @[@"修录屏采集被拒（RPRecordingError -5803）：开始采集前把系统录屏模式关掉再开采集",
+                                  @"录屏仍被拒时自动回退成逐帧抓屏（CARenderServer），长截图照样能用",
+                                  @"横幅改压在状态栏那一格，录制中一直能点「完成」，也不会被拼进长图",
+                                  @"设置页「面板里的动作」补上「长截图」开关（之前只有排序列表里有）"]},
     ];
 }
 

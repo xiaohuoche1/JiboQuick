@@ -310,6 +310,15 @@ static void JBLogLine(NSString *fmt, ...) {
         return;
     }
     self.captureHandler = handler;
+    /* 关键修复：init 里为了走系统录屏把 systemRecording 设成了 YES，
+     * 这个状态下再调 startCapture 会被 replayd 直接拒掉，报
+     * RPRecordingErrorDomain -5803「无法开始录制」（真机日志就是这个）。
+     * 自己拿帧的路径必须是 systemRecording=NO。 */
+    if ([self.recorder respondsToSelector:sel_registerName("setSystemRecording:")]) {
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(self.recorder,
+            sel_registerName("setSystemRecording:"), NO);
+        JBLog(@"startCapture：已把 systemRecording 置 NO");
+    }
     __weak typeof(self) weakSelf = self;
     SEL sel = sel_registerName("startCaptureWithHandler:completionHandler:");
     if (![self.recorder respondsToSelector:sel]) {

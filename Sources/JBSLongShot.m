@@ -18,6 +18,8 @@
 #import <QuartzCore/QuartzCore.h>
 #import <CoreImage/CoreImage.h>
 #import <ReplayKit/ReplayKit.h>
+#import <IOSurface/IOSurfaceRef.h>
+#import <dlfcn.h>
 
 extern void JBSToastShow(NSString *text);
 
@@ -66,6 +68,28 @@ static NSData *JBSLSThumbFromPixelBuffer(CVPixelBufferRef pb) {
     }
     CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
     return out;
+}
+
+static NSData *JBSLSThumbFromCGImage(CGImageRef cg) {
+    if (!cg) return nil;
+    NSInteger tw = JBSLS_ThumbWidth;
+    NSInteger sh = (NSInteger)CGImageGetHeight(cg), sw = (NSInteger)CGImageGetWidth(cg);
+    if (sw < 16 || sh < 16) return nil;
+    NSInteger th = MAX(1, (NSInteger)lround((CGFloat)sh * tw / (CGFloat)sw));
+    uint8_t *buf = calloc((size_t)(tw * th), 1);
+    if (!buf) return nil;
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(buf, (size_t)tw, (size_t)th, 8, (size_t)tw,
+                                             gray, kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if (!ctx) { free(buf); return nil; }
+    CGContextTranslateCTM(ctx, 0, th);
+    CGContextScaleCTM(ctx, 1.0, -1.0);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), cg);
+    CGContextRelease(ctx);
+    NSData *d = [NSData dataWithBytes:buf length:(NSUInteger)(tw * th)];
+    free(buf);
+    return d;
 }
 
 static double JBSLSThumbDiff(NSData *a, NSData *b) {
@@ -125,6 +149,54 @@ static NSInteger JBSLSFindOverlap(NSMutableData *acc, NSMutableData *fresh) {
     return bestK;
 }
 
+/* 兜底抓屏：CARenderServerRenderDisplay。
+ * ReplayKit 采集在有些机型/系统上被 replayd 拒掉（-5803），这时只剩
+ * "直接问渲染服务器要一帧"这条路 —— 它不经过取证服务，也不依赖 entitlement。 */
+static CGImageRef JBSCARenderScreen(void) {
+    static void *renderFn = NULL;
+    static BOOL tried = NO;
+    if (!tried) {
+        tried = YES;
+        renderFn = dlsym(RTLD_DEFAULT, "CARenderServerRenderDisplay");
+    }
+    if (!renderFn) return NULL;
+    CGSize pt = UIScreen.mainScreen.bounds.size;
+    CGFloat scale = UIScreen.mainScreen.scale > 0 ? UIScreen.mainScreen.scale : 3.0;
+    size_t w = (size_t)lround(pt.width * scale);
+    size_t h = (size_t)lround(pt.height * scale);
+    if (w < 16 || h < 16) return NULL;
+    NSDictionary *attrs = @{(__bridge NSString *)kIOSurfaceWidth: @(w),
+                            (__bridge NSString *)kIOSurfaceHeight: @(h),
+                            (__bridge NSString *)kIOSurfaceBytesPerElement: @4,
+                            (__bridge NSString *)kIOSurfacePixelFormat: @(0x42475241)};
+    IOSurfaceRef surf = IOSurfaceCreate((__bridge CFDictionaryRef)attrs);
+    if (!surf) return NULL;
+    ((void (*)(uint32_t, CFStringRef, IOSurfaceRef))renderFn)(0, CFSTR("LCD"), surf);
+    IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL);
+    void *base = IOSurfaceGetBaseAddress(surf);
+    size_t stride = IOSurfaceGetBytesPerRow(surf);
+    CGImageRef img = NULL;
+    if (base && stride >= w * 4) {
+        size_t len = stride * h;
+        NSMutableData *d = [NSMutableData dataWithLength:len];
+        if (d) {
+            memcpy(d.mutableBytes, base, len);
+            CGDataProviderRef prov = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
+            if (prov) {
+                CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+                img = CGImageCreate(w, h, 8, 32, stride, cs,
+                                    kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
+                                    prov, NULL, false, kCGRenderingIntentDefault);
+                CGColorSpaceRelease(cs);
+                CGDataProviderRelease(prov);
+            }
+        }
+    }
+    IOSurfaceUnlock(surf, kIOSurfaceLockReadOnly, NULL);
+    CFRelease(surf);
+    return img;
+}
+
 #pragma mark - 宿主视图
 
 /* 横幅是独立窗口，root view 铺满整屏；不处理触摸穿透的话用户根本滑不动页面 */
@@ -170,6 +242,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSTimeInterval lastCandidateAt;
 @property (nonatomic, assign) BOOL busyAppend;
 @property (nonatomic, assign) NSInteger countdownLeft;
+@property (nonatomic, assign) BOOL polling;          /* 已回退到 CARenderServer 抓屏 */
+@property (nonatomic, strong) NSTimer *pollTimer;
 @end
 
 @implementation JBSLongShotSession
@@ -239,27 +313,36 @@ static JBSLongShotSession *gJBSLongShot = nil;
     w.rootViewController = root;
 
     CGFloat sw = UIScreen.mainScreen.bounds.size.width;
-    CGFloat top = MAX(24.0, (CGFloat)CGRectGetHeight(
-        UIApplication.sharedApplication.statusBarFrame));
-    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(8, top + 6, sw - 16, 54)];
+    /* 横幅压在状态栏上（y=0，高 50）：拼接时每帧顶部 59pt 都裁掉，
+     * 所以既能让用户看到进度，又不会被拼进长图。 */
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, sw, 50)];
     bar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.94];
-    bar.layer.cornerRadius = 15;
+    bar.layer.cornerRadius = 0;
     bar.layer.masksToBounds = YES;
 
-    UILabel *big = [[UILabel alloc] initWithFrame:CGRectMake(10, 0, 50, 54)];
+    UILabel *big = [[UILabel alloc] initWithFrame:CGRectMake(14, 0, 50, 50)];
     big.textColor = [UIColor colorWithRed:0.25 green:0.75 blue:0.95 alpha:1.0];
     big.font = [UIFont monospacedDigitSystemFontOfSize:26 weight:UIFontWeightBold];
     big.textAlignment = NSTextAlignmentCenter;
     [bar addSubview:big];
 
-    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(64, 0, bar.bounds.size.width - 124, 54)];
+    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(66, 0, bar.bounds.size.width - 190, 50)];
     tip.textColor = UIColor.whiteColor;
     tip.numberOfLines = 2;
     tip.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
     [bar addSubview:tip];
 
+    UIButton *doneBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    doneBtn.frame = CGRectMake(bar.bounds.size.width - 118, 0, 56, 50);
+    [doneBtn setTitle:@"完成" forState:UIControlStateNormal];
+    doneBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    [doneBtn setTitleColor:[UIColor colorWithRed:0.25 green:0.75 blue:0.95 alpha:1.0]
+                  forState:UIControlStateNormal];
+    [doneBtn addTarget:self action:@selector(doneTapped) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:doneBtn];
+
     UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    cancel.frame = CGRectMake(bar.bounds.size.width - 54, 0, 50, 54);
+    cancel.frame = CGRectMake(bar.bounds.size.width - 58, 0, 54, 50);
     [cancel setTitle:@"取消" forState:UIControlStateNormal];
     cancel.titleLabel.font = [UIFont systemFontOfSize:13];
     [cancel setTitleColor:[UIColor colorWithWhite:0.72 alpha:1.0] forState:UIControlStateNormal];
@@ -310,8 +393,10 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.moved = NO;
     self.lastThumb = nil;
 
-    /* 横幅立刻撤掉：录屏把屏幕合成一起录，留着就是每屏一条黑条 */
-    self.bar.hidden = YES;
+    /* 横幅留在状态栏那一格里：拼接时每帧顶部 59pt 整块裁掉，
+     * 所以它不会进长图，但用户能一直看到进度、随时点「完成」。 */
+    self.countLabel.text = @"●";
+    self.tipLabel.text = @"录屏中 · 向上滑页面\n停 2 秒自动结束";
     JBSHapticImpact(1);
 
     __weak typeof(self) weakSelf = self;
@@ -390,9 +475,9 @@ static JBSLongShotSession *gJBSLongShot = nil;
 - (void)watchdog {
     if (self.finishing || !self.capturing) return;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (self.frames == 0 && now - self.beganAt > 4.0) {
-        JBSQuickLog(@"长截图：4 秒没收到任何画面，采集没起来");
-        [self finish];
+    if (!self.polling && self.frames == 0 && now - self.beganAt > 4.0) {
+        JBSQuickLog(@"长截图：录屏采集没起来，回退 CARenderServer 抓屏");
+        [self startPollingFallback];
         return;
     }
     if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
@@ -509,7 +594,79 @@ static JBSLongShotSession *gJBSLongShot = nil;
                 (long)self.frames, (long)overlapRows, (long)takePx, (long)self.written);
 }
 
+#pragma mark 抓屏回退
+
+- (void)startPollingFallback {
+    if (self.polling || self.finishing) return;
+    self.polling = YES;
+    [JBScreenRecorder.shared stopCaptureWithHandler:^(NSError *e) {}];
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    self.beganAt = now;
+    self.lastMoveAt = now;
+    self.lastCandidateAt = 0;
+    self.moved = NO;
+    self.lastThumb = nil;
+    self.bar.hidden = YES;          /* 抓屏抓的是屏幕合成，横幅必须先撤 */
+    [self.pollTimer invalidate];
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.30
+                                                      target:self
+                                                    selector:@selector(pollScreen)
+                                                    userInfo:nil
+                                                     repeats:YES];
+    JBSQuickLog(@"长截图：已切到抓屏模式（0.3 秒一帧）");
+}
+
+- (void)pollScreen {
+    if (self.finishing || !self.polling) return;
+    if (self.busyAppend) return;
+    CGImageRef cg = JBSCARenderScreen();
+    if (!cg) {
+        JBSQuickLog(@"长截图：抓屏也取不到画面");
+        return;
+    }
+    NSData *thumb = JBSLSThumbFromCGImage(cg);
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    if (thumb) {
+        if (self.lastThumb) {
+            double d = JBSLSThumbDiff(self.lastThumb, thumb);
+            if (d > JBSLS_MoveDiff) {
+                self.moved = YES;
+                self.lastMoveAt = now;
+            }
+        }
+        self.lastThumb = thumb;
+    }
+
+    BOOL first = (self.written == 0 && self.frames == 0);
+    if (first || (self.moved && now - self.lastCandidateAt >= 0.25)) {
+        self.lastCandidateAt = now;
+        self.busyAppend = YES;
+        dispatch_async(self.workQueue, ^{
+            @autoreleasepool {
+                [self appendCGImage:cg];
+                self.busyAppend = NO;
+            }
+        });
+    }
+    CGImageRelease(cg);
+
+    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
+        JBSQuickLog(@"长截图：屏静止 %.1fs（抓屏模式），收尾", now - self.lastMoveAt);
+        [self finish];
+        return;
+    }
+    if (now - self.beganAt > 30.0) {
+        JBSQuickLog(@"长截图：抓屏模式超过 30 秒，收尾");
+        [self finish];
+    }
+}
+
 #pragma mark 收尾
+
+- (void)doneTapped {
+    JBSQuickLog(@"长截图：用户点完成");
+    [self finish];
+}
 
 - (void)cancelTapped {
     JBSQuickLog(@"长截图：用户取消");
@@ -578,6 +735,9 @@ static JBSLongShotSession *gJBSLongShot = nil;
 - (void)teardown {
     [self.ticker invalidate];
     self.ticker = nil;
+    [self.pollTimer invalidate];
+    self.pollTimer = nil;
+    self.polling = NO;
     self.window.hidden = YES;
     self.window = nil;
     self.bar = nil;
