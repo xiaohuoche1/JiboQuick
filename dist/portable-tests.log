@@ -1,0 +1,16 @@
+== ring geometry (optimized) ==
+ring geometry: checks=3056 failures=0
+== ring geometry (UBSan) ==
+ring geometry: checks=3056 failures=0
+== clip model (optimized) ==
+clip model: checks=2056 failures=0
+== clip model (UBSan) ==
+clip model: checks=2056 failures=0
+== preferences contract ==
+prefs contract: checks=265 failures=0
+== live contract ==
+live contract: checks=140 failures=0
+== metadata deployability ==
+deployment: checks=152 failures=0
+== icon pixels ==
+icon: checks=60 failures=0
