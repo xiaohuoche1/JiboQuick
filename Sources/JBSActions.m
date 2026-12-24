@@ -1470,18 +1470,17 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
      * 微信：weixin://dl/offlinepay（收付款）
      * 支付宝：alipays://platformapi/startapp?saId=20000056（付款码） */
     if (JBSQuickPrefBool(@"ActionPay", YES)) {
-        /* 付款码只有支付宝这一条路：微信 8.0.8x 起 dl/offlinepay 只会把
-         * 微信打开到首页，用户看到的就是"付款码打开了微信"，所以不再尝试。 */
-        NSArray *payURLs = @[@"alipays://platformapi/startapp?saId=20000056",
-                             @"alipayqr://platformapi/startapp?saId=20000056"];
-        JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", payURLs, NO);
-        /* 点 = 支付宝（一步亮码），长按 = 微信收付款。 */
-        /* 微信这条链按"越新越前"排：iOS 上微信长按图标的「收付款」快捷走的是
+        /* 点 = 微信（按用户要求摆在主位），长按 = 支付宝。
+         * 微信这条链按"越新越前"排：iOS 上微信长按图标的「收付款」快捷走的是
          * widget/pay，比老的 dl/offlinepay 更可能命中；都不行才落扫一扫。
-         * 命中哪条由 JBSRunQuickAction 的落地校验日志给出（返回码不可信）。 */
-        pay.altSchemes = @[@"weixin://widget/pay",
+         * 命中哪条、有没有真到前台，看 JBSRunQuickAction 的落地校验日志。 */
+        NSArray *wxPay = @[@"weixin://widget/pay",
                            @"weixin://dl/offlinepay",
                            @"weixin://scanqrcode"];
+        NSArray *aliPay = @[@"alipays://platformapi/startapp?saId=20000056",
+                            @"alipayqr://platformapi/startapp?saId=20000056"];
+        JBSQuickAction *pay = JBSMakeURL(@"pay", @"付款码", @"creditcard", wxPay, NO);
+        pay.altSchemes = aliPay;
         pay.fallback = @"付";
         [out addObject:pay];
     }
