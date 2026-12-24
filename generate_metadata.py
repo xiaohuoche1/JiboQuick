@@ -91,8 +91,11 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
-     'footerText': '关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；'
-                   '对应应用没装就不会有反应，属正常。'},
+     'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
+                   '扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。'
+                   '两个长按动作：剪贴板长按清空历史、截屏长按框选区域；'
+                   '面板里那行小字（“长按清空”“长按区域”）默认不显示，想让它出现就打开下面这一项。'},
+    b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': False}),
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
     b({'label': '付款码（微信 / 支付宝）', 'key': 'ActionPay', 'default': True}),
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),

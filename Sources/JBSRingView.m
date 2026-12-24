@@ -45,7 +45,11 @@ static UIColor *JBSAccentColor(void) {
 
 /* 哪些行有"长按副动作"，以及行尾该印什么。集中在这里，
  * 免得布局和文案两处各写一遍、以后改漏一处。 */
+/* 行尾那行小字（"长按区域"/"长按清空"）。用户反馈面板里挤得慌，
+ * 默认不显示，改成 ShowHoldHint=1 才画；对应的说明写在设置页
+ * 「面板里的动作」那组的 footer 里。 */
 static NSString *hintForAction(NSString *ident) {
+    if (!JBSQuickPrefBool(@"ShowHoldHint", NO)) return nil;
     if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
     if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
     return nil;

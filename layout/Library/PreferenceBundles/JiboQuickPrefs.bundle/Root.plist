@@ -212,7 +212,21 @@
 			<key>label</key>
 			<string>面板里的动作</string>
 			<key>footerText</key>
-			<string>关掉不需要的。扫码/付款/乘车都走各应用自己的 URL scheme；对应应用没装就不会有反应，属正常。</string>
+			<string>关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。两个长按动作：剪贴板长按清空历史、截屏长按框选区域；面板里那行小字（“长按清空”“长按区域”）默认不显示，想让它出现就打开下面这一项。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>面板行尾显示长按提示</string>
+			<key>key</key>
+			<string>ShowHoldHint</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
 			<key>label</key>
