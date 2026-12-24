@@ -985,6 +985,7 @@ static void message(UIViewController *page, NSString *text) {
 
 static NSInteger JBSIntPref(NSString *key, NSInteger fallback);
 static NSDictionary *JBSCycleTable(void);
+static NSDictionary *JBSSliderSpec(NSString *action);
 
 @implementation JBSQuickPrefsController
 
@@ -1122,6 +1123,8 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
     if (action.length) {
         NSDictionary *m = @{
             @"cycleHandleLength": @"arrow.left.and.right",
+            @"handleLengthSlider": @"arrow.left.and.right",
+            @"rowHeightSlider": @"rectangle.compress.vertical",
             @"pickHandleColor": @"paintpalette.fill",
             @"editHideApps": @"eye.slash",
             @"cycleItemDiameter": @"rectangle.compress.vertical",
@@ -1212,7 +1215,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.28";
+    if (!ver.length) ver = @"1.3.29";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1256,10 +1259,14 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 #pragma mark - 数据源
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
+    NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    if (JBSSliderSpec(it[@"action"])) return 92.0;
     return 52.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tv estimatedHeightForRowAtIndexPath:(NSIndexPath *)ip {
+    NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    if (JBSSliderSpec(it[@"action"])) return 92.0;
     return 52.0;
 }
 
@@ -1283,6 +1290,8 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    NSDictionary *sliderSpec = JBSSliderSpec(it[@"action"]);
+    if (sliderSpec) return [self jbsSliderCellInTable:tv item:it spec:sliderSpec];
     BOOL isSwitch = [it[@"cell"] isEqualToString:@"PSSwitchCell"];
     NSString *reuse = isSwitch ? @"jbs_switch" : @"jbs_button";
     UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:reuse];
@@ -1351,6 +1360,92 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
 #pragma mark - 交互
 
+/* 长度 / 行高：滑块。以前是"点一下切档"，档位还和真实范围对不上
+ * （行高档位 44/56/68，而面板把直径夹在 36~60，选 68 只画 60），
+ * 所以用户看到的数字和长度永远是两回事。现在范围就是真实可生效区间。 */
+- (UITableViewCell *)jbsSliderCellInTable:(UITableView *)tv
+                                     item:(NSDictionary *)it
+                                     spec:(NSDictionary *)spec {
+    UITableViewCell *cell = [tv dequeueReusableCellWithIdentifier:@"jbs_slider"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                      reuseIdentifier:@"jbs_slider"];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+        cell.imageView.image = nil;
+
+        UILabel *vlab = [[UILabel alloc] init];
+        vlab.tag = 9102;
+        vlab.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightSemibold];
+        vlab.textAlignment = NSTextAlignmentRight;
+        [cell.contentView addSubview:vlab];
+
+        UISlider *sl = [[UISlider alloc] init];
+        sl.tag = 9101;
+        sl.continuous = YES;
+        sl.minimumTrackTintColor = JBSPanelAccent();
+        [sl addTarget:self action:@selector(jbsSliderChanged:)
+     forControlEvents:UIControlEventValueChanged];
+        /* 松手也立刻落一次，免得拖完马上锁屏导致最后一次没写进去 */
+        [sl addTarget:self action:@selector(jbsSliderTouchedUp:)
+     forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
+                      UIControlEventTouchCancel];
+        [cell.contentView addSubview:sl];
+    }
+
+    cell.textLabel.text = it[@"label"];
+    cell.textLabel.font = [UIFont systemFontOfSize:16.5];
+    cell.textLabel.textColor = UIColor.labelColor;
+
+    CGFloat w = cell.contentView.bounds.size.width;
+    UILabel *vlab = [cell.contentView viewWithTag:9102];
+    UISlider *sl = [cell.contentView viewWithTag:9101];
+    vlab.frame = CGRectMake(MAX(0, w - 96), 8, 80, 22);
+    vlab.textColor = JBSPanelAccent();
+    sl.frame = CGRectMake(16, 50, MAX(80, w - 32), 32);
+
+    /* 范围以 Root.plist 为准（测试也在查它），取不到再退回内置表 */
+    NSString *key = it[@"key"] ?: spec[@"key"];
+    id lo = it[@"min"] ?: spec[@"min"];
+    id hi = it[@"max"] ?: spec[@"max"];
+    id dv = it[@"default"] ?: spec[@"def"];
+    id st = it[@"step"] ?: spec[@"step"];
+    NSInteger cur = JBSIntPref(key, [dv integerValue]);
+    sl.minimumValue = [lo floatValue];
+    sl.maximumValue = [hi floatValue];
+    sl.value = (float)cur;
+    objc_setAssociatedObject(sl, "jbs_key", key, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(sl, "jbs_step", st, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(sl, "jbs_label", vlab, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    vlab.text = [NSString stringWithFormat:@"%ld", (long)cur];
+    return cell;
+}
+
+- (void)jbsSliderChanged:(UISlider *)sl {
+    NSString *key = objc_getAssociatedObject(sl, "jbs_key");
+    if (!key.length) return;
+    NSInteger step = [objc_getAssociatedObject(sl, "jbs_step") integerValue];
+    if (step < 1) step = 1;
+    NSInteger v = (NSInteger)lroundf(sl.value / (float)step) * step;
+    UILabel *vlab = objc_getAssociatedObject(sl, "jbs_label");
+    if ([vlab isKindOfClass:UILabel.class]) vlab.text = [NSString stringWithFormat:@"%ld", (long)v];
+    JBSSliderScheduleWrite(key, v);
+}
+
+- (void)jbsSliderTouchedUp:(UISlider *)sl {
+    NSString *key = objc_getAssociatedObject(sl, "jbs_key");
+    if (!key.length) return;
+    NSInteger step = [objc_getAssociatedObject(sl, "jbs_step") integerValue];
+    if (step < 1) step = 1;
+    NSInteger v = (NSInteger)lroundf(sl.value / (float)step) * step;
+    [gJBSSliderWriteTimer invalidate];
+    gJBSSliderWriteTimer = nil;
+    gJBSSliderWriteKey = key;
+    gJBSSliderWriteValue = v;
+    JBSSliderFlush();
+    JBSPrefsLog(@"滑块 %@ = %ld", key, (long)v);
+}
+
 - (void)jbsSwitchChanged:(UISwitch *)sw {
     NSString *key = objc_getAssociatedObject(sw, "jbs_key");
     if (!key.length) return;
@@ -1366,6 +1461,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     if (!action.length) return;
 
     JBSPrefsLog(@"点击 action=%@", action);
+    if (JBSSliderSpec(action)) return;   /* 滑块行：点行不改值，拖那条 */
     if (JBSCycleTable()[action]) {
         [self cycleValueForAction:action];
         [tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
@@ -1418,6 +1514,38 @@ static NSDictionary *JBSCycleTable(void) {
         };
     }
     return table;
+}
+
+/* 滑块规格：范围直接取 SpringBoard 侧的夹取范围，
+ * 这样"数字=真实长度"，滑块两端就是能生效的极限，不会再出现
+ * 拨到 68 实际只画 60、或 140 和 200 一样长这种假档位。 */
+static NSDictionary *JBSSliderSpec(NSString *action) {
+    if ([action isEqualToString:@"handleLengthSlider"])
+        return @{@"key": @"HandleLength", @"min": @60, @"max": @220, @"step": @5, @"def": @140};
+    if ([action isEqualToString:@"rowHeightSlider"])
+        return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
+    return nil;
+}
+
+/* 拖动时不写盘：每帧写一次偏好 + 发一次 Darwin 通知，桌面会被重排几十次。
+ * 停手 0.15 秒才真正写，短柄/面板松手即变。 */
+static NSTimer *gJBSSliderWriteTimer;
+static NSString *gJBSSliderWriteKey;
+static NSInteger gJBSSliderWriteValue;
+static void JBSSliderFlush(void) {
+    if (!gJBSSliderWriteKey.length) return;
+    JBSSetIntPref(gJBSSliderWriteKey, gJBSSliderWriteValue);
+    gJBSSliderWriteKey = nil;
+}
+static void JBSSliderScheduleWrite(NSString *key, NSInteger value) {
+    gJBSSliderWriteKey = key;
+    gJBSSliderWriteValue = value;
+    [gJBSSliderWriteTimer invalidate];
+    gJBSSliderWriteTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:NO
+                                                             block:^(NSTimer *t) {
+        (void)t;
+        JBSSliderFlush();
+    }];
 }
 
 - (void)cycleValueForAction:(NSString *)action {

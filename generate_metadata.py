@@ -61,18 +61,23 @@ ROOT_ITEMS = [
 
     {'cell': 'PSGroupCell', 'label': '短柄',
      'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'
-                   '打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。'},
+                   '打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。'
+                   '短柄长度就是实际像素长度，滑到哪根就多长，松手即生效。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
-    {'cell': 'PSButtonCell', 'label': '短柄长度：140', 'action': 'cycleHandleLength'},
+    {'cell': 'PSSliderCell', 'label': '短柄长度', 'action': 'handleLengthSlider',
+     'key': 'HandleLength', 'min': 60, 'max': 220, 'default': 140, 'step': 5,
+     'defaults': DOMAIN},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},
     b({'label': '截图时隐藏短柄', 'key': 'HideOnScreenshot', 'default': True}),
 
     {'cell': 'PSGroupCell', 'label': '快捷面板样式',
-     'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短，'
-                   '会按屏幕短边自动夹在合理区间内。'},
-    {'cell': 'PSButtonCell', 'label': '行高：46', 'action': 'cycleItemDiameter'},
+     'footerText': '面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。'
+                   '36～60 都是实际生效的厚度，往左更紧凑、往右更好点。'},
+    {'cell': 'PSSliderCell', 'label': '行高', 'action': 'rowHeightSlider',
+     'key': 'RingItemDiameter', 'min': 36, 'max': 60, 'default': 46, 'step': 1,
+     'defaults': DOMAIN},
     {'cell': 'PSButtonCell', 'label': '面板按钮顺序', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
