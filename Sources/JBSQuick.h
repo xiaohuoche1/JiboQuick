@@ -45,6 +45,15 @@ BOOL JBSQuickOpenClipboardHistory(void);
 /* 区域截屏：弹出选框，确认后按选区裁剪。返回 NO 表示没有前台 scene 或已开着。 */
 BOOL JBSQuickRegionShotOpen(void);
 
+/* 取当前整屏画面（区域截屏与长截图共用同一条通道）。取不到返回 nil。 */
+UIImage *JBSQuickCaptureScreen(void);
+
+/* 长截图：顶部出条横幅，用户自己往上滑，点完成合成一张长图存相册。
+ * 返回 NO 表示连首帧都取不到，功能没法开始。 */
+BOOL JBSQuickLongShotStart(void);
+void JBSQuickLongShotCancel(void);
+BOOL JBSQuickLongShotActive(void);
+
 /* 插件版本号：唯一来源，JBSEntry 的载入日志、设置页标题、更新弹窗都读它。
  * 出包时必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
 NSString *JBSPluginVersion(void);

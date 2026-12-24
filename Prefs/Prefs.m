@@ -746,6 +746,7 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
           @"sym": @"doc.on.clipboard"},
         @{@"id": @"screenshot", @"name": @"截屏", @"key": @"ActionScreenshot",
           @"sym": @"camera.viewfinder"},
+        @{@"id": @"longshot", @"name": @"长截图", @"key": @"ActionLongShot", @"sym": @"scroll"},
         @{@"id": @"torch", @"name": @"手电", @"key": @"ActionTorch", @"sym": @"flashlight.on.fill"},
         @{@"id": @"record", @"name": @"录屏", @"key": @"ActionRecord", @"sym": @"record.circle"},
         @{@"id": @"mute", @"name": @"静音", @"key": @"ActionMute", @"sym": @"bell.slash.fill"},
@@ -1412,7 +1413,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.64";
+    if (!ver.length) ver = @"1.3.65";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";

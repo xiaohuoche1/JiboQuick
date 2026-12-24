@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.64"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.65"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -61,6 +61,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.64", @"n": @[@"修「查看运行日志」显示还有没有日志但文件其实有 295KB：改成逐行解码，坏行跳过好行照显",
                                   @"日志写入不再漏文件句柄，长时间用下去日志也不会突然断掉",
                                   @"日志页标题带上文件大小和「末尾 120 行」，一眼知道读的是哪一段"]},
+        @{@"v": @"1.3.65", @"n": @[@"面板新增「长截图」：点一下顶出小横幅，自己往上滑页面，点完成拼成一张长图",
+                                  @"每抓一帧自动找与上一屏的重叠，接得上就砍掉重复那段，接不上就整屏接上",
+                                  @"顶部状态栏只保留第一屏的一份，横幅和短柄不会进截图",
+                                  @"最多拼 4~5 屏，完成后存进相册，同时在 JiboQuick/shots 留一份 PNG"]},
     ];
 }
 

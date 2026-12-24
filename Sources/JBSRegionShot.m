@@ -78,6 +78,11 @@ static UIImage *JBSGrabScreenImage(void) {
     return found;
 }
 
+/* 给长截图用的取图出口：同一台 SSScreenCapturer，避免两套取图逻辑各错一处 */
+UIImage *JBSQuickCaptureScreen(void) {
+    return JBSGrabScreenImage();
+}
+
 static void JBSTriggerSystemShot(void) {
     Class cls = objc_getClass("SSScreenCapturer");
     if (!cls) {

@@ -691,7 +691,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
         }
         /* 分页之后一屏最多 8 行，_centers[12] 只装当前页，所以总数上限可以放到
          * 全部动作表那么长（17 个：12 个内置 + 5 个自定义槽）。 */
-        if (usable.count > 17) [usable removeObjectsInRange:NSMakeRange(17, usable.count - 17)];
+        if (usable.count > 18) [usable removeObjectsInRange:NSMakeRange(18, usable.count - 18)];
 
         CGFloat diameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
         if (diameter < 36.0) diameter = 36.0;

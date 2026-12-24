@@ -1674,6 +1674,27 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:shot];
     }
 
+    /* 5b. 长截图 —— 滚动截屏，顶出一条横幅后自己往上滑，完成时拼成一张长图。 */
+    if (JBSQuickPrefBool(@"ActionLongShot", YES)) {
+        JBSQuickAction *ls = [JBSQuickAction actionWithIdentifier:@"longshot"
+                                                            title:@"长截图"
+                                                           symbol:@"scroll"];
+        ls.fallback = @"长";
+        ls.handler = ^{
+            JBSQuickController *c = [JBSQuickController shared];
+            BOOL hiding = [c screenshotHidingEnabled];
+            if (hiding) [c beginScreenshotHiding];
+            /* 和「截屏」一样先等一帧：面板收起、短柄撤掉，再开始抓第一帧 */
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (JBSQuickLongShotStart()) return;
+                if (hiding) [[JBSQuickController shared] endScreenshotHiding];
+                JBSToastShow(@"长截图启动失败：取不到屏幕画面");
+            });
+        };
+        [out addObject:ls];
+    }
+
     /* 区域截屏不再单独占一行：长按「截屏」就直接进选区（见 JBSQuickController
      * 的 onItemLongPressed）。面板少一行，功能一个不少。 */
 

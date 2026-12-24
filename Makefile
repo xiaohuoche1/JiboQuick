@@ -22,6 +22,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSClipStore.m \
                   Sources/JBSClipPanel.m \
                   Sources/JBSRegionShot.m \
+                  Sources/JBSLongShot.m \
                   Sources/JBSLicense.m \
                   Sources/JBScreenRecorder.m \
                   Sources/JBAngel.m \

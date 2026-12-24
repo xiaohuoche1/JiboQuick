@@ -190,6 +190,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionTransit",      @YES},
         {"ActionClipboard",    @YES},
         {"ActionScreenshot",   @YES},
+        {"ActionLongShot",     @YES},
         {"ActionRegion",       @NO},
         {"ActionTorch",        @NO},
         {"ActionRecord",       @YES},
@@ -397,8 +398,8 @@ void JBSShowUpdateNotesNow(void) {
  * 这份表是"面板里所有可能的行"，设置页的拖放列表也用它。 */
 static NSArray<NSString *> *JBSDefaultPanelIdentOrder(void) {
     return @[@"volume", @"brightness", @"scan", @"pay", @"myqr", @"transit",
-             @"clipboard", @"screenshot", @"torch", @"record", @"mute", @"respring",
-             @"custom1", @"custom2", @"custom3", @"custom4", @"custom5"];
+             @"clipboard", @"screenshot", @"longshot", @"torch", @"record", @"mute",
+             @"respring", @"custom1", @"custom2", @"custom3", @"custom4", @"custom5"];
 }
 
 NSArray<NSString *> *JBSPanelAllIdents(void) {
@@ -417,6 +418,7 @@ NSString *JBSPanelTitleForIdent(NSString *ident) {
               @"transit": @"乘车码",
               @"clipboard": @"剪贴板",
               @"screenshot": @"截屏",
+              @"longshot": @"长截图",
               @"torch": @"手电",
               @"record": @"录屏",
               @"mute": @"静音",
