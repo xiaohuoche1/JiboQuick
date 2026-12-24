@@ -171,6 +171,7 @@ void JBSQuickSeedDefaults(void) {
         {"HideInApps",         @"com.apple.camera"},
         {"HideOnScreenshot",   @YES},
         {"ClipHistoryEnabled", @YES},
+        {"ClipPublicRead", @NO},
         {"ClipMaxEntries",     @200},
     };
     NSInteger added = 0;

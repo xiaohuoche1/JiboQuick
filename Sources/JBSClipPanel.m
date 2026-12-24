@@ -175,9 +175,14 @@ forControlEvents:UIControlEventTouchUpInside];
     /* 两份列表各查各的：收藏不看 hidden，全部不看被移出的收藏。 */
     self.entries = self.pinOnly ? [store pinnedEntries:200] : [store recentEntries:60];
     self.emptyLabel.hidden = self.entries.count > 0;
-    self.emptyLabel.text = self.pinOnly
-        ? @"还没有收藏\n左滑任意一条，点「固定」就会留在这里，不会被条数上限淘汰"
-        : @"还没有记录\n复制一段文字就会出现在这里";
+    if (self.pinOnly) {
+        self.emptyLabel.text = @"还没有收藏\n左滑任意一条，点「固定」就会留在这里，不会被条数上限淘汰";
+    } else if (store.lastCaptureFailed && store.count == 0) {
+        /* 拿得到 changeCount、取不到文本：不是用户没复制，是读不到内容 */
+        self.emptyLabel.text = @"取不到剪贴板内容\n到「设置 › 季伯快捷」打开「公开读取兜底」后重试";
+    } else {
+        self.emptyLabel.text = @"还没有记录\n复制一段文字就会出现在这里";
+    }
     [self.table reloadData];
 }
 

@@ -56,6 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* 当前 changeCount，调试用。 */
 - (NSInteger)lastChangeCount;
+/* 最近一次采集是否"拿到了 changeCount 却取不到文本"。
+ * 面板空态据此提示用户去开公开读取兜底，免得只能靠翻日志判断。 */
+- (BOOL)lastCaptureFailed;
 @end
 
 NS_ASSUME_NONNULL_END

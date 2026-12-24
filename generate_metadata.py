@@ -104,6 +104,7 @@ ROOT_ITEMS = [
      'footerText': '只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、'
                    '验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。'},
     b({'label': '记录剪贴板历史', 'key': 'ClipHistoryEnabled', 'default': True}),
+    b({'label': '公开读取兜底（历史一直空白时才开）', 'key': 'ClipPublicRead', 'default': False}),
     {'cell': 'PSButtonCell', 'label': '保留条数上限：200', 'action': 'cycleClipMax'},
     {'cell': 'PSButtonCell', 'label': '查看已存条数与占用', 'action': 'showStats'},
     {'cell': 'PSButtonCell', 'label': '清空剪贴板历史', 'action': 'clearClipboard'},

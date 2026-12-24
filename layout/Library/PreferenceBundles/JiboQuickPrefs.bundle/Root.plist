@@ -343,6 +343,20 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>公开读取兜底（历史一直空白时才开）</string>
+			<key>key</key>
+			<string>ClipPublicRead</string>
+			<key>default</key>
+			<false/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
