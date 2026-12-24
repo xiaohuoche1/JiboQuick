@@ -59,7 +59,12 @@ static UIColor *JBSAccentColor(void) {
 - (instancetype)initWithAction:(JBSQuickAction *)action diameter:(CGFloat)d {
     /* 这里传进来的 "diameter" 现在当行高用：环改成了贴边的列表卡片，
      * 每一项是一整行（左边图标、右边文字），不再是一个散落的圆。 */
-    CGFloat rowH = d > 40.0 ? d : 54.0;
+    /* 行高就是设置里那个数。以前这里是 `d > 40 ? d : 54`，
+     * 于是把行高调到 40 以下反而画成 54 —— 越往左拖面板越高，
+     * 正是用户看到的"调小反而变大"。范围已在调用侧夹到 36~60。 */
+    CGFloat rowH = d;
+    if (rowH < 36.0) rowH = 36.0;
+    if (rowH > 60.0) rowH = 60.0;
     CGFloat rowW = 164.0;
     if ((self = [super initWithFrame:CGRectMake(0, 0, rowW, rowH)])) {
         _action = action;
