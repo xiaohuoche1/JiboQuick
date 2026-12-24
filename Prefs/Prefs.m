@@ -84,9 +84,10 @@ static NSString *JBSPanelThemeName(NSInteger i) {
     return n[(NSUInteger)i];
 }
 
-/* 注销方式：0 软重载（默认）/ 1 killall SpringBoard（CCRespring 同款）/ 2 ldrestart */
+/* 注销方式：0 彻底注销（killall SpringBoard，默认）/ 1 ldrestart。
+ * 「软重载」按作者要求从选项里撤掉了，设置里只剩这两档。 */
 static NSArray<NSString *> *JBSRespringModeNames(void) {
-    return @[@"软重载 · 不重启桌面", @"彻底注销 · 重启桌面", @"ldrestart · 用户空间重启"];
+    return @[@"彻底注销 · 重启桌面", @"ldrestart · 用户空间重启"];
 }
 
 static NSString *JBSRespringModeName(NSInteger i) {
@@ -1309,7 +1310,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.46";
+    if (!ver.length) ver = @"1.3.47";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";

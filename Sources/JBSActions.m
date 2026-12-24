@@ -290,8 +290,10 @@ static void JBSKillSpringBoardNow(void) {
     if (![p isEqualToString:@"/usr/bin/killall"] &&
         JBSSpawnTool(@"/usr/bin/killall", @"SpringBoard")) return;
     if (JBSSpawnTool(@"/bin/killall", @"SpringBoard")) return;
-    JBSQuickLog(@"注销：killall 起不来，回退自杀（SpringBoard 会被 launchd 拉起）");
-    kill(getpid(), SIGKILL);
+    /* killall 全都起不来：先退插件级软重载，至少"按了注销有反应"；
+     * 黑幕已经在 JBSSetupReloadMask 里铺上了，软重载会自己淡出。 */
+    JBSQuickLog(@"注销：killall 起不来，回退软重载");
+    JBSSoftReloadNow();
 }
 
 static void JBSLdRestartNow(void) {
@@ -302,18 +304,18 @@ static void JBSLdRestartNow(void) {
     JBSKillSpringBoardNow();
 }
 
-/* 注销总入口。RespringMode：0 软重载（默认，不退出进程）
- * 1 killall SpringBoard（跟 CCRespring 同款，真注销）
- * 2 ldrestart（用户空间整体重启，最彻底也最慢） */
+/* 注销总入口。RespringMode：0 彻底注销（killall SpringBoard，默认）
+ * 1 ldrestart（用户空间整体重启，最彻底也最慢）
+ * 「软重载」已经从选项里去掉，只留作 killall 起不来时的兜底，
+ * 保证按了注销不会什么都不发生。 */
 void JBSRespringNow(void) {
     NSInteger mode = JBSQuickPrefInt(@"RespringMode", 0);
-    if (mode <= 0) { JBSSoftReloadNow(); return; }
     JBSQuickLog(@"注销：开始（方式=%ld）", (long)mode);
     [[JBSQuickController shared] dismissRing];
     JBSSetupReloadMask();
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.40 * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        if (mode == 2) JBSLdRestartNow();
+        if (mode == 1) JBSLdRestartNow();
         else JBSKillSpringBoardNow();
     });
 }
