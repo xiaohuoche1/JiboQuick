@@ -640,28 +640,6 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>扫一扫 / 付款码 用哪个 App</string>
-			<key>footerText</key>
-			<string>扫一扫可以选微信或支付宝打头，另一个留作兜底。付款码只能用支付宝：微信从 8.0.8x 起不再开放付款码深链，任何方式都只会把微信打开到首页。乘车码也只有支付宝。</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>扫一扫优先用微信（关掉=优先支付宝）</string>
-			<key>key</key>
-			<string>ScanWeixinFirst</string>
-			<key>default</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
 			<string>剪贴板历史</string>
 			<key>footerText</key>
 			<string>只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。</string>

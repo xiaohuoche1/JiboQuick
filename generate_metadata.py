@@ -162,12 +162,6 @@ ROOT_ITEMS = [
      'placeholder': 'App 名字 / com.xxx.yyy / https://…',
      'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
 
-    {'cell': 'PSGroupCell', 'label': '扫一扫 / 付款码 用哪个 App',
-     'footerText': '扫一扫可以选微信或支付宝打头，另一个留作兜底。'
-                   '付款码只能用支付宝：微信从 8.0.8x 起不再开放付款码深链，'
-                   '任何方式都只会把微信打开到首页。乘车码也只有支付宝。'},
-    b({'label': '扫一扫优先用微信（关掉=优先支付宝）', 'key': 'ScanWeixinFirst', 'default': True}),
-
     {'cell': 'PSGroupCell', 'label': '剪贴板历史',
      'footerText': '只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、'
                    '验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。'},

@@ -161,7 +161,6 @@ void JBSQuickSeedDefaults(void) {
         {"RingItemDiameter",   @46},
         {"RevealThreshold",    @28},
         {"ActionScan",         @YES},
-        {"ScanWeixinFirst",    @YES},   /* 扫一扫默认微信打头 */
         {"ActionPay",          @YES},
         {"ActionTransit",      @YES},
         {"ActionClipboard",    @YES},

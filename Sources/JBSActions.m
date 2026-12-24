@@ -1433,10 +1433,11 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                              @"alipayqr://platformapi/startapp?saId=10000007"];
         /* 点 = 微信扫一扫，长按 = 支付宝扫一扫。两边各留对方的前置，
          * 主通道打不开时由 JBSRunQuickAction 内部顺着同一份列表兜底。 */
-        BOOL wxFirst = JBSQuickPrefBool(@"ScanWeixinFirst", YES);
+        /* 点 = 微信扫一扫，长按 = 支付宝扫一扫。写死不跟随任何开关：
+         * 用户明确要求"默认微信、长按支付宝"，设置里那组选择项已删。 */
         JBSQuickAction *scan = JBSMakeURL(@"scan", @"扫一扫", @"qrcode.viewfinder",
-                                          wxFirst ? wxScan : aliScan, NO);
-        scan.altSchemes = wxFirst ? aliScan : wxScan;
+                                          wxScan, NO);
+        scan.altSchemes = aliScan;
         scan.fallback = @"扫";
         [out addObject:scan];
     }
