@@ -277,7 +277,6 @@ static void JBSNoticeTryShow(int tries) {
     /* 画出来了才记"已弹过"，之后不再打扰。 */
     CFPreferencesSetAppValue(CFSTR("SponsorNoticeShown"), kCFBooleanTrue,
                              (__bridge CFStringRef)kJBSNoticePrefDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSNoticePrefDomain);
 }
 
 void JBSShowSponsorNoticeIfNeeded(void) {

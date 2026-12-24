@@ -28,7 +28,8 @@ BOOL JBSQuickPrefBool(NSString *key, BOOL fallback) {
 
 NSString *JBSQuickPrefString(NSString *key, NSString *fallback) {
     if (!key.length) return fallback;
-    CFPreferencesAppSynchronize(CFSTR("com.jiboteng.quick"));
+    /* 不再先 Synchronize：那是一次同步落盘 IPC，SpringBoard 主线程上每次读
+     * 都要等 cfprefsd 刷盘。CopyAppValue 读到的本来就是 cfprefsd 里的最新值。 */
     id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
                                                            CFSTR("com.jiboteng.quick"));
     if ([v isKindOfClass:NSString.class]) return v;
@@ -52,7 +53,9 @@ void JBSQuickSetPref(NSString *key, id value) {
         CFPreferencesSetAppValue((__bridge CFStringRef)key, NULL,
                                  (__bridge CFStringRef)kJBSQuickDomain);
     }
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSQuickDomain);
+    /* 这里原来还有一次 CFPreferencesAppSynchronize：拖一下短柄、拨一个开关都要
+     * 同步等 cfprefsd 落盘，主线程被按住。SetAppValue 之后值已在 cfprefsd 里，
+     * 落盘交给它自己合并，跨进程读也立刻是新值。 */
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          (__bridge CFStringRef)kJBSQuickPrefsChanged,
                                          NULL, NULL, true);

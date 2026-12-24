@@ -46,18 +46,38 @@ static UIResponder *JBSFindFirstResponder(UIView *view) {
 static UIWindow *JBSKeyWindow(void) {
     UIApplication *app = UIApplication.sharedApplication;
     if (!app) return nil;
+    /* 面板收起后那一两帧，App 的 scene 可能还停在 Inactive，
+     * 以前这里只认 ForegroundActive，于是永远返回 nil —— 粘贴必失败。 */
     for (UIScene *s in app.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
-        if (s.activationState != UISceneActivationStateForegroundActive) continue;
+        if (s.activationState != UISceneActivationStateForegroundActive &&
+            s.activationState != UISceneActivationStateForegroundInactive) continue;
         for (UIWindow *w in ((UIWindowScene *)s).windows) {
             if (w.isKeyWindow) return w;
         }
     }
-    /* 兜底：某些 App 在这一瞬间没有 isKeyWindow（比如自定义窗口体系） */
     for (UIWindow *w in app.windows) {
         if (w.isKeyWindow) return w;
     }
+    /* 最后：优先带输入框的窗口，别再随便挑第一个（那可能是键盘/浮层窗） */
+    for (UIWindow *w in app.windows) {
+        if (!w.hidden && w.alpha > 0.01) return w;
+    }
     return app.windows.firstObject;
+}
+
+/* 找第一响应者：先 key window，找不到就把所有窗口都翻一遍。
+ * 有的 App 把编辑框放在非 key 的自建窗口里（悬浮输入条之类）。 */
+static UIResponder *JBSFindTypingResponder(void) {
+    UIWindow *key = JBSKeyWindow();
+    UIResponder *fr = key ? JBSFindFirstResponder(key) : nil;
+    if (fr) return fr;
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (w == key) continue;
+        UIResponder *r = JBSFindFirstResponder(w);
+        if (r) return r;
+    }
+    return nil;
 }
 
 /* 取剪贴板文本。
@@ -82,31 +102,38 @@ static NSString *JBSPasteboardText(void) {
     }
 }
 
-static void JBSPasteNow(void) {
+static void JBSPasteNow(int attempt) {
     if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ JBSPasteNow(); });
+        dispatch_async(dispatch_get_main_queue(), ^{ JBSPasteNow(attempt); });
         return;
     }
+
+    UIApplication *app = UIApplication.sharedApplication;
+    /* App 还没回到前台就先等：这时候硬插文本会插进一个不可见的视图，
+     * 用户回来发现输入框里多了东西但光标位置是乱的。最多重试 4 次 ≈ 1 秒。 */
+    if (app && app.applicationState != UIApplicationStateActive && attempt < 4) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ JBSPasteNow(attempt + 1); });
+        return;
+    }
+
     NSString *text = JBSPasteboardText();
     if (!text.length) {
         JBSAppPost(kJBSPasteNone);
         return;
     }
 
-    UIWindow *key = JBSKeyWindow();
-    UIResponder *fr = key ? JBSFindFirstResponder(key) : nil;
-
-    /* 1) 响应链上标准粘贴命令：UITextField / UITextView / WKContentView 都吃这条，
-     *    而且会走系统自己的撤销栈，比硬塞文本更规矩。 */
-    if (fr && [fr canPerformAction:@selector(paste:) withSender:nil]) {
-        @try {
-            ((void (*)(id, SEL, id))objc_msgSend)(fr, @selector(paste:), nil);
-            JBSAppPost(kJBSPasteDone);
-            return;
-        } @catch (id e) { }
+    UIResponder *fr = JBSFindTypingResponder();
+    if (!fr && attempt < 4) {
+        /* 键盘/输入框还在回来的路上，等一下再找 */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ JBSPasteNow(attempt + 1); });
+        return;
     }
 
-    /* 2) 直接 insertText:（等同键盘输入）。WebView 之类不认 paste: 的走这条。 */
+    /* 1) 直接 insertText:（等同键盘输入）。
+     *    这条不经过系统粘贴授权，iOS 16 上不会弹"允许粘贴"确认框 ——
+     *    以前把 paste: 放在第一位，用户看到的是授权弹窗或者干脆没反应。 */
     if (fr && [fr respondsToSelector:@selector(insertText:)]) {
         @try {
             ((void (*)(id, SEL, id))objc_msgSend)(fr, @selector(insertText:), text);
@@ -115,8 +142,16 @@ static void JBSPasteNow(void) {
         } @catch (id e) { }
     }
 
-    /* 3) 最后一招：让整个 App 走一遍 paste: 响应链（有的第三方输入框不在 key window 下）。 */
-    UIApplication *app = UIApplication.sharedApplication;
+    /* 2) 响应链上的标准粘贴命令：WebView / 某些第三方输入框只吃这条。 */
+    if (fr && [fr canPerformAction:@selector(paste:) withSender:nil]) {
+        @try {
+            ((void (*)(id, SEL, id))objc_msgSend)(fr, @selector(paste:), nil);
+            JBSAppPost(kJBSPasteDone);
+            return;
+        } @catch (id e) { }
+    }
+
+    /* 3) 最后一招：让整个 App 走一遍 paste: 响应链。 */
     if (app) {
         @try {
             BOOL ok = ((BOOL (*)(id, SEL, SEL, id, id, id))objc_msgSend)(
@@ -136,7 +171,7 @@ static void JBSPasteNotifyCallback(CFNotificationCenterRef center, void *observe
                                    CFStringRef name, const void *object,
                                    CFDictionaryRef userInfo) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        JBSPasteNow();
+        JBSPasteNow(0);
     });
 }
 

@@ -8,6 +8,16 @@ void JBSToastShow(NSString *text);
 /* 前台 App 的 bundle id（和主控制器里那份同一套取法）。
  * SpringBoard 的 UIApplication 上有 _accessibilityFrontMostApplication，
  * 返回当前真正在前面的 SBApplication，不需要 entitlement。 */
+/* App 侧（JiboPaste）处理完会回 post paste.done / paste.none。
+ * 用它判断"这次自动粘贴到底成没成"：没回音就提示用户长按粘贴，
+ * 而不是让人对着屏幕等一个永远不来的效果。 */
+static volatile int gJBSPasteAck = 0;   /* 0 等待 / 1 成功 / 2 没找到输入框 */
+static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
+                            const void *obj, CFDictionaryRef info) {
+    NSString *name = (__bridge NSString *)n;
+    gJBSPasteAck = [name hasSuffix:@"paste.done"] ? 1 : 2;
+}
+
 static NSString *JBSClipFrontBundleId(void) {
     UIApplication *app = UIApplication.sharedApplication;
     SEL sel = NSSelectorFromString(@"_accessibilityFrontMostApplication");
@@ -240,9 +250,39 @@ forControlEvents:UIControlEventTouchUpInside];
 
     if (hasApp) {
         JBSQuickLog(@"剪贴板：粘贴到 %@ id=%lld", front, e.entryId);
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             CFSTR("com.jiboteng.quick/paste"),
-                                             NULL, NULL, true);
+        static dispatch_once_t onceAck;
+        dispatch_once(&onceAck, ^{
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+                JBSClipPasteAck, CFSTR("com.jiboteng.quick/paste.done"), NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately);
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+                JBSClipPasteAck, CFSTR("com.jiboteng.quick/paste.none"), NULL,
+                CFNotificationSuspensionBehaviorDeliverImmediately);
+        });
+        gJBSPasteAck = 0;
+
+        /* 关键时序：面板刚收起的这一帧，App 还在往前台切，
+         * 它的 key window / 第一响应者都还没恢复。以前是紧接着同步 post，
+         * 到了 App 那边一律拿不到输入框 —— 表现就是"点了没反应"。
+         * 这里等 0.35s 让 App 回来再发。 */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                 CFSTR("com.jiboteng.quick/paste"),
+                                                 NULL, NULL, true);
+        });
+
+        /* 2 秒还没有回音（App 侧 dylib 没注入 / App 没重启过）就明确告诉用户。 */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (gJBSPasteAck == 1) return;
+            if (gJBSPasteAck == 2) {
+                JBSToastShow(@"没找到输入框，已复制到剪贴板");
+                return;
+            }
+            JBSToastShow(@"已复制到剪贴板，请长按粘贴");
+            JBSQuickLog(@"剪贴板：粘贴无回音（App 侧未加载？）");
+        });
     } else {
         /* 桌面/设置页没有输入框，粘贴无处可去，明确告诉用户已在剪贴板里 */
         JBSToastShow(@"已复制到剪贴板");

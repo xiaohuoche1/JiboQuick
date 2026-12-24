@@ -77,11 +77,45 @@ static UIColor *JBSPanelAccent(void);
 /* 面板是独立进程：绝不能调用 JBSQuickPrefBool 这类只编进 SpringBoard
  * dylib 的函数。1.1.4 就栽在这——Preferences dlopen 报
  * symbol not found in flat namespace '_JBSQuickPrefBool'，设置页直接打不开。 */
-static BOOL JBSPanelPrefBool(NSString *key, BOOL fallback) {
+/* 设置页偏好读取：整域快照 + 0.4 秒缓存。
+ *
+ * 为什么必须这么改：以前每个读点都是"先 CFPreferencesAppSynchronize 再拷一个键"，
+ * 前者是同步落盘 IPC。一屏 39 行、每行读 1~2 个键，一次 reload 就是几十次同步
+ * IPC 压在主线程；cfprefsd 正被别的插件占着时，输完激活码点"解锁"整页冻住
+ * 好几秒就是这么来的。现在一次 CopyMultiple 拿全量、缓存 0.4 秒，
+ * 写操作同步更新缓存，reload 一屏最多一次 IPC。 */
+static NSMutableDictionary *gJBSPrefCache = nil;
+static NSTimeInterval gJBSPrefCacheAt = 0;
+
+static id JBSPrefValue(NSString *key, id fallback) {
     if (!key.length) return fallback;
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
-    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
-                                                            (__bridge CFStringRef)kDomain);
+    NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
+    if (!gJBSPrefCache || now - gJBSPrefCacheAt > 0.4) {
+        CFDictionaryRef d = CFPreferencesCopyMultiple(NULL, (__bridge CFStringRef)kDomain,
+                                                      kCFPreferencesCurrentUser,
+                                                      kCFPreferencesAnyHost);
+        gJBSPrefCache = d ? [(__bridge_transfer NSDictionary *)d mutableCopy]
+                          : [NSMutableDictionary new];
+        gJBSPrefCacheAt = now;
+    }
+    id v = gJBSPrefCache[key];
+    return v ?: fallback;
+}
+
+static void JBSPrefStore(NSString *key, id value) {
+    if (!key.length) return;
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)value,
+                             (__bridge CFStringRef)kDomain);
+    if (gJBSPrefCache) {
+        if (value) gJBSPrefCache[key] = value;
+        else [gJBSPrefCache removeObjectForKey:key];
+    }
+    gJBSPrefCacheAt = NSDate.date.timeIntervalSinceReferenceDate;
+}
+
+static BOOL JBSPanelPrefBool(NSString *key, BOOL fallback) {
+    id v = JBSPrefValue(key, nil);
     return v ? [v boolValue] : fallback;
 }
 static NSString *const kLogPath = @"/var/mobile/Library/JiboQuick/quick.log";
@@ -136,7 +170,9 @@ __attribute__((constructor)) static void JBSPrefsInstallCrashLogger(void) {
 }
 
 static void JBSPostChanged(void) {
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    /* 这里以前还带一次 CFPreferencesAppSynchronize（同步落盘）。SetAppValue 之后
+     * cfprefsd 内存值已经是最新，SpringBoard 侧 CopyAppValue 立刻读得到，
+     * 落盘由 cfprefsd 自己合并 —— 每次拨开关都硬等落盘是没必要的卡顿源。 */
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          CFSTR("com.jiboteng.quick/preferences"),
                                          NULL, NULL, true);
@@ -674,9 +710,7 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
 static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
     NSArray<NSDictionary *> *cat = JBSActionCatalog();
     NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
-    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("ActionOrder"),
-                                                           (__bridge CFStringRef)kDomain);
+    id v = JBSPrefValue(@"ActionOrder", nil);
     NSString *order = [v isKindOfClass:NSString.class] ? v : @"";
     if (order.length) {
         for (NSString *raw in [order componentsSeparatedByString:@","]) {
@@ -1171,7 +1205,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.26";
+    if (!ver.length) ver = @"1.3.27";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1294,9 +1328,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             NSInteger v = JBSIntPref(info[@"key"], [info[@"steps"][1] integerValue]);
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld", (long)v];
         } else if ([it[@"action"] isEqualToString:@"editHideApps"]) {
-            CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
-            id hv = (__bridge_transfer id)CFPreferencesCopyAppValue(
-                CFSTR("HideInApps"), (__bridge CFStringRef)kDomain);
+            id hv = JBSPrefValue(@"HideInApps", nil);
             NSString *hs = [hv isKindOfClass:NSString.class] ? hv : @"";
             cell.detailTextLabel.text = hs.length > 18
                 ? [[hs substringToIndex:18] stringByAppendingString:@"…"]
@@ -1315,9 +1347,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 - (void)jbsSwitchChanged:(UISwitch *)sw {
     NSString *key = objc_getAssociatedObject(sw, "jbs_key");
     if (!key.length) return;
-    CFPreferencesSetAppValue((__bridge CFStringRef)key,
-                             (__bridge CFPropertyListRef)(sw.isOn ? @YES : @NO),
-                             (__bridge CFStringRef)kDomain);
+    JBSPrefStore(key, sw.isOn ? @YES : @NO);
     JBSPostChanged();
     JBSPrefsLog(@"开关 %@ = %d", key, sw.isOn);
 }
@@ -1353,9 +1383,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 #pragma mark - 档位按钮（滑杆在此 Preferences 里拖不动，改成点一下切档）
 
 static NSInteger JBSIntPref(NSString *key, NSInteger fallback) {
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
-    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
-                                                            (__bridge CFStringRef)kDomain);
+    id v = JBSPrefValue(key, nil);
     if ([v respondsToSelector:@selector(integerValue)]) return [v integerValue];
     return fallback;
 }
@@ -1569,9 +1597,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 
 - (void)jbsImpl_editHideApps:(id)sender {
     NSString *cur = @"";
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
-    id v = (__bridge_transfer id)CFPreferencesCopyAppValue(CFSTR("HideInApps"),
-                                                           (__bridge CFStringRef)kDomain);
+    id v = JBSPrefValue(@"HideInApps", nil);
     if ([v isKindOfClass:NSString.class]) cur = v;
 
     NSMutableSet<NSString *> *selected = [NSMutableSet set];
@@ -1633,8 +1659,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
             UITableViewCell *cell = [tv cellForRowAtIndexPath:
                                      [NSIndexPath indexPathForRow:r inSection:s]];
             if (!cell) return;
-            id hv = (__bridge_transfer id)CFPreferencesCopyAppValue(
-                CFSTR("HideInApps"), (__bridge CFStringRef)kDomain);
+            id hv = JBSPrefValue(@"HideInApps", nil);
             NSString *hs = [hv isKindOfClass:NSString.class] ? hv : @"";
             cell.detailTextLabel.text = hs.length > 18
                 ? [[hs substringToIndex:18] stringByAppendingString:@"…"]
@@ -1972,17 +1997,13 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 - (id)readPreferenceValue:(id)specifier {
     NSString *key = [specifier propertyForKey:@"key"];
     if (!key.length) return [specifier propertyForKey:@"default"];
-    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
-                                                           (__bridge CFStringRef)kDomain);
-    return v ?: [specifier propertyForKey:@"default"];
+    return JBSPrefValue(key, [specifier propertyForKey:@"default"]);
 }
 
 - (void)setPreferenceValue:(id)value specifier:(id)specifier {
     NSString *key = [specifier propertyForKey:@"key"];
     if (!key.length) return;
-    CFPreferencesSetAppValue((__bridge CFStringRef)key,
-                             (__bridge CFPropertyListRef)value,
-                             (__bridge CFStringRef)kDomain);
+    JBSPrefStore(key, value);
     JBSPostChanged();
 }
 

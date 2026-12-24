@@ -32,7 +32,10 @@ void JBSLicenseSetUnlocked(BOOL on) {
      * 代价：SpringBoard 侧要等下次冷启/respring 才读到新值 —— 本来就要 respring。 */
     gJBSLicenseCached = on;
     gJBSLicenseLoaded = YES;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        /* 再等 1.2 秒才碰 cfprefsd：点"解锁"这一瞬间键盘正在收、卡片正在拆，
+         * 这时候再去同步写盘，主线程那几帧就被拖住了。 */
         CFPreferencesSetAppValue((__bridge CFStringRef)kJBSLicenseKey,
                                  on ? kCFBooleanTrue : kCFBooleanFalse,
                                  (__bridge CFStringRef)kJBSLicenseDomain);
