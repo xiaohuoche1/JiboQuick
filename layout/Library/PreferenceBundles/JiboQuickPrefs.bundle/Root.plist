@@ -358,6 +358,22 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>注销怎么走</string>
+			<key>footerText</key>
+			<string>软重载：铺一层黑幕把插件从头载入，不杀进程，1 秒回来，最稳。彻底注销：跟 CCRespring 一样起 killall SpringBoard，桌面真重启（App 全断，3–8 秒回桌面）。ldrestart：用户空间整体重启，最彻底也最慢（10–25 秒）。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>注销方式</string>
+			<key>action</key>
+			<string>pickRespringMode</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>自定义槽位</string>
 			<key>footerText</key>
 			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一 / 自定义二」。</string>

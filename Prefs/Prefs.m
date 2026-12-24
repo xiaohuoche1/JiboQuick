@@ -84,6 +84,17 @@ static NSString *JBSPanelThemeName(NSInteger i) {
     return n[(NSUInteger)i];
 }
 
+/* 注销方式：0 软重载（默认）/ 1 killall SpringBoard（CCRespring 同款）/ 2 ldrestart */
+static NSArray<NSString *> *JBSRespringModeNames(void) {
+    return @[@"软重载 · 不重启桌面", @"彻底注销 · 重启桌面", @"ldrestart · 用户空间重启"];
+}
+
+static NSString *JBSRespringModeName(NSInteger i) {
+    NSArray<NSString *> *n = JBSRespringModeNames();
+    if (i < 0 || i >= (NSInteger)n.count) return n[0];
+    return n[(NSUInteger)i];
+}
+
 static NSArray<NSString *> *JBSHandleColorNames(void);
 static UIColor *JBSHandleColorSwatch(NSInteger i);
 static UIColor *JBSPanelAccent(void);
@@ -1207,6 +1218,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"pickHandleColor": @"paintpalette.fill",
             @"pickPanelTheme": @"square.grid.2x2.fill",
             @"pickCustom1App": @"square.grid.2x2",
+            @"pickRespringMode": @"arrow.clockwise.circle",
             @"pickCustom2App": @"square.grid.2x2",
             @"editHideApps": @"eye.slash",
             @"cycleItemDiameter": @"rectangle.compress.vertical",
@@ -1297,7 +1309,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.42";
+    if (!ver.length) ver = @"1.3.43";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1450,6 +1462,8 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             NSInteger ci = JBSIntPref(@"HandleColorIndex", 0);
             NSArray<NSString *> *cn = JBSHandleColorNames();
             if (ci >= 0 && ci < (NSInteger)cn.count) cell.detailTextLabel.text = cn[(NSUInteger)ci];
+        } else if ([it[@"action"] isEqualToString:@"pickRespringMode"]) {
+            cell.detailTextLabel.text = JBSRespringModeName(JBSIntPref(@"RespringMode", 0));
         } else if ([it[@"action"] isEqualToString:@"pickPanelTheme"]) {
             cell.detailTextLabel.text = JBSPanelThemeName(JBSIntPref(@"PanelTheme", 0));
         }
@@ -2528,6 +2542,84 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 
 
 #pragma mark - 异常保护包装
+
+/* 注销方式：三选一，选完立刻生效（桌面侧下次点「注销」就按这个走）。 */
+- (void)jbsImpl_pickRespringMode:(id)sender {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, y = pad;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 22)];
+    t.text = @"注销方式";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 26;
+
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
+    sub.text = @"面板里点「注销」时按这个走";
+    sub.font = [UIFont systemFontOfSize:12];
+    sub.textColor = UIColor.secondaryLabelColor;
+    sub.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:sub];
+    y += 24;
+
+    NSInteger cur = JBSIntPref(@"RespringMode", 0);
+    CGFloat rowH = 44;
+    NSArray<NSString *> *names = JBSRespringModeNames();
+    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(pad, y + i * rowH, cw - pad * 2, rowH - 4);
+        b.tag = i;
+        b.backgroundColor = (i == cur) ? [UIColor tertiarySystemFillColor] : UIColor.clearColor;
+        b.layer.cornerRadius = 9;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+        [b setTitle:JBSRespringModeName(i) forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:15
+                                             weight:(i == cur) ? UIFontWeightSemibold
+                                                               : UIFontWeightRegular];
+        if (i == cur) {
+            UIImageView *tick = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"checkmark"]];
+            tick.tintColor = UIColor.systemBlueColor;
+            tick.frame = CGRectMake(b.bounds.size.width - 30, (b.bounds.size.height - 18) / 2, 18, 18);
+            tick.userInteractionEnabled = NO;
+            [b addSubview:tick];
+        }
+        [b addTarget:self action:@selector(jbsRespringModePicked:)
+    forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:b];
+    }
+    y += rowH * names.count + 6;
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
+    [close setTitle:@"取消" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(jbsDismissOverlay)
+    forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    JBSCardFinish(card, y + 44);
+}
+
+- (void)jbsRespringModePicked:(UIButton *)sender {
+    NSInteger idx = sender.tag;
+    JBSSetIntPref(@"RespringMode", idx);
+    JBSPostChanged();
+    JBSPrefsLog(@"注销方式 → %ld（%@）", (long)idx, JBSRespringModeName(idx));
+    JBSCloseOverlay();
+    if (gJBSTable) [gJBSTable reloadData];
+    message(self, [NSString stringWithFormat:@"注销方式已设为「%@」。", JBSRespringModeName(idx)]);
+}
+
+- (void)pickRespringMode:(id)sender {
+    @try { [self jbsImpl_pickRespringMode:sender]; }
+    @catch (NSException *e) { JBSPrefsLog(@"注销方式面板抛异常：%@ %@", e.name, e.reason); }
+}
 
 - (void)pickCustom1App:(id)sender {
     @try { [self jbsImpl_pickCustomAppForIndex:1]; }

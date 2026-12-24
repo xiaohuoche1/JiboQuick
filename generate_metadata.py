@@ -103,6 +103,12 @@ ROOT_ITEMS = [
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
     b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
+    {'cell': 'PSGroupCell', 'label': '注销怎么走',
+     'footerText': '软重载：铺一层黑幕把插件从头载入，不杀进程，1 秒回来，最稳。'
+                   '彻底注销：跟 CCRespring 一样起 killall SpringBoard，'
+                   '桌面真重启（App 全断，3–8 秒回桌面）。'
+                   'ldrestart：用户空间整体重启，最彻底也最慢（10–25 秒）。'},
+    {'cell': 'PSButtonCell', 'label': '注销方式', 'action': 'pickRespringMode'},
 
     {'cell': 'PSGroupCell', 'label': '自定义槽位',
      'footerText': '面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），'

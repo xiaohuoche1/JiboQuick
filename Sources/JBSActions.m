@@ -9,10 +9,16 @@ void JBSToastShow(NSString *text);
 #include <mach-o/dyld.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <spawn.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <signal.h>
 #import "JBSQuick.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
+
+extern char **environ;
 
 #pragma mark - scheme 探测
 
@@ -184,11 +190,9 @@ static void JBSTeardownReloadMask(void) {
     }];
 }
 
-static void JBSSoftReloadNow(void) {
-    JBSQuickLog(@"注销：开始（软注销，进程不退出）");
-    [[JBSQuickController shared] dismissRing];
-
-    /* 1) 黑幕 + 转圈：让"注销"这件事看得见，也盖住短柄重建的那一帧。 */
+/* 黑幕 + 转圈：让"注销"这件事看得见，也盖住短柄重建/进程重启的那一帧。
+ * 软注销、killall、ldrestart 三种方式共用这一层。 */
+static void JBSSetupReloadMask(void) {
     if (!gJBSReloadMask) {
         UIWindowScene *scene = JBSActiveWindowScene();
         if (scene) {
@@ -220,6 +224,14 @@ static void JBSSoftReloadNow(void) {
             JBSQuickLog(@"注销：没拿到 windowScene，跳过黑幕");
         }
     }
+}
+
+static void JBSSoftReloadNow(void) {
+    JBSQuickLog(@"注销：开始（软注销，进程不退出）");
+    [[JBSQuickController shared] dismissRing];
+
+    /* 1) 黑幕 + 转圈。 */
+    JBSSetupReloadMask();
 
     /* 2) 黑幕挡住的那半秒里重载插件本体。 */
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
@@ -233,6 +245,76 @@ static void JBSSoftReloadNow(void) {
         JBSTeardownReloadMask();
         JBSHapticNotify(YES);
         JBSQuickLog(@"注销：完成，黑幕已淡出");
+    });
+}
+
+#pragma mark - 注销方式
+
+/* 隐根设备上工具在 jbroot 里，普通越狱就在根上。
+ * libroothide 导出 jbroot()，用它把系统路径翻进 jbroot；翻不到就用原路径。 */
+static NSString *JBSJailbreakPath(NSString *p) {
+    typedef const char *(*JBRootFn)(const char *);
+    JBRootFn fn = (JBRootFn)dlsym(RTLD_DEFAULT, "jbroot");
+    if (!fn) return p;
+    const char *r = NULL;
+    @try { r = fn(p.UTF8String); } @catch (id e) { r = NULL; }
+    if (!r) return p;
+    NSString *s = [NSString stringWithUTF8String:r];
+    return s.length ? s : p;
+}
+
+static BOOL JBSSpawnTool(NSString *path, NSString *arg1) {
+    if (!path.length || access(path.UTF8String, X_OK) != 0) return NO;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    const char *argv[3] = { path.UTF8String, NULL, NULL };
+    if (arg1.length) argv[1] = arg1.UTF8String;
+    pid_t pid = 0;
+    int rc = posix_spawn(&pid, path.UTF8String, &fa, NULL, (char *const *)argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    if (rc != 0) {
+        JBSQuickLog(@"注销：起 %@ 失败 rc=%d", path, rc);
+        return NO;
+    }
+    JBSQuickLog(@"注销：已起 %@ %@ pid=%d", path, arg1 ?: @"", (int)pid);
+    return YES;
+}
+
+/* 搬 CCRespring 的做法：posix_spawn 一个 killall SpringBoard 出去，
+ * SpringBoard 由 launchd 拉起，几秒后回到桌面（真注销，App 全断）。 */
+static void JBSKillSpringBoardNow(void) {
+    NSString *p = JBSJailbreakPath(@"/usr/bin/killall");
+    if (JBSSpawnTool(p, @"SpringBoard")) return;
+    if (![p isEqualToString:@"/usr/bin/killall"] &&
+        JBSSpawnTool(@"/usr/bin/killall", @"SpringBoard")) return;
+    if (JBSSpawnTool(@"/bin/killall", @"SpringBoard")) return;
+    JBSQuickLog(@"注销：killall 起不来，回退自杀（SpringBoard 会被 launchd 拉起）");
+    kill(getpid(), SIGKILL);
+}
+
+static void JBSLdRestartNow(void) {
+    NSString *p = JBSJailbreakPath(@"/usr/bin/ldrestart");
+    if (JBSSpawnTool(p, nil)) return;
+    if (![p isEqualToString:@"/usr/bin/ldrestart"] && JBSSpawnTool(@"/usr/bin/ldrestart", nil)) return;
+    JBSQuickLog(@"注销：没有 ldrestart，退回 killall SpringBoard");
+    JBSKillSpringBoardNow();
+}
+
+/* 注销总入口。RespringMode：0 软重载（默认，不退出进程）
+ * 1 killall SpringBoard（跟 CCRespring 同款，真注销）
+ * 2 ldrestart（用户空间整体重启，最彻底也最慢） */
+void JBSRespringNow(void) {
+    NSInteger mode = JBSQuickPrefInt(@"RespringMode", 0);
+    if (mode <= 0) { JBSSoftReloadNow(); return; }
+    JBSQuickLog(@"注销：开始（方式=%ld）", (long)mode);
+    [[JBSQuickController shared] dismissRing];
+    JBSSetupReloadMask();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.40 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (mode == 2) JBSLdRestartNow();
+        else JBSKillSpringBoardNow();
     });
 }
 
@@ -949,43 +1031,115 @@ NSString *JBSKnownBundleIdForName(NSString *target) {
     return JBSCachedBundleId(target);
 }
 
-/* App 真实图标：LSApplicationProxy 的 iconData 直接给 PNG，
- * 比自己翻 AppIcon60x60 那套 Asset Catalog 稳，也不用管 @2x/@3x。
+/* App 真实图标。以前只走 LSApplicationProxy 的 iconDataForVariant:，
+ * 真机上十有八九返回 nil（那条路依赖 MobileInstallation 的图标缓存，
+ * 插件进程里往往没热），结果自定义槽一直顶着 "定" 字。
+ * 现在三条路依次试，谁先给图用谁：
+ *   1) UIKit 私有的 +_applicationIconImageForBundleIdentifier:format:scale:（SpringBoard 里最灵）
+ *   2) LSApplicationProxy 的 iconDataForVariant:（变体 0/1/2 全试，参数是 int）
+ *   3) 打开 App 包，按 CFBundleIconFiles 直接读 AppIcon60x60@3x.png
  * 取到的图按 bundle id 缓存 —— 面板每次呼出都要建行，不能每次都读盘。 */
+static UIImage *JBSIconViaUIKitPrivate(NSString *bid) {
+    Class cls = [UIImage class];
+    SEL three = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+    if ([cls respondsToSelector:three]) {
+        for (unsigned int fmt = 2; fmt <= 5; fmt += 3) {
+            UIImage *u = nil;
+            @try {
+                u = ((id (*)(id, SEL, id, unsigned int, CGFloat))objc_msgSend)(cls, three, bid,
+                                                                            fmt, 3.0);
+            } @catch (id e) { u = nil; }
+            if ([u isKindOfClass:UIImage.class] && u.size.width > 1.0) return u;
+        }
+    }
+    SEL one = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:");
+    if ([cls respondsToSelector:one]) {
+        UIImage *u = nil;
+        @try { u = ((id (*)(id, SEL, id))objc_msgSend)(cls, one, bid); } @catch (id e) { u = nil; }
+        if ([u isKindOfClass:UIImage.class] && u.size.width > 1.0) return u;
+    }
+    return nil;
+}
+
+static UIImage *JBSIconViaProxyData(id proxy) {
+    SEL sel = NSSelectorFromString(@"iconDataForVariant:");
+    if (![proxy respondsToSelector:sel]) return nil;
+    for (int v = 0; v <= 2; v++) {
+        NSData *d = nil;
+        @try { d = ((id (*)(id, SEL, int))objc_msgSend)(proxy, sel, v); } @catch (id e) { d = nil; }
+        if (![d isKindOfClass:NSData.class] || !d.length) continue;
+        UIImage *u = [UIImage imageWithData:d];
+        if (u.size.width > 1.0) return u;
+    }
+    return nil;
+}
+
+static UIImage *JBSIconViaBundleFiles(id proxy) {
+    NSURL *bundleURL = nil;
+    @try { bundleURL = [proxy valueForKey:@"bundleURL"]; } @catch (id e) { bundleURL = nil; }
+    if (![bundleURL isKindOfClass:NSURL.class]) return nil;
+    NSBundle *b = [NSBundle bundleWithURL:bundleURL];
+    if (!b) return nil;
+
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    NSDictionary *icons = [b objectForInfoDictionaryKey:@"CFBundleIcons"];
+    id prim = [icons isKindOfClass:NSDictionary.class] ? icons[@"CFBundlePrimaryIcon"] : nil;
+    id files = [prim isKindOfClass:NSDictionary.class] ? prim[@"CFBundleIconFiles"] : nil;
+    if ([files isKindOfClass:NSArray.class]) {
+        for (id f in files) if ([f isKindOfClass:NSString.class] && [(NSString *)f length]) {
+            [names addObject:f];
+        }
+    }
+    [names addObject:@"AppIcon60x60"];
+
+    for (NSString *base in [names reverseObjectEnumerator]) {
+        for (NSString *suffix in @[@"@3x", @"@2x", @""]) {
+            NSString *file = [base stringByAppendingString:suffix];
+            NSString *path = [b pathForResource:file ofType:@"png"];
+            if (!path) {
+                NSString *p = [bundleURL.path stringByAppendingPathComponent:
+                               [file stringByAppendingString:@".png"]];
+                if ([[NSFileManager defaultManager] fileExistsAtPath:p]) path = p;
+            }
+            if (!path.length) continue;
+            UIImage *u = [UIImage imageWithContentsOfFile:path];
+            if (u.size.width > 1.0) return u;
+        }
+    }
+    return nil;
+}
+
 UIImage *JBSAppIconImage(NSString *bid) {
     if (!bid.length) return nil;
     static NSMutableDictionary<NSString *, UIImage *> *cache;
     static NSMutableSet<NSString *> *missed;
+    if (!cache) cache = [NSMutableDictionary dictionary];
     UIImage *hit = cache[bid];
     if (hit) return hit;
     if ([missed containsObject:bid]) return nil;
 
-    UIImage *img = nil;
+    UIImage *img = JBSIconViaUIKitPrivate(bid);
+
+    id proxy = nil;
     Class proxyCls = NSClassFromString(@"LSApplicationProxy");
+    if (!proxyCls) {
+        dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
+               RTLD_LAZY);
+        proxyCls = NSClassFromString(@"LSApplicationProxy");
+    }
     if (proxyCls) {
         SEL pf = NSSelectorFromString(@"applicationProxyForIdentifier:");
         if ([proxyCls respondsToSelector:pf]) {
-            id proxy = nil;
-            @try { proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, pf, bid); } @catch (id e) { proxy = nil; }
-            if (proxy) {
-                SEL one = NSSelectorFromString(@"iconDataForVariant:");
-                if ([proxy respondsToSelector:one]) {
-                    /* 0 和 2 是 iOS 里最常用的两个变体号，取到哪个算哪个 */
-                    for (unsigned int v = 0; v <= 2 && !img; v += 2) {
-                        NSData *d = nil;
-                        @try { d = ((id (*)(id, SEL, unsigned int))objc_msgSend)(proxy, one, v); }
-                        @catch (id e) { d = nil; }
-                        if ([d isKindOfClass:NSData.class] && d.length) img = [UIImage imageWithData:d];
-                    }
-                }
-            }
+            @try { proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, pf, bid); }
+            @catch (id e) { proxy = nil; }
         }
     }
+    if (!img && proxy) img = JBSIconViaProxyData(proxy);
+    if (!img && proxy) img = JBSIconViaBundleFiles(proxy);
 
-    if (!cache) cache = [NSMutableDictionary dictionary];
-    if (!missed) missed = [NSMutableSet set];
     if (img) cache[bid] = img;
     else [missed addObject:bid];
+    JBSQuickLog(@"自定义槽图标：%@ -> %@", bid, img ? @"取到" : @"没取到");
     return img;
 }
 
@@ -1306,7 +1460,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                            symbol:@"arrow.triangle.2.circlepath"];
         rs.fallback = @"注";
         /* 点一下就注销，不弹确认：这个动作本身不破坏数据，误点最多等 1 秒。 */
-        rs.handler = ^{ JBSSoftReloadNow(); };
+        rs.handler = ^{ JBSRespringNow(); };
         [out addObject:rs];
     }
 

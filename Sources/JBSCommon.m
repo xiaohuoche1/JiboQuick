@@ -177,6 +177,7 @@ void JBSQuickSeedDefaults(void) {
         {"HapticEnabled", @YES},
         {"PanelCentered", @NO},
         {"PanelTheme", @0},
+        {"RespringMode", @0},
         {"ActionRespring", @NO},
         {"ActionCustom1", @NO},
         {"ActionCustom2", @NO},
