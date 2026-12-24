@@ -1414,7 +1414,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.69";
+    if (!ver.length) ver = @"1.3.70";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2936,6 +2936,32 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         [self jbsImpl_joinQQGroup:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 joinQQGroup 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+/* 配置导入导出：真正干活的是 jbsImpl_copyConfig: / jbsImpl_importConfig:，
+ * 但点击分发找的是「action + ":"」这个名字（copyConfig: / importConfig:）。
+ * 1.3.69 之前的日志就是「没有实现 -importConfig:（按钮没接上）」——
+ * 少写的这两层包装，两行都没接上，不是配置功能本身的问题。 */
+- (void)copyConfig:(id)sender {
+    JBSPrefsLog(@"动作 copyConfig 开始");
+    @try {
+        [self jbsImpl_copyConfig:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 copyConfig 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+- (void)importConfig:(id)sender {
+    JBSPrefsLog(@"动作 importConfig 开始");
+    @try {
+        [self jbsImpl_importConfig:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 importConfig 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }

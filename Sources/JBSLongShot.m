@@ -19,6 +19,8 @@
 #import <ReplayKit/ReplayKit.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <dlfcn.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 
 extern void JBSToastShow(NSString *text);
 
@@ -181,51 +183,119 @@ static CGImageRef JBSCopyCGImageFromPixelBuffer(CVPixelBufferRef pb) {
     return img;
 }
 
-/* 兜底抓屏：CARenderServerRenderDisplay。
- * ReplayKit 采集在有些机型/系统上被 replayd 拒掉（-5803），这时只剩
- * "直接问渲染服务器要一帧"这条路 —— 它不经过取证服务，也不依赖 entitlement。 */
-static CGImageRef JBSCARenderScreen(void) {
-    static void *renderFn = NULL;
+/* 抓屏：CARenderServerRenderDisplay。
+ *
+ * 1.3.68 之前的调用缺了签名里最后两个 int（x, y），也没拿真正的 server port：
+ *   void CARenderServerRenderDisplay(mach_port_t server, CFStringRef name,
+ *                                    IOSurfaceRef surface, int x, int y);
+ * 参数错位时它照样返回，但 surface 里什么都没有 —— 表现就是"抓屏不报错、
+ * 拼出来 0 px"。这里按真实签名补齐，并把每一环的结果打出来，
+ * 下次看日志就能确定卡在哪一环，不用再猜。
+ *
+ * 它不经过 ReplayKit 的取证服务，也不依赖 entitlement，是 SpringBoard 里
+ * 唯一还能拿到"前台 App 合成画面"的同步取图口。 */
+static void *JBSCARenderFn(void) {
+    static void *fn = NULL;
     static BOOL tried = NO;
     if (!tried) {
         tried = YES;
-        renderFn = dlsym(RTLD_DEFAULT, "CARenderServerRenderDisplay");
+        fn = dlsym(RTLD_DEFAULT, "CARenderServerRenderDisplay");
+        if (!fn) {
+            JBSQuickLog(@"长截图：找不到 CARenderServerRenderDisplay");
+            return NULL;
+        }
     }
+    return fn;
+}
+
+static uint32_t JBSCARenderPort(void) {
+    static uint32_t port = 0;
+    static BOOL tried = NO;
+    if (tried) return port;
+    tried = YES;
+    void *pf = dlsym(RTLD_DEFAULT, "CARenderServerGetServerPort");
+    if (pf) {
+        port = ((uint32_t (*)(void *))pf)(NULL);
+    }
+    return port;
+}
+
+/* 采样平均亮度，用来识别"取到一张全黑图"——全黑说明这一帧是空的，
+ * 不能当有效帧拼进去，否则用户拿到的长图开头就是一条黑边。 */
+static int JBSCImageMeanLuma(CGImageRef img) {
+    if (!img) return -1;
+    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
+    if (w < 8 || h < 8) return -1;
+    uint8_t buf[16 * 16];
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(buf, 16, 16, 8, 16, gray, kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if (!ctx) return -1;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 16, 16), img);
+    CGContextRelease(ctx);
+    int sum = 0;
+    for (int i = 0; i < 256; i++) sum += buf[i];
+    return sum / 256;
+}
+
+static CGImageRef JBSCARenderScreen(void) {
+    void *renderFn = JBSCARenderFn();
     if (!renderFn) return NULL;
     CGSize pt = UIScreen.mainScreen.bounds.size;
     CGFloat scale = UIScreen.mainScreen.scale > 0 ? UIScreen.mainScreen.scale : 3.0;
     size_t w = (size_t)lround(pt.width * scale);
     size_t h = (size_t)lround(pt.height * scale);
-    if (w < 16 || h < 16) return NULL;
+    if (w < 16 || h < 16) {
+        JBSQuickLog(@"长截图：抓屏拿不到屏幕尺寸（%.0fx%.0f pt @%.1fx）", pt.width, pt.height, scale);
+        return NULL;
+    }
     NSDictionary *attrs = @{(__bridge NSString *)kIOSurfaceWidth: @(w),
                             (__bridge NSString *)kIOSurfaceHeight: @(h),
                             (__bridge NSString *)kIOSurfaceBytesPerElement: @4,
                             (__bridge NSString *)kIOSurfacePixelFormat: @(0x42475241)};
     IOSurfaceRef surf = IOSurfaceCreate((__bridge CFDictionaryRef)attrs);
-    if (!surf) return NULL;
-    ((void (*)(uint32_t, CFStringRef, IOSurfaceRef))renderFn)(0, CFSTR("LCD"), surf);
-    IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL);
-    void *base = IOSurfaceGetBaseAddress(surf);
+    if (!surf) {
+        JBSQuickLog(@"长截图：抓屏 IOSurface 建不起来");
+        return NULL;
+    }
+    uint32_t port = JBSCARenderPort();
+    ((void (*)(uint32_t, CFStringRef, IOSurfaceRef, int, int))renderFn)(
+        port, CFSTR("LCD"), surf, 0, 0);
+
+    size_t sw = IOSurfaceGetWidth(surf), sh = IOSurfaceGetHeight(surf);
     size_t stride = IOSurfaceGetBytesPerRow(surf);
     CGImageRef img = NULL;
-    if (base && stride >= w * 4) {
-        size_t len = stride * h;
+    IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL);
+    void *base = IOSurfaceGetBaseAddress(surf);
+    if (base && sw >= 16 && sh >= 16 && stride >= sw * 4) {
+        size_t len = stride * sh;
         NSMutableData *d = [NSMutableData dataWithLength:len];
         if (d) {
             memcpy(d.mutableBytes, base, len);
             CGDataProviderRef prov = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
             if (prov) {
                 CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-                img = CGImageCreate(w, h, 8, 32, stride, cs,
+                img = CGImageCreate(sw, sh, 8, 32, stride, cs,
                                     kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
                                     prov, NULL, false, kCGRenderingIntentDefault);
                 CGColorSpaceRelease(cs);
                 CGDataProviderRelease(prov);
             }
         }
+    } else {
+        JBSQuickLog(@"长截图：抓屏 surface 空 base=%d %zux%zu stride=%zu", base != NULL, sw, sh, stride);
     }
     IOSurfaceUnlock(surf, kIOSurfaceLockReadOnly, NULL);
     CFRelease(surf);
+
+    if (img) {
+        static BOOL loggedOnce = NO;
+        if (!loggedOnce) {
+            loggedOnce = YES;
+            JBSQuickLog(@"长截图：抓屏出图 %zux%zu port=%u 亮度=%d",
+                        CGImageGetWidth(img), CGImageGetHeight(img), port, JBSCImageMeanLuma(img));
+        }
+    }
     return img;
 }
 
@@ -273,8 +343,13 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSTimeInterval lastCandidateAt;
 @property (nonatomic, assign) BOOL busyAppend;
 @property (nonatomic, assign) NSInteger countdownLeft;
-@property (nonatomic, assign) BOOL polling;          /* 已回退到 CARenderServer 抓屏 */
+@property (nonatomic, assign) BOOL polling;          /* 已回退到逐帧抓屏 */
 @property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, assign) NSInteger pollMisses;   /* 抓屏连续落空次数 */
+@property (nonatomic, assign) BOOL sysShotMode;       /* 已切到系统截图兜底 */
+@property (nonatomic, assign) NSTimeInterval sysShotAskedAt;
+@property (nonatomic, strong) NSMutableArray<NSString *> *sysShotFiles;
+@property (nonatomic, assign) NSInteger sysShotMisses;
 @end
 
 @implementation JBSLongShotSession
@@ -506,8 +581,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
 - (void)watchdog {
     if (self.finishing || !self.capturing) return;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (!self.polling && self.frames == 0 && now - self.beganAt > 4.0) {
-        JBSQuickLog(@"长截图：录屏采集没起来，回退 CARenderServer 抓屏");
+    if (!self.polling && self.frames == 0 && now - self.beganAt > 1.8) {
+        JBSQuickLog(@"长截图：录屏 1.8 秒没来帧，改用逐帧抓屏");
         [self startPollingFallback];
         return;
     }
@@ -526,9 +601,16 @@ static JBSLongShotSession *gJBSLongShot = nil;
 
 /* 只吃"砍掉顶部状态栏之后"的那一段，签名与绘制在同一坐标系 */
 - (void)appendCGImage:(CGImageRef)cg {
-    if (self.finishing || !self.canvas || !cg) return;
+    if (self.finishing || !self.canvas || !cg) {
+        JBSQuickLog(@"长截图：丢帧 收尾中=%d 画布=%d 图=%d",
+                    self.finishing, self.canvas != NULL, cg != NULL);
+        return;
+    }
     size_t sw = CGImageGetWidth(cg), sh = CGImageGetHeight(cg);
-    if (sw < 16 || sh < 16) return;
+    if (sw < 16 || sh < 16) {
+        JBSQuickLog(@"长截图：丢帧 尺寸太小 %zux%zu", sw, sh);
+        return;
+    }
 
     /* topInsetPx 是输出像素高，换算回源图像素 */
     NSInteger srcTop = (NSInteger)lround((CGFloat)self.topInsetPx * (CGFloat)sw / JBSLS_OutWidth);
@@ -652,7 +734,21 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (self.busyAppend) return;
     CGImageRef cg = JBSCARenderScreen();
     if (!cg) {
-        JBSQuickLog(@"长截图：抓屏也取不到画面");
+        /* 连续取不到就换"系统截图"那条路（iOS 16 上个别机型渲染服务器不给图） */
+        self.pollMisses += 1;
+        if (self.pollMisses % 5 == 1) {
+            JBSQuickLog(@"长截图：抓屏取不到画面（第 %ld 次）", (long)self.pollMisses);
+        }
+        if (self.pollMisses >= 5) [self startSystemShotFallback];
+        return;
+    }
+    self.pollMisses = 0;
+    /* 全黑图不算画面：渲染服务器还没画出内容时就是一张黑图 */
+    int luma = JBSCImageMeanLuma(cg);
+    if (luma >= 0 && luma < 3) {
+        CGImageRelease(cg);
+        self.pollMisses += 1;
+        if (self.pollMisses >= 5) [self startSystemShotFallback];
         return;
     }
     NSData *thumb = JBSLSThumbFromCGImage(cg);
@@ -686,10 +782,155 @@ static JBSLongShotSession *gJBSLongShot = nil;
         [self finish];
         return;
     }
-    if (now - self.beganAt > 30.0) {
-        JBSQuickLog(@"长截图：抓屏模式超过 30 秒，收尾");
+    if (now - self.beganAt > JBSLS_MaxSeconds) {
+        JBSQuickLog(@"长截图：抓屏模式超过 %.0f 秒，收尾", JBSLS_MaxSeconds);
         [self finish];
     }
+}
+
+#pragma mark 系统截图兜底
+
+/* 渲染服务器和 ReplayKit 都不给图时的最后一条路：
+ * 让系统自己截屏（Swift 键+电源那条完全一样的路径，必然能截到前台 App），
+ * 再从 DCIM 里把刚生成的那张读出来。截完就删，不在相册里留垃圾。
+ * 间隔 0.6 秒，比抓屏慢，但"一定能出图"比"快但空"重要。 */
+void JBSQuickTriggerSystemShot(void) {
+    Class cls = objc_getClass("SBScreenShotter");
+    if (cls) {
+        id inst = nil;
+        SEL shared = NSSelectorFromString(@"sharedInstance");
+        if ([(id)cls respondsToSelector:shared]) {
+            inst = ((id (*)(id, SEL))objc_msgSend)((id)cls, shared);
+        }
+        for (NSString *name in @[@"saveScreenshot:", @"takeScreenshot:"]) {
+            SEL sel = NSSelectorFromString(name);
+            if (!inst || ![inst respondsToSelector:sel]) continue;
+            @try {
+                if ([name hasSuffix:@":"]) {
+                    ((void (*)(id, SEL, BOOL))objc_msgSend)(inst, sel, YES);
+                } else {
+                    ((void (*)(id, SEL))objc_msgSend)(inst, sel);
+                }
+                return;
+            } @catch (__unused id e) { }
+        }
+    }
+    Class sc = objc_getClass("SSScreenCapturer");
+    if (!sc) {
+        dlopen("/System/Library/PrivateFrameworks/ScreenshotService.framework/ScreenshotService",
+               RTLD_NOW);
+        sc = objc_getClass("SSScreenCapturer");
+    }
+    SEL take = NSSelectorFromString(@"takeScreenshot");
+    if (sc && [(id)sc respondsToSelector:take]) {
+        @try { ((void (*)(id, SEL))objc_msgSend)((id)sc, take); } @catch (__unused id e) { }
+    }
+}
+
+/* DCIM 里 since 之后新出现的截图（按文件名取最大，IMG_ 序号是递增的） */
+static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *root = @"/var/mobile/Media/DCIM";
+    NSArray<NSString *> *subs = [fm contentsOfDirectoryAtPath:root error:NULL];
+    NSString *best = nil;
+    for (NSString *sub in subs) {
+        NSString *dir = [root stringByAppendingPathComponent:sub];
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:dir isDirectory:&isDir] || !isDir) continue;
+        NSArray<NSString *> *files = [fm contentsOfDirectoryAtPath:dir error:NULL];
+        for (NSString *f in files) {
+            NSString *low = f.lowercaseString;
+            if (!([low hasSuffix:@".png"] || [low hasSuffix:@".jpg"] ||
+                  [low hasSuffix:@".jpeg"] || [low hasSuffix:@".heic"])) continue;
+            NSString *p = [dir stringByAppendingPathComponent:f];
+            NSDictionary *at = [fm attributesOfItemAtPath:p error:NULL];
+            NSTimeInterval t = [at[NSFileModificationDate] timeIntervalSince1970];
+            if (t < since) continue;
+            if (!best || [p compare:best] == NSOrderedDescending) best = p;
+        }
+    }
+    return best;
+}
+
+- (void)startSystemShotFallback {
+    if (self.finishing || self.sysShotMode) return;
+    self.sysShotMode = YES;
+    JBSQuickLog(@"长截图：渲染服务器不给图，改用系统截图通道（0.6 秒一张）");
+    self.bar.hidden = YES;
+    [self.pollTimer invalidate];
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.6
+                                                      target:self
+                                                    selector:@selector(pollSystemShot)
+                                                    userInfo:nil
+                                                     repeats:YES];
+    if (!self.sysShotFiles) self.sysShotFiles = [NSMutableArray array];
+    self.sysShotAskedAt = NSDate.date.timeIntervalSince1970 - 1.0;
+    JBSQuickTriggerSystemShot();
+}
+
+- (void)pollSystemShot {
+    if (self.finishing || !self.polling) return;
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    if (now - self.beganAt > JBSLS_MaxSeconds) {
+        JBSQuickLog(@"长截图：系统截图模式超过 %.0f 秒，收尾", JBSLS_MaxSeconds);
+        [self finish];
+        return;
+    }
+    /* 上一轮触发的图落地了就读进来 */
+    NSString *path = JBSLSNewestShotSince(self.sysShotAskedAt);
+    if (path) {
+        self.sysShotAskedAt = now;
+        [self.sysShotFiles addObject:path];
+        UIImage *img = [UIImage imageWithContentsOfFile:path];
+        CGImageRef cg = img.CGImage ? CGImageRetain(img.CGImage) : NULL;
+        if (cg && !self.busyAppend) {
+            NSData *thumb = JBSLSThumbFromCGImage(cg);
+            if (thumb) {
+                if (self.lastThumb) {
+                    double d = JBSLSThumbDiff(self.lastThumb, thumb);
+                    if (d > JBSLS_MoveDiff) {
+                        self.moved = YES;
+                        self.lastMoveAt = now;
+                    }
+                }
+                self.lastThumb = thumb;
+            }
+            BOOL first = (self.written == 0 && self.frames == 0);
+            if (first || (self.moved && now - self.lastCandidateAt >= 0.25)) {
+                self.lastCandidateAt = now;
+                self.busyAppend = YES;
+                dispatch_async(self.workQueue, ^{
+                    @autoreleasepool {
+                        [self appendCGImage:cg];
+                        self.busyAppend = NO;
+                    }
+                });
+            }
+        }
+        if (cg) CGImageRelease(cg);
+    }
+    if (path) {
+        self.sysShotMisses = 0;
+    } else {
+        self.sysShotMisses += 1;
+        if (self.sysShotMisses == 6) {
+            JBSQuickLog(@"长截图：系统截图也没生成新图，检查相册权限/截图服务");
+        }
+    }
+    JBSQuickTriggerSystemShot();
+
+    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
+        JBSQuickLog(@"长截图：屏静止 %.1fs（系统截图模式），收尾", now - self.lastMoveAt);
+        [self finish];
+    }
+}
+
+/* 我们自己截的那些，收尾时从相册里删掉 */
+- (void)cleanupSystemShots {
+    for (NSString *p in self.sysShotFiles) {
+        [[NSFileManager defaultManager] removeItemAtPath:p error:NULL];
+    }
+    [self.sysShotFiles removeAllObjects];
 }
 
 #pragma mark 收尾
@@ -738,6 +979,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
         }
         CGImageRelease(full);
     });
+    [self cleanupSystemShots];
+    [self cleanupSystemShots];
     [self teardown];
 
     if (!out) {
