@@ -529,8 +529,23 @@ static BOOL JBSDeviceLocked(void) {
      * 就是这么攒出来的（日志里能看到连续好几条"短柄：窗口已建"）。
      * 350ms 内的重复调用合并成一次。 */
     static NSTimeInterval lastRefresh = 0;
+    static BOOL pendingRefresh = NO;
     NSTimeInterval now = CACurrentMediaTime();
-    if (now - lastRefresh < 0.35) return;
+    if (now - lastRefresh < 0.35) {
+        /* 1.3.31：以前这里直接 return，滑块改完长度刚好撞进 0.35 秒的合并窗口时
+         * 这一次重排就被吞了，表现是"拖了滑块但短柄没变，只有没生效的错觉"。
+         * 现在补一次延迟执行，保证最后一次一定落地。 */
+        if (!pendingRefresh) {
+            pendingRefresh = YES;
+            __weak typeof(self) weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.36 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                pendingRefresh = NO;
+                [weakSelf refreshHandle];
+            });
+        }
+        return;
+    }
     lastRefresh = now;
 
     if (!JBSQuickPrefBool(@"Enabled", YES)) { [self teardownHandle]; return; }
@@ -700,6 +715,7 @@ static BOOL JBSDeviceLocked(void) {
      *   2) 再乘 0.9 缩放 → 140 只画成 126。
      * 现在直接取 len，档位之间差异一眼看得出，数字也就是真实长度。 */
     CGFloat barH = MIN(len, hotH - 4.0);
+    JBSQuickLog(@"短柄：布局 len=%.0f barH=%.0f hotH=%.0f", len, barH, hotH);
     self.handleBar.frame = CGRectMake(right ? hotW - barW - 3.0 : 3.0,
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;

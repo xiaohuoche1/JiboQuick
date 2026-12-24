@@ -8,7 +8,7 @@ static inline int JBSEdgeRightDefault(void) { return 1; }
 static inline int JBSEdgeSwipeDefault(void) { return 1; }
 static inline double JBSEdgeLength(double preference) {
     if (!isfinite(preference)) preference = 140.0;
-    if (preference < 60.0) return 60.0;
+    if (preference < 24.0) return 24.0;   /* 1.3.31：60 起步仍然嫌长，放开到 24 */
     if (preference > 220.0) return 220.0;
     return preference;
 }

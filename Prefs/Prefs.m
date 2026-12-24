@@ -1215,7 +1215,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.30";
+    if (!ver.length) ver = @"1.3.31";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1521,7 +1521,7 @@ static NSDictionary *JBSCycleTable(void) {
  * 拨到 68 实际只画 60、或 140 和 200 一样长这种假档位。 */
 static NSDictionary *JBSSliderSpec(NSString *action) {
     if ([action isEqualToString:@"handleLengthSlider"])
-        return @{@"key": @"HandleLength", @"min": @60, @"max": @220, @"step": @5, @"def": @140};
+        return @{@"key": @"HandleLength", @"min": @24, @"max": @220, @"step": @2, @"def": @140};
     if ([action isEqualToString:@"rowHeightSlider"])
         return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
     return nil;

@@ -74,13 +74,13 @@
 			<key>key</key>
 			<string>HandleLength</string>
 			<key>min</key>
-			<integer>60</integer>
+			<integer>24</integer>
 			<key>max</key>
 			<integer>220</integer>
 			<key>default</key>
 			<integer>140</integer>
 			<key>step</key>
-			<integer>5</integer>
+			<integer>2</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.quick</string>
 		</dict>

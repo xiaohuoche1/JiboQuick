@@ -142,7 +142,7 @@ def verify(deb_path, scheme):
                 assert s['min'] <= s['default'] <= s['max'], \
                     f'slider {s["key"]} default outside range'
         by_action = {i.get('action'): i for i in sliders}
-        for act, key, lo, hi in [('handleLengthSlider', 'HandleLength', 60, 220),
+        for act, key, lo, hi in [('handleLengthSlider', 'HandleLength', 24, 220),
                                  ('rowHeightSlider', 'RingItemDiameter', 36, 60)]:
             s = by_action.get(act)
             assert s, f'Root.plist missing slider {act}'

@@ -66,7 +66,7 @@ ROOT_ITEMS = [
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
     {'cell': 'PSSliderCell', 'label': '短柄长度', 'action': 'handleLengthSlider',
-     'key': 'HandleLength', 'min': 60, 'max': 220, 'default': 140, 'step': 5,
+     'key': 'HandleLength', 'min': 24, 'max': 220, 'default': 140, 'step': 2,
      'defaults': DOMAIN},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},
