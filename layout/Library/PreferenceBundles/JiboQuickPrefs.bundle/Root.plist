@@ -360,7 +360,7 @@
 			<key>label</key>
 			<string>自定义槽位</string>
 			<key>footerText</key>
-			<string>面板最下面多两行，填什么都行：App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一 / 自定义二」。</string>
+			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一 / 自定义二」。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -390,9 +390,17 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>自定义一 · 从应用列表选</string>
+			<key>action</key>
+			<string>pickCustom1App</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>label</key>
-			<string>自定义一 · 打开什么</string>
+			<string>自定义一 · 打开什么（也可手填）</string>
 			<key>key</key>
 			<string>Custom1Target</string>
 			<key>placeholder</key>
@@ -428,9 +436,17 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>自定义二 · 从应用列表选</string>
+			<key>action</key>
+			<string>pickCustom2App</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSEditTextCell</string>
 			<key>label</key>
-			<string>自定义二 · 打开什么</string>
+			<string>自定义二 · 打开什么（也可手填）</string>
 			<key>key</key>
 			<string>Custom2Target</string>
 			<key>placeholder</key>

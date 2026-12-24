@@ -447,7 +447,9 @@ static void JBSShowInput(UIViewController *page, NSString *title, NSString *body
 
 /* 列出用户自己装的 App。Preferences 是系统进程，能直接用 LaunchServices 枚举；
  * 只取 applicationType == User 的，系统/隐藏应用不该出现在这个名单里。 */
-static NSArray<NSDictionary *> *JBSInstalledUserApps(void) {
+/* userOnly=YES 只列用户装的应用（隐藏短柄用那份）；
+ * NO 时连系统应用一起列，自定义槽要能选到「设置」「时钟」这些。 */
+static NSArray<NSDictionary *> *JBSInstalledApps(BOOL userOnly) {
     Class cls = objc_getClass("LSApplicationWorkspace");
     if (!cls) {
         dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices",
@@ -471,7 +473,7 @@ static NSArray<NSDictionary *> *JBSInstalledUserApps(void) {
         @try { name = [p valueForKey:@"localizedName"]; } @catch (id e) { }
         @try { type = [p valueForKey:@"applicationType"]; } @catch (id e) { }
         if (![bid isKindOfClass:NSString.class] || !bid.length) continue;
-        if ([type isKindOfClass:NSString.class] && ![type isEqualToString:@"User"]) continue;
+        if (userOnly && [type isKindOfClass:NSString.class] && ![type isEqualToString:@"User"]) continue;
         if ([bid hasSuffix:@".prefs"]) continue;
         if (![name isKindOfClass:NSString.class] || !name.length) name = bid;
         [out addObject:@{@"bid": bid, @"name": name}];
@@ -479,9 +481,12 @@ static NSArray<NSDictionary *> *JBSInstalledUserApps(void) {
     [out sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [(NSString *)a[@"name"] localizedStandardCompare:(NSString *)b[@"name"]];
     }];
-    JBSPrefsLog(@"应用列表：%lu 个用户应用", (unsigned long)out.count);
+    JBSPrefsLog(@"应用列表：%lu 个%@应用", (unsigned long)out.count, userOnly ? @"用户" : @"（含系统）");
     return out;
 }
+
+static NSArray<NSDictionary *> *JBSInstalledUserApps(void) { return JBSInstalledApps(YES); }
+static NSArray<NSDictionary *> *JBSInstalledAllApps(void) { return JBSInstalledApps(NO); }
 
 /* 选应用浮层：自绘卡片 + 表格 + 搜索。Preferences 里 presentViewController 不显示，
  * 所以整块直接挂到宿主窗口上（和日志、赞助面板同一套做法）。 */
@@ -1201,6 +1206,8 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"rowHeightSlider": @"rectangle.compress.vertical",
             @"pickHandleColor": @"paintpalette.fill",
             @"pickPanelTheme": @"square.grid.2x2.fill",
+            @"pickCustom1App": @"square.grid.2x2",
+            @"pickCustom2App": @"square.grid.2x2",
             @"editHideApps": @"eye.slash",
             @"cycleItemDiameter": @"rectangle.compress.vertical",
             @"resetHandlePosition": @"arrow.counterclockwise",
@@ -1290,7 +1297,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.41";
+    if (!ver.length) ver = @"1.3.42";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1935,6 +1942,54 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     JBSShowText(self, @"运行日志", tail);
 }
 
+/* 自定义槽「从应用列表选」：点一条就把 bundle id 写进槽里，
+ * 名字行空着（或是"自定义一/二"）就顺手填成 App 名，
+ * 面板那边靠 bundle id 取真实图标。 */
+- (void)jbsImpl_pickCustomAppForIndex:(NSInteger)i {
+    NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
+    NSString *nKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
+    id curv = JBSPrefValue(tKey, nil);
+    NSString *cur = [curv isKindOfClass:NSString.class] ? curv : @"";
+
+    NSArray<NSDictionary *> *apps = JBSInstalledAllApps();
+    if (!apps.count) {
+        message(self, @"这台机器上枚举不到应用列表，请用上面的文本框手填 bundle id。");
+        return;
+    }
+
+    NSMutableSet<NSString *> *sel = [NSMutableSet set];
+    if (cur.length && [cur containsString:@"."] && ![cur containsString:@"://"]) [sel addObject:cur];
+
+    __weak typeof(self) weakSelf = self;
+    void (^apply)(NSSet<NSString *> *) = ^(NSSet<NSString *> *picked) {
+        NSString *bid = picked.anyObject;
+        if (!bid.length) return;
+        NSString *name = nil;
+        for (NSDictionary *d in apps) {
+            if ([(NSString *)d[@"bid"] isEqualToString:bid]) { name = d[@"name"]; break; }
+        }
+        CFPreferencesSetAppValue((__bridge CFStringRef)tKey,
+                                 (__bridge CFPropertyListRef)bid,
+                                 (__bridge CFStringRef)kDomain);
+        id oldv = JBSPrefValue(nKey, nil);
+        NSString *oldTitle = [oldv isKindOfClass:NSString.class] ? oldv : @"";
+        NSString *defName = (i == 1) ? @"自定义一" : @"自定义二";
+        if (name.length && (!oldTitle.length || [oldTitle isEqualToString:defName])) {
+            CFPreferencesSetAppValue((__bridge CFStringRef)nKey,
+                                     (__bridge CFPropertyListRef)name,
+                                     (__bridge CFStringRef)kDomain);
+        }
+        JBSPostChanged();
+        JBSPrefsLog(@"自定义槽%ld 选定 %@（%@）", (long)i, name ?: bid, bid);
+        if (gJBSTable) [gJBSTable reloadData];
+        message(weakSelf, [NSString stringWithFormat:
+                           @"自定义%ld 已设为「%@」，面板里会直接显示它的图标。", (long)i, name ?: bid]);
+    };
+
+    if (JBSShowAppPicker(self, apps, sel, apply)) return;
+    message(self, @"应用列表打不开，请用上面的文本框手填。");
+}
+
 - (void)jbsImpl_editHideApps:(id)sender {
     NSString *cur = @"";
     id v = JBSPrefValue(@"HideInApps", nil);
@@ -2473,6 +2528,16 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 
 
 #pragma mark - 异常保护包装
+
+- (void)pickCustom1App:(id)sender {
+    @try { [self jbsImpl_pickCustomAppForIndex:1]; }
+    @catch (NSException *e) { JBSPrefsLog(@"自定义一选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+- (void)pickCustom2App:(id)sender {
+    @try { [self jbsImpl_pickCustomAppForIndex:2]; }
+    @catch (NSException *e) { JBSPrefsLog(@"自定义二选应用抛异常：%@ %@", e.name, e.reason); }
+}
 
 - (void)pickPanelTheme:(id)sender {
     JBSPrefsLog(@"动作 pickPanelTheme 开始");

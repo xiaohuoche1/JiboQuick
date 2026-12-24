@@ -105,7 +105,8 @@ ROOT_ITEMS = [
     b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
 
     {'cell': 'PSGroupCell', 'label': '自定义槽位',
-     'footerText': '面板最下面多两行，填什么都行：App 的显示名（如「微信」）、'
+     'footerText': '面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），'
+                   '也可以手填 App 的显示名（如「微信」）、'
                    'bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令'
                    '（如 shortcuts://run-shortcut?name=上班打卡）。'
                    '名称留空就显示「自定义一 / 自定义二」。'},
@@ -113,14 +114,16 @@ ROOT_ITEMS = [
     {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',
      'placeholder': '自定义一',
      'hint': '面板那一行显示的字，留空就是「自定义一」。'},
-    {'cell': 'PSEditTextCell', 'label': '自定义一 · 打开什么', 'key': 'Custom1Target',
+    {'cell': 'PSButtonCell', 'label': '自定义一 · 从应用列表选', 'action': 'pickCustom1App'},
+    {'cell': 'PSEditTextCell', 'label': '自定义一 · 打开什么（也可手填）', 'key': 'Custom1Target',
      'placeholder': '微信 / com.tencent.xin / https://…',
      'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
     b({'label': '启用自定义槽二', 'key': 'ActionCustom2', 'default': False}),
     {'cell': 'PSEditTextCell', 'label': '自定义二 · 名称', 'key': 'Custom2Title',
      'placeholder': '自定义二',
      'hint': '面板那一行显示的字，留空就是「自定义二」。'},
-    {'cell': 'PSEditTextCell', 'label': '自定义二 · 打开什么', 'key': 'Custom2Target',
+    {'cell': 'PSButtonCell', 'label': '自定义二 · 从应用列表选', 'action': 'pickCustom2App'},
+    {'cell': 'PSEditTextCell', 'label': '自定义二 · 打开什么（也可手填）', 'key': 'Custom2Target',
      'placeholder': '支付宝 / com.eg.android.AlipayGphone',
      'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
 
