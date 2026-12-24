@@ -925,6 +925,15 @@ static BOOL JBSDeviceLocked(void) {
     ring.onItemSelected = ^(JBSQuickAction *a) {
         typeof(self) s = weak;
         if (!s) return;
+        /* 打开 App 的行不再等收起动画：动作先发出去，面板同时收。
+         * 以前是"播完 0.1 秒收起动画再启动"，白等一截，用户感受到的就是卡。 */
+        BOOL launchesApp = [a.identifier hasPrefix:@"custom"];
+        if (launchesApp) {
+            BOOL ok = JBSRunQuickAction(a);
+            JBSQuickLog(@"环：动作 %@ 立即执行 结果=%d", a.identifier, ok);
+            [s dismissRing];
+            return;
+        }
         [s dismissRingCompletion:^{
             BOOL ok = JBSRunQuickAction(a);
             JBSQuickLog(@"环：动作 %@ 执行结果=%d", a.identifier, ok);

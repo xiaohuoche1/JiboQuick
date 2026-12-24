@@ -179,6 +179,7 @@ void JBSQuickSeedDefaults(void) {
         {"PanelTheme", @0},
         {"RespringMode", @0},
         {"ShowHoldHint", @0},
+        {"PrewarmCustom", @1},
         {"ActionRespring", @NO},
         {"ActionCustom1", @NO},
         {"ActionCustom2", @NO},

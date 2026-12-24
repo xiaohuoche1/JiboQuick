@@ -998,7 +998,54 @@ static void JBSBuildBundleIdTable(void) {
  * 用户从呼出到点下去通常有一两秒，这点时间足够把表建完，点下去就是直开。 */
 static NSString *JBSResolveBundleIdSlow(NSString *target);
 
+/* 面板展开就先把启动通道摸一遍：dlsym/dlopen 第一次要几十毫秒，
+ * 摊到展开时做，点击那一下不用再付。 */
+static void JBSPrewarmLaunchChannel(void) {
+    static BOOL done = NO;
+    if (done) return;
+    done = YES;
+    void *h = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/"
+                     "SpringBoardServices", RTLD_LAZY);
+    JBSQuickLog(@"预热：SpringBoardServices %@", h ? @"已载入" : @"没载入");
+}
+
+/* 后台挂起启动（suspended）＝把 App 冷启动的代价提前付掉，但不上屏。
+ * 这样点下去多半只是"激活一个已经在内存里的进程"，比冷启动快一个数量级。
+ * 已经在跑的 App 这里是空操作，不会切前台。 */
+static void JBSPrewarmApp(NSString *bid) {
+    if (!bid.length) return;
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+    if (![app respondsToSelector:sel]) return;
+    @try {
+        ((void (*)(id, SEL, id, BOOL))objc_msgSend)(app, sel, bid, YES);
+        JBSQuickLog(@"预热：%@ 后台挂起启动", bid);
+    } @catch (id e) {
+        JBSQuickLog(@"预热：%@ 抛异常 %@", bid, e);
+    }
+}
+
 void JBSWarmCustomTargets(void) {
+    JBSPrewarmLaunchChannel();
+
+    /* 每次展开都做一次预热（不是一次性）：App 被系统回收后需要重新暖。 */
+    if (JBSQuickPrefBool(@"PrewarmCustom", YES)) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            for (NSInteger i = 1; i <= 2; i++) {
+                NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
+                if (!JBSQuickPrefBool(onKey, NO)) continue;
+                NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
+                NSString *t = JBSQuickPrefString(tKey, @"");
+                t = [t stringByTrimmingCharactersInSet:
+                     NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                if (!t.length || [t containsString:@"://"]) continue;
+                NSString *bid = [t containsString:@"."] ? t : JBSCachedBundleId(t);
+                JBSPrewarmApp(bid);
+            }
+        });
+    }
+
     if (gJBSWarmed || gJBSWarming) return;
     NSMutableArray<NSString *> *need = [NSMutableArray array];
     for (NSInteger i = 1; i <= 2; i++) {

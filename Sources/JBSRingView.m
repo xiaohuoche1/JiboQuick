@@ -867,7 +867,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
 - (void)dismissWithSelection:(BOOL)selection completion:(void (^)(void))completion {
     NSInteger sel = self.highlighted;
     CGFloat dir = self.edgeRight ? 1.0 : -1.0;
-    [UIView animateWithDuration:selection ? 0.10 : 0.18 delay:0
+    [UIView animateWithDuration:selection ? 0.07 : 0.16 delay:0
                         options:UIViewAnimationOptionBeginFromCurrentState |
                                 UIViewAnimationOptionCurveEaseIn
                      animations:^{

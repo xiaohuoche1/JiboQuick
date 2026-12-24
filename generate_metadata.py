@@ -118,7 +118,10 @@ ROOT_ITEMS = [
                    '也可以手填 App 的显示名（如「微信」）、'
                    'bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令'
                    '（如 shortcuts://run-shortcut?name=上班打卡）。'
-                   '名称留空就显示「自定义一 / 自定义二」。'},
+                   '名称留空就显示「自定义一 / 自定义二」。'
+                   '上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），'
+                   '点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。'},
+    b({'label': '面板展开时预启动（更快）', 'key': 'PrewarmCustom', 'default': True}),
     b({'label': '启用自定义槽一', 'key': 'ActionCustom1', 'default': False}),
     {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',
      'placeholder': '自定义一',
