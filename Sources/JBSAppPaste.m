@@ -145,6 +145,18 @@ __attribute__((constructor)) static void JBSAppPasteInit(void) {
      *  - 系统守护进程没有 bundle id，直接跳过；
      *  - SpringBoard / Preferences 由主插件负责，跳过避免重复；
      *  - 没有 UIApplication 的进程（纯后台）跳过。 */
+    /* 注入范围收窄到"真正的 App"：这个 dylib 用 Mode=Any 注入所有进程，
+     * 意味着 backboardd / runningboardd 这类图形与进程管理守护里也会被加载。
+     * 以前只在 constructor 里判 bundleIdentifier，守护进程拿到的是空串才退出；
+     * 但反复注入/初始化 daemon 进程本身就是卡顿与崩溃的常见来源
+     * （群友反馈"锁屏解开卡住三分钟进安全模式"就在排查这条）。
+     * 现在按 bundle 路径硬卡：只认 App 容器和 /Applications，其余一律不动。 */
+    NSString *path = [NSBundle mainBundle].bundlePath ?: @"";
+    BOOL inAppContainer = [path hasPrefix:@"/var/containers/Bundle/Application/"]
+                       || [path hasPrefix:@"/private/var/containers/Bundle/Application/"];
+    BOOL inSystemApps   = [path hasPrefix:@"/Applications/"];
+    if (!inAppContainer && !inSystemApps) return;
+
     NSString *bid = [NSBundle mainBundle].bundleIdentifier ?: @"";
     if (!bid.length) return;
     if ([bid isEqualToString:@"com.apple.springboard"]) return;

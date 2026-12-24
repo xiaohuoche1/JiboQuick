@@ -73,6 +73,49 @@ static NSString *JBSQuickLogPath(void) {
     return path;
 }
 
+/* 日志写盘专用串行队列。
+ * 1.3.26：每次日志都 fopen+seek+write+close 是在 SpringBoard 主线程做的同步 IO，
+ * 锁屏/解锁那几秒系统正忙着刷盘，几十条日志叠起来就是肉眼可见的卡顿。
+ * 改成异步串行写：顺序（FIFO）不变，主线程不再等磁盘。 */
+static dispatch_queue_t JBSLogQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("com.jiboteng.quick.log", DISPATCH_QUEUE_SERIAL);
+        dispatch_set_target_queue(q, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    });
+    return q;
+}
+
+static void JBSQuickLogWrite(NSString *line, BOOL allowRotate) {
+    @autoreleasepool {
+        @try {
+            NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:JBSQuickLogPath()];
+            if (fh) {
+                [fh seekToEndOfFile];
+                [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+                [fh closeFile];
+            } else {
+                [line writeToFile:JBSQuickLogPath() atomically:YES
+                         encoding:NSUTF8StringEncoding error:NULL];
+            }
+            /* 超过 512KB 就截一半，防止长期使用撑爆 */
+            if (allowRotate) {
+                NSDictionary *attr = [NSFileManager.defaultManager
+                                      attributesOfItemAtPath:JBSQuickLogPath() error:NULL];
+                if ([attr[NSFileSize] unsignedLongLongValue] > 512 * 1024) {
+                    NSData *all = [NSData dataWithContentsOfFile:JBSQuickLogPath()];
+                    NSUInteger half = all.length / 2;
+                    if (all && half > 0) {
+                        NSData *tail = [all subdataWithRange:NSMakeRange(half, all.length - half)];
+                        [tail writeToFile:JBSQuickLogPath() atomically:YES];
+                    }
+                }
+            }
+        } @catch (id e) { }
+    }
+}
+
 void JBSQuickLog(NSString *format, ...) {
     if (!format) return;
     va_list ap;
@@ -85,34 +128,17 @@ void JBSQuickLog(NSString *format, ...) {
                                                      timeStyle:NSDateFormatterMediumStyle],
                       msg];
     /* 日志失败必须完全静默：日志本身不能让功能崩。
-     * 追加而不是覆盖，否则只能看到最后一次。 */
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:JBSQuickLogPath()];
-    if (fh) {
-        @try {
-            [fh seekToEndOfFile];
-            [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-            [fh closeFile];
-        } @catch (id e) { }
-    } else {
-        [line writeToFile:JBSQuickLogPath() atomically:YES
-                 encoding:NSUTF8StringEncoding error:NULL];
-    }
-    /* 超过 512KB 就截一半，防止长期使用撑爆 */
+     * 轮转检查最多一分钟一次，留在写队列里算，避免每条日志都去 stat 文件。 */
     static unsigned long long lastCheck = 0;
     unsigned long long now = (unsigned long long)NSDate.date.timeIntervalSince1970;
+    BOOL rotate = NO;
     if (now - lastCheck > 60) {
         lastCheck = now;
-        NSDictionary *attr = [NSFileManager.defaultManager
-                              attributesOfItemAtPath:JBSQuickLogPath() error:NULL];
-        if ([attr[NSFileSize] unsignedLongLongValue] > 512 * 1024) {
-            NSData *all = [NSData dataWithContentsOfFile:JBSQuickLogPath()];
-            NSUInteger half = all.length / 2;
-            if (all && half > 0) {
-                NSData *tail = [all subdataWithRange:NSMakeRange(half, all.length - half)];
-                [tail writeToFile:JBSQuickLogPath() atomically:YES];
-            }
-        }
+        rotate = YES;
     }
+    dispatch_async(JBSLogQueue(), ^{
+        JBSQuickLogWrite(line, rotate);
+    });
 }
 
 void JBSQuickSeedDefaults(void) {

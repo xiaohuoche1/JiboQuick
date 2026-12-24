@@ -15,12 +15,16 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <notify.h>
 
 void JBSQuickLog(NSString *fmt, ...);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 BOOL JBSLicenseIsUnlocked(void);
 
 static NSString *const kJBSNoticePrefDomain = @"com.jiboteng.quick";
+/* 当前这张说明卡。锁屏时要把整窗藏掉：它是 SpringBoard 进程里
+ * level=Alert+40 的窗口，盖在锁屏之上，解锁那一下会把用户挡在外面。 */
+static UIWindow *gJBSNoticeWindow = nil;
 static NSString *const kJBSNoticeQQGroup = @"934601686";
 
 /* QQ 群卡片：点一下直接跳到群资料页（和设置页"加入 QQ 群"同一个链接） */
@@ -28,6 +32,20 @@ static NSString *JBSSponsorGroupURL(void) {
     return [NSString stringWithFormat:
             @"mqqapi://card/show_pslcard?src_type=internal&version=1&uin=%@"
             @"&card_type=group&source=qrcode", kJBSNoticeQQGroup];
+}
+
+/* 只看 notify state（纯内存），不碰任何私有锁屏接口。 */
+static BOOL JBSNoticeLocked(void) {
+    static int token = 0;
+    static BOOL registered = NO;
+    if (!registered) {
+        registered = YES;
+        notify_register_check("com.apple.springboard.lockstate", &token);
+    }
+    if (!token) return NO;
+    uint64_t state = 0;
+    if (notify_get_state(token, &state) != NOTIFY_STATUS_OK) return NO;
+    return state != 0;
 }
 
 static UILabel *JBSNoticeLabel(NSString *text, UIFont *font, UIColor *color,
@@ -57,6 +75,11 @@ static UIButton *JBSNoticeButton(NSString *title, BOOL primary) {
 
 /* 说明卡本体。用 tag 找控件，回调里只做"隐藏 + 关窗"，不在回调里拆对象。 */
 static void JBSShowSponsorNotice(void) {
+    if (gJBSNoticeWindow) return;
+    if (JBSNoticeLocked()) {
+        JBSQuickLog(@"赞助说明：设备锁着，等解锁再弹");
+        return;
+    }
     UIWindowScene *scene = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
         if (![s isKindOfClass:UIWindowScene.class]) continue;
@@ -78,6 +101,19 @@ static void JBSShowSponsorNotice(void) {
     root.view.backgroundColor = UIColor.clearColor;
     w.rootViewController = root;
     w.hidden = NO;
+    gJBSNoticeWindow = w;
+
+    /* 兜底：万一用户既没点按钮也没点"以后再说"，60 秒后自己收掉。
+     * 一张说明卡不该有机会把用户困在屏幕上。 */
+    __weak UIWindow *weakW = w;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(60.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIWindow *win = weakW;
+        if (!win || win.hidden) return;
+        JBSQuickLog(@"赞助说明：60 秒未操作，自动收起");
+        win.hidden = YES;
+        if (gJBSNoticeWindow == win) gJBSNoticeWindow = nil;
+    });
 
     /* 遮罩：吃掉点击，避免用户点到底下 App */
     UIView *mask = [[UIView alloc] initWithFrame:bounds];
@@ -144,6 +180,7 @@ static void JBSShowSponsorNotice(void) {
 
     void (^dismiss)(void) = ^{
         w.hidden = YES;
+        if (gJBSNoticeWindow == w) gJBSNoticeWindow = nil;
         /* 不立刻把 window 置 nil：iOS 会在这一帧收尾时还去访问它的 rootViewController */
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
@@ -176,17 +213,79 @@ static void JBSShowSponsorNotice(void) {
     JBSQuickLog(@"赞助说明：已弹出（未激活）");
 }
 
+static void JBSNoticeLockChanged(CFNotificationCenterRef c, void *o, CFStringRef n,
+                                 const void *obj, CFDictionaryRef info) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!JBSNoticeLocked()) return;
+        UIWindow *w = gJBSNoticeWindow;
+        if (!w) return;
+        JBSQuickLog(@"赞助说明：锁屏了，收起说明卡");
+        w.hidden = YES;
+        gJBSNoticeWindow = nil;
+    });
+}
+
+/* 到点就试着弹；锁屏或无前台 scene 时轻量重试（1.5s 一次，最多 40 次 ≈ 1 分钟）。
+ * 关键点：只有真的把卡画出来，才算"已弹过"。
+ * 1.3.25 之前是先写 SponsorNoticeShown 再延迟 1.2s 弹，
+ * 结果 respring 完还锁着屏时窗口盖在锁屏上，用户解锁直接被挡住 ——
+ * 群里"锁屏解开就卡住、三四分钟进安全模式"最像这一条。 */
+static void JBSNoticeTryShow(int tries) {
+    if (gJBSNoticeWindow) return;
+    if (JBSLicenseIsUnlocked()) return;
+    if (JBSQuickPrefBool(@"SponsorNoticeShown", NO)) return;
+    if (tries <= 0) {
+        JBSQuickLog(@"赞助说明：等不到解锁/前台，本次放弃（下次启动再说）");
+        return;
+    }
+
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (s.activationState != UISceneActivationStateForegroundActive) continue;
+        scene = (UIWindowScene *)s;
+        break;
+    }
+    if (JBSNoticeLocked() || !scene) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            JBSNoticeTryShow(tries - 1);
+        });
+        return;
+    }
+
+    JBSShowSponsorNotice();
+    if (!gJBSNoticeWindow) {
+        /* 这次没画出来（极端时序），再排一次 */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            JBSNoticeTryShow(tries - 1);
+        });
+        return;
+    }
+
+    /* 万一弹出来那一刻用户正好锁屏，立刻收掉 —— 别让它盖在锁屏上。 */
+    static BOOL observing = NO;
+    if (!observing) {
+        observing = YES;
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+            (CFNotificationCallback)JBSNoticeLockChanged,
+            CFSTR("com.apple.springboard.lockstate"), NULL,
+            CFNotificationSuspensionBehaviorDeliverImmediately);
+    }
+
+    /* 画出来了才记"已弹过"，之后不再打扰。 */
+    CFPreferencesSetAppValue(CFSTR("SponsorNoticeShown"), kCFBooleanTrue,
+                             (__bridge CFStringRef)kJBSNoticePrefDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSNoticePrefDomain);
+}
+
 void JBSShowSponsorNoticeIfNeeded(void) {
     if (JBSLicenseIsUnlocked()) return;
     if (JBSQuickPrefBool(@"SponsorNoticeShown", NO)) return;
 
-    /* 记一笔，之后不再打扰。用 CFPreferences 直接写，和插件读的是同一个域。 */
-    CFPreferencesSetAppValue(CFSTR("SponsorNoticeShown"), kCFBooleanTrue,
-                             (__bridge CFStringRef)kJBSNoticePrefDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kJBSNoticePrefDomain);
-
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        JBSShowSponsorNotice();
+        JBSNoticeTryShow(40);
     });
 }

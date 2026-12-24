@@ -427,6 +427,14 @@ static BOOL JBSDeviceLocked(void) {
  * "没有可用 scene，跳过"，之后就没人补 —— 所以解锁必须带重试。 */
 - (void)handleLockStateChanged {
     BOOL locked = JBSDeviceLocked();
+    /* 一次锁/解锁系统会连发好几条通知（日志里能看到一次状态变 3~4 条），
+     * 每条都重建窗口+补建一轮就是布局风暴。0.35s 内同状态只处理一次。 */
+    static BOOL lastState = NO;
+    static NSTimeInterval lastAt = 0;
+    NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
+    if (now - lastAt < 0.35 && locked == lastState) return;
+    lastAt = now;
+    lastState = locked;
     JBSQuickLog(@"锁屏状态：%@", locked ? @"已锁定" : @"已解锁");
     if (locked) {
         [self dismissRing];
@@ -441,7 +449,8 @@ static BOOL JBSDeviceLocked(void) {
 }
 
 - (void)retryHandleAfterUnlock {
-    NSArray<NSNumber *> *delays = @[@0.5, @1.2, @2.5, @5.0];
+    /* 四档改三档：0.5 那档常常是"scene 还没起来"必然失败，白排一次布局。 */
+    NSArray<NSNumber *> *delays = @[@0.8, @2.0, @4.0];
     for (NSNumber *d in delays) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d.doubleValue * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
