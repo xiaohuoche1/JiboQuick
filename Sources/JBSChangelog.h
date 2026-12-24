@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.57"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.59"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -37,6 +37,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"微信付款码改走新版 widget/pay 入口，命不中再退老地址",
                                   @"新增「收款码」动作（点=微信我的二维码，长按=支付宝）",
                                   @"日志会写清哪条地址真的把 App 提到了前台"]},
+        @{@"v": @"1.3.58", @"n": @[@"收款码：把码图放进插件目录，点一下直接全屏亮出来",
+                                  @"不打开微信、不受微信版本影响，客人直接扫",
+                                  @"没有本地码图时才去调微信收款码页面"]},
+        @{@"v": @"1.3.59", @"n": @[@"扫一扫 / 付款码 / 收款码 三行行尾常显「长按支付宝」",
+                                  @"长按触发统一走副动作，触点震动与日志都打了点"]},
     ];
 }
 

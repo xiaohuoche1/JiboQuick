@@ -102,12 +102,118 @@ static BOOL JBSSpringBoardOpen(NSURL *url) {
     return NO;
 }
 
+#pragma mark - 收款码图片
+
+static void JBSHideMyQRImage(void);
+
+/* 关图只需要一个 target，给它一个常驻单例，别让 window 自己去管生命周期。 */
+@interface JBSQRDismisser : NSObject
++ (instancetype)shared;
+- (void)dismiss;
+@end
+
+@implementation JBSQRDismisser
++ (instancetype)shared {
+    static JBSQRDismisser *s; static dispatch_once_t once;
+    dispatch_once(&once, ^{ s = [JBSQRDismisser new]; });
+    return s;
+}
+- (void)dismiss { JBSHideMyQRImage(); }
+@end
+
+/* 收款码图片放哪：先看偏好指定的路径，再依次找插件目录里的约定文件名。
+ * 用户用 Filza 丢一张图进去就能用，不需要填路径。 */
+static NSString *JBSMyQRImagePath(void) {
+    NSMutableArray<NSString *> *cands = [NSMutableArray array];
+    NSString *custom = JBSQuickPrefString(@"MyQRImagePath", @"");
+    if (custom.length) [cands addObject:custom];
+    NSString *dir = @"/var/mobile/Library/JiboQuick";
+    for (NSString *n in @[@"myqr.png", @"myqr.jpg", @"myqr.jpeg", @"收款码.png", @"收款码.jpg"]) {
+        [cands addObject:[dir stringByAppendingPathComponent:n]];
+    }
+    for (NSString *p in cands) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) return p;
+    }
+    return nil;
+}
+
+static UIWindow *gJBSQRLocalWindow = nil;
+
+/* 全屏亮出本地收款码。点任意位置关。
+ * 必须是独立 window 且层级高于短柄（短柄在 100）：挂在 rootViewController 上
+ * 会被短柄那个全屏窗口吃掉点击 —— 更新弹窗踩过这个坑。 */
+static BOOL JBSShowMyQRImage(void) {
+    NSString *path = JBSMyQRImagePath();
+    if (!path.length) { JBSQuickLog(@"收款码：没有本地码图，改走微信"); return NO; }
+    UIImage *img = [UIImage imageWithContentsOfFile:path];
+    if (!img) { JBSQuickLog(@"收款码：图读不出来 %@", path); return NO; }
+
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (((UIWindowScene *)s).activationState == UISceneActivationStateForegroundActive) {
+            scene = (UIWindowScene *)s;
+            break;
+        }
+    }
+    if (!scene) { JBSQuickLog(@"收款码：没有前台 scene"); return NO; }
+
+    if (gJBSQRLocalWindow) { gJBSQRLocalWindow.hidden = YES; gJBSQRLocalWindow = nil; }
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.windowLevel = 1000.0;
+    w.backgroundColor = [UIColor colorWithWhite:0 alpha:0.92];
+
+    UIImageView *iv = [[UIImageView alloc] initWithImage:img];
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.translatesAutoresizingMaskIntoConstraints = NO;
+    iv.layer.cornerRadius = 14;
+    iv.clipsToBounds = YES;
+    iv.backgroundColor = UIColor.whiteColor;
+    [w addSubview:iv];
+
+    UILabel *tip = [[UILabel alloc] init];
+    tip.text = @"收款码 · 点任意处关闭";
+    tip.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    tip.textColor = [UIColor colorWithWhite:1 alpha:0.75];
+    tip.textAlignment = NSTextAlignmentCenter;
+    tip.translatesAutoresizingMaskIntoConstraints = NO;
+    [w addSubview:tip];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [iv.centerXAnchor constraintEqualToAnchor:w.centerXAnchor],
+        [iv.centerYAnchor constraintEqualToAnchor:w.centerYAnchor constant:-20],
+        [iv.widthAnchor constraintEqualToAnchor:w.widthAnchor multiplier:0.74],
+        [iv.heightAnchor constraintEqualToAnchor:iv.widthAnchor],
+        [tip.centerXAnchor constraintEqualToAnchor:w.centerXAnchor],
+        [tip.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:16],
+    ]];
+
+    UITapGestureRecognizer *tap =
+        [[UITapGestureRecognizer alloc] initWithTarget:[JBSQRDismisser shared]
+                                                action:@selector(dismiss)];
+    [w addGestureRecognizer:tap];
+
+    w.hidden = NO;
+    gJBSQRLocalWindow = w;
+    JBSQuickLog(@"收款码：亮出本地图 %@", path.lastPathComponent);
+    return YES;
+}
+
+static void JBSHideMyQRImage(void) {
+    if (!gJBSQRLocalWindow) return;
+    gJBSQRLocalWindow.hidden = YES;
+    gJBSQRLocalWindow = nil;
+    JBSQuickLog(@"收款码：已关闭");
+}
+
 /* 只发一次跳转请求。
  * 关键教训（1.0.2 真机）：返回值不可信 —— openURL:withOptions: 对 weixin:// 常返 NO
  * 但其实已经拉起微信了，于是我们接着调 openSensitiveURL 又拉一次、SBS 函数再拉一次，
  * 用户看到的就是"扫一扫要打开三次"。所以这里只调一个最可靠的入口，
  * 成败都不再换第二个方法。 */
 /* 哪个 App 认这个 scheme —— 只为落地校验日志服务，认不出就返回 nil。 */
+static void JBSOpenSchemes(NSArray<NSString *> *schemes, NSString *ident);
+
 static NSString *JBSBundleIdForScheme(NSString *scheme) {
     if ([scheme hasPrefix:@"weixin://"] || [scheme hasPrefix:@"wxwork://"]) return @"com.tencent.xin";
     if ([scheme hasPrefix:@"alipay"]) return @"com.eg.android.AlipayGphone";
@@ -342,12 +448,15 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
         return YES;
     }
     JBSQuickLog(@"动作：执行 %@（%@）", action.identifier, action.title);
-    /* 跳转放到后台队列：
-     * openURL 是同步 XPC，微信/支付宝冷启动时会把主线程按住几百毫秒，
-     * 环的收起动画正卡在这一帧 —— 用户感受就是"点了半天没反应"。
-     * 后台线程发跳转，主线程动画一路顺滑，应用该多久起来就多久起来。 */
-    NSArray<NSString *> *schemes = action.urlSchemes;
-    NSString *ident = action.identifier;
+    JBSOpenSchemes(action.urlSchemes, action.identifier);
+    return YES;
+}
+
+/* 按顺序试一组 scheme。跳转放到后台队列：
+ * openURL 是同步 XPC，微信/支付宝冷启动时会把主线程按住几百毫秒，
+ * 环的收起动画正卡在这一帧 —— 用户感受就是"点了半天没反应"。
+ * 后台线程发跳转，主线程动画一路顺滑，应用该多久起来就多久起来。 */
+static void JBSOpenSchemes(NSArray<NSString *> *schemes, NSString *ident) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
                    dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         for (NSString *scheme in schemes) {
@@ -375,7 +484,6 @@ BOOL JBSRunQuickAction(JBSQuickAction *action) {
         }
         JBSQuickLog(@"动作：失败 %@ —— 没有应用接受这些 scheme", ident);
     });
-    return YES;
 }
 
 #pragma mark - 截屏
@@ -1493,6 +1601,12 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
             @[@"weixin://widget/myqr", @"weixin://dl/myqr"], NO);
         qr.altSchemes = @[@"alipays://platformapi/startapp?appId=20000123",
                           @"alipayqr://platformapi/startapp?appId=20000123"];
+        /* 点了先看有没有本地码图：有就直接铺在屏幕上给客人扫，
+         * 一分钱不依赖微信版本，也不用等它冷启动。没有才走 scheme。 */
+        qr.handler = ^{
+            if (JBSShowMyQRImage()) return;
+            JBSOpenSchemes(@[@"weixin://widget/myqr", @"weixin://dl/myqr"], @"myqr");
+        };
         qr.fallback = @"收";
         [out addObject:qr];
     }

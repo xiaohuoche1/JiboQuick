@@ -49,11 +49,15 @@ static UIColor *JBSAccentColor(void) {
  * 默认不显示，改成 ShowHoldHint=1 才画；对应的说明写在设置页
  * 「面板里的动作」那组的 footer 里。 */
 static NSString *hintForAction(NSString *ident) {
+    /* 这三个是"双入口"动作：点 = 主 App，长按 = 另一家。
+     * 提示必须常显 —— 不写出来没人会去长按，等于功能不存在。 */
+    if ([ident isEqualToString:@"scan"]) return @"长按支付宝";
+    if ([ident isEqualToString:@"pay"]) return @"长按支付宝";
+    if ([ident isEqualToString:@"myqr"]) return @"长按支付宝";
+    /* 截屏 / 剪贴板的长按说明默认收起（用户嫌面板挤），设置里能打开。 */
     if (!JBSQuickPrefBool(@"ShowHoldHint", NO)) return nil;
     if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
     if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
-    if ([ident isEqualToString:@"pay"]) return @"长按支付宝";
-    if ([ident isEqualToString:@"scan"]) return @"长按支付宝";
     return nil;
 }
 

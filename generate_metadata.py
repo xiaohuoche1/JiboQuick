@@ -93,13 +93,19 @@ ROOT_ITEMS = [
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
                    '扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。'
-                   '两个长按动作：剪贴板长按清空历史、截屏长按框选区域；'
-                   '面板里那行小字（“长按清空”“长按区域”）默认不显示，想让它出现就打开下面这一项。'},
+                   '三个双入口动作：扫一扫、付款码、收款码——点=主用那家，长按=支付宝，'
+                   '行尾的「长按支付宝」是常显的，不然没人知道还有长按。'
+                   '另外两个长按：剪贴板长按清空历史、截屏长按框选区域；'
+                   '这两行的行尾小字默认不显示，想让它出现就打开下面这一项。'},
     b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': False}),
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
     b({'label': '付款码（微信 / 支付宝）', 'key': 'ActionPay', 'default': True}),
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),
-    b({'label': '收款码（点=微信，长按=支付宝）', 'key': 'ActionMyQR', 'default': False}),
+    b({'label': '收款码（点=本地码图/微信，长按=支付宝）', 'key': 'ActionMyQR', 'default': False,
+       'hint': '把收款码图片（微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存图片）'
+               '用 Filza 放进 /var/mobile/Library/JiboQuick/，命名 myqr.png。'
+               '放好后点「收款码」直接全屏亮出这张图给客人扫，不打开微信、不受微信版本影响；'
+               '没有这张图才去调微信的收款码页面。长按一律是支付宝收款码。'}),
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
