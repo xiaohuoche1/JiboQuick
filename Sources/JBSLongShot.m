@@ -683,24 +683,24 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (srcTop > (NSInteger)sh - 16) srcTop = (NSInteger)sh - 16;
     CGRect cropRect = CGRectMake(0, (CGFloat)srcTop, (CGFloat)sw, (CGFloat)((NSInteger)sh - srcTop));
     CGImageRef body = CGImageCreateWithImageInRect(cg, cropRect);
+    /* 注意：body 非空时 use 就是 body 本身（不再额外 retain），
+     * 所以全函数只释放 use 一次。曾经这里 body 与 use 各 release 一次，
+     * 同一张 CGImage 被释放两遍，真机上表现为 CFRelease 里 SIGBUS。 */
     CGImageRef use = body ? body : CGImageRetain(cg);
 
     NSInteger bodyW = (NSInteger)CGImageGetWidth(use);
     NSInteger bodyH = (NSInteger)CGImageGetHeight(use);
     if (bodyW < 16 || bodyH < 16) {
-        if (body) CGImageRelease(body);
         CGImageRelease(use);
         return;
     }
     NSInteger takeSrc = full ? bodyH : MIN(newRows, bodyH);
     if (takeSrc < 2) {
-        if (body) CGImageRelease(body);
         CGImageRelease(use);
         return;
     }
     NSInteger takePx = (NSInteger)lround((CGFloat)takeSrc * JBSLS_OutWidth / (CGFloat)bodyW);
     if (takePx < 2) {
-        if (body) CGImageRelease(body);
         CGImageRelease(use);
         return;
     }
@@ -708,7 +708,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
         takePx = self.canvasHeight - self.written;
         if (takePx < 2) {
             JBSQuickLog(@"长截图：到高度上限，后续帧不再接");
-            if (body) CGImageRelease(body);
             CGImageRelease(use);
             return;
         }
@@ -722,7 +721,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (piece) CGImageRelease(piece);
     self.written += takePx;
     self.frames += 1;
-    if (body) CGImageRelease(body);
     CGImageRelease(use);
     JBSQuickLog(@"长截图：第 %ld 帧 接入 %ld 源行 → %ld px（累计 %ld px）",
                 (long)self.frames, (long)takeSrc, (long)takePx, (long)self.written);
