@@ -929,9 +929,11 @@ static BOOL JBSDeviceLocked(void) {
          * 以前是"播完 0.1 秒收起动画再启动"，白等一截，用户感受到的就是卡。 */
         BOOL launchesApp = [a.identifier hasPrefix:@"custom"];
         if (launchesApp) {
+            /* 顺序很重要：先把面板收掉（纯 UI，立刻有反馈），再发启动请求。
+             * 反过来的话，只要启动那一步慢一点，用户看到的就是"面板点住不动"。 */
+            [s dismissRing];
             BOOL ok = JBSRunQuickAction(a);
             JBSQuickLog(@"环：动作 %@ 立即执行 结果=%d", a.identifier, ok);
-            [s dismissRing];
             return;
         }
         [s dismissRingCompletion:^{

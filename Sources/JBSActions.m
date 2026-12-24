@@ -1000,6 +1000,9 @@ static void JBSBuildBundleIdTable(void) {
  * 用户从呼出到点下去通常有一两秒，这点时间足够把表建完，点下去就是直开。 */
 static NSString *JBSResolveBundleIdSlow(NSString *target);
 
+/* 定义在下面「启动」那一节；预热要用，先声明。 */
+static BOOL JBSSBSLaunchById(NSString *bid, BOOL suspended);
+
 /* 面板展开就先把启动通道摸一遍：dlsym/dlopen 第一次要几十毫秒，
  * 摊到展开时做，点击那一下不用再付。 */
 static void JBSPrewarmLaunchChannel(void) {
@@ -1016,15 +1019,16 @@ static void JBSPrewarmLaunchChannel(void) {
  * 已经在跑的 App 这里是空操作，不会切前台。 */
 static void JBSPrewarmApp(NSString *bid) {
     if (!bid.length) return;
-    UIApplication *app = UIApplication.sharedApplication;
-    SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
-    if (![app respondsToSelector:sel]) return;
-    @try {
-        ((void (*)(id, SEL, id, BOOL))objc_msgSend)(app, sel, bid, YES);
-        JBSQuickLog(@"预热：%@ 后台挂起启动", bid);
-    } @catch (id e) {
-        JBSQuickLog(@"预热：%@ 抛异常 %@", bid, e);
-    }
+    /* 同样不能在主线程发：SB 自己等自己的 XPC 会把面板冻住 ——
+     * 1.3.46 就是这么把"点完卡死"做出来的。这里走后台队列。 */
+    NSString *b = [bid copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        if (JBSSBSLaunchById(b, YES)) {
+            JBSQuickLog(@"预热：%@ 已挂起启动", b);
+        } else {
+            JBSQuickLog(@"预热：%@ 没拉起来（通道不可用）", b);
+        }
+    });
 }
 
 void JBSWarmCustomTargets(void) {
@@ -1240,7 +1244,22 @@ static NSString *JBSResolveBundleIdSlow(NSString *target) {
 /* 快通道：SBSLaunchApplicationWithIdentifier 是同步但毫秒级的老接口，
  * 返回 0 就是受理了。它比 LS 的 openApplicationWithBundleID: 快一个数量级 ——
  * 后者是"打开并等上屏"的同步语义，实测能把调用线程堵十秒。 */
-static BOOL JBSSBSLaunchById(NSString *bid) {
+/* 关键约束：SpringBoard 自己调用启动接口会同步等 XPC，而应答要回到 SpringBoard
+ * 主线程来处理 —— 我们在主线程上等，就成了"自己等自己"，整块面板当场冻住。
+ * 所以所有启动请求一律走这条后台串行队列，主线程只负责把面板收起来。 */
+static dispatch_queue_t JBSLaunchQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("com.jiboteng.quick.launch", DISPATCH_QUEUE_SERIAL);
+        dispatch_set_target_queue(q, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    });
+    return q;
+}
+
+/* 快通道：SBSLaunchApplicationWithIdentifier，返回 0 即受理。
+ * 只能在后台线程调（见上）。 */
+static BOOL JBSSBSLaunchById(NSString *bid, BOOL suspended) {
     typedef int (*SBSLaunchFn)(CFStringRef, Boolean);
     static SBSLaunchFn fn = NULL;
     static BOOL probed = NO;
@@ -1253,69 +1272,61 @@ static BOOL JBSSBSLaunchById(NSString *bid) {
     }
     if (!fn) return NO;
     int rc = 1;
-    @try { rc = fn((__bridge CFStringRef)bid, false); } @catch (id e) { rc = 1; }
-    JBSQuickLog(@"启动：SBSLaunch %@ -> %d", bid, rc);
+    @try { rc = fn((__bridge CFStringRef)bid, suspended ? true : false); }
+    @catch (id e) { rc = 1; }
+    JBSQuickLog(@"启动：SBSLaunch %@ suspended=%d -> %d", bid, suspended, rc);
     return rc == 0;
 }
 
-/* 次快通道：UIApplication 的私有老接口，SB 里能用，同步返回、不等上屏。 */
-static BOOL JBSUIKitLaunchById(NSString *bid) {
-    UIApplication *app = UIApplication.sharedApplication;
-    SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
-    if (![app respondsToSelector:sel]) return NO;
+/* 慢通道兜底：LS 的 openApplicationWithBundleID: 是"打开并等上屏"的同步语义，
+ * 后台调用只是慢（可能十几秒），但不会冻界面。 */
+static BOOL JBSLSLaunchById(NSString *bid) {
+    id ws = JBSLaunchWorkspace();
+    SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
+    if (!ws || ![ws respondsToSelector:open]) return NO;
     BOOL ok = NO;
-    @try {
-        ((void (*)(id, SEL, id, BOOL))objc_msgSend)(app, sel, bid, NO);
-        ok = YES;
-    } @catch (id e) { ok = NO; }
-    JBSQuickLog(@"启动：UIApplication launch %@ -> %d", bid, ok);
+    @try { ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bid); }
+    @catch (id e) { ok = NO; }
+    JBSQuickLog(@"启动：LS %@ -> %d", bid, ok);
     return ok;
+}
+
+static BOOL JBSFrontBoardLaunchById(NSString *bid) {
+    Class cls = objc_getClass("FBSSystemService");
+    if (!cls) return NO;
+    SEL shared = NSSelectorFromString(@"sharedService");
+    if (![cls respondsToSelector:shared]) return NO;
+    id svc = ((id (*)(id, SEL))objc_msgSend)(cls, shared);
+    SEL fbo = NSSelectorFromString(@"openApplication:options:withResult:");
+    if (!svc || ![svc respondsToSelector:fbo]) return NO;
+    @try {
+        NSDictionary *opts = @{ @"__ActivateSuspended": @YES, @"origin": @"springboard" };
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(svc, fbo, bid, opts, ^(NSError *e) {
+            JBSQuickLog(@"启动：FrontBoard %@ -> %@", bid, e ?: @"ok");
+        });
+        return YES;
+    } @catch (id e) { return NO; }
 }
 
 static void JBSLaunchBundleId(NSString *bid, NSString *title) {
     if (!bid.length) return;
-    /* 面板先收：别让人盯着不动的面板等启动。 */
+    /* 主线程这一步只做纯 UI：把面板收掉，手感立刻有反馈。 */
     [[JBSQuickController shared] dismissRing];
 
-    if (JBSSBSLaunchById(bid)) return;
-    if (JBSUIKitLaunchById(bid)) return;
-
-    /* 慢通道兜底：LS 的 openApplicationWithBundleID: 必须丢后台 ——
-     * 它在主线程会把整个桌面冻十几秒，这正是"点了卡一会才打开"的根因。 */
-    JBSQuickLog(@"启动：转后台 LS 拉起 %@", bid);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        id ws = JBSLaunchWorkspace();
-        SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
-        BOOL ok = NO;
-        if (ws && [ws respondsToSelector:open]) {
-            @try { ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bid); }
-            @catch (id e) { ok = NO; }
-        }
-        JBSQuickLog(@"启动：LS 后台 %@ -> %d", bid, ok);
-        if (ok) return;
-        /* LS 也不认：再给 FrontBoard 一次机会（同样在后台）。 */
-        Class fbs = objc_getClass("FBSSystemService");
-        SEL shared = NSSelectorFromString(@"sharedService");
-        id svc = ([fbs respondsToSelector:shared])
-                     ? ((id (*)(id, SEL))objc_msgSend)(fbs, shared) : nil;
-        SEL fbo = NSSelectorFromString(@"openApplication:options:withResult:");
-        if (svc && [svc respondsToSelector:fbo]) {
-            @try {
-                NSDictionary *opts = @{ @"__ActivateSuspended": @YES,
-                                        @"origin": @"springboard" };
-                ((void (*)(id, SEL, id, id, id))objc_msgSend)(svc, fbo, bid, opts,
-                                                              ^(NSError *e) {
-                    JBSQuickLog(@"启动：FrontBoard %@ -> %@", bid, e ?: @"ok");
-                });
-                return;
-            } @catch (id e) { }
-        }
+    NSString *b = [bid copy];
+    NSString *t = [title copy];
+    dispatch_async(JBSLaunchQueue(), ^{
+        JBSQuickLog(@"启动：开始 %@（后台队列）", b);
+        if (JBSSBSLaunchById(b, NO)) return;
+        if (JBSLSLaunchById(b)) return;
+        if (JBSFrontBoardLaunchById(b)) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            JBSAlert(title ?: @"自定义槽",
-                     [NSString stringWithFormat:@"系统没让拉起 %@", bid]);
+            JBSAlert(t ?: @"自定义槽",
+                     [NSString stringWithFormat:@"系统没让拉起 %@", b]);
         });
     });
 }
+
 
 static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
     if (!target.length) {
