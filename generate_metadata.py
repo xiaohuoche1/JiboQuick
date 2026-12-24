@@ -90,7 +90,6 @@ ROOT_ITEMS = [
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),
     b({'label': '剪贴板历史', 'key': 'ActionClipboard', 'default': True}),
     b({'label': '截屏', 'key': 'ActionScreenshot', 'default': True}),
-    b({'label': '区域截屏', 'key': 'ActionRegion', 'default': False}),
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
     b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),

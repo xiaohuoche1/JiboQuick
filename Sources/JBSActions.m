@@ -993,23 +993,8 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:shot];
     }
 
-    /* 5b. 区域截屏 —— 自己框选一块再截，默认关。
-     * 面板先收起再弹选框，不然选框下面还压着面板自己。 */
-    if (JBSQuickPrefBool(@"ActionRegion", NO)) {
-        JBSQuickAction *region = [JBSQuickAction actionWithIdentifier:@"region"
-                                                               title:@"区域截屏"
-                                                              symbol:@"crop"];
-        region.fallback = @"区";
-        region.handler = ^{
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                if (!JBSQuickRegionShotOpen()) {
-                    JBSQuickLog(@"区域截屏：打不开选区");
-                }
-            });
-        };
-        [out addObject:region];
-    }
+    /* 区域截屏不再单独占一行：长按「截屏」就直接进选区（见 JBSQuickController
+     * 的 onItemLongPressed）。面板少一行，功能一个不少。 */
 
     /* 6. 手电筒 —— 夜间/找东西。默认关（很多人不用）。 */
     if (JBSQuickPrefBool(@"ActionTorch", NO)) {

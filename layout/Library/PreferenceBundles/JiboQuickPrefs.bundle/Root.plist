@@ -258,20 +258,6 @@
 		</dict>
 		<dict>
 			<key>label</key>
-			<string>区域截屏</string>
-			<key>key</key>
-			<string>ActionRegion</string>
-			<key>default</key>
-			<false/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>label</key>
 			<string>手电筒</string>
 			<key>key</key>
 			<string>ActionTorch</string>

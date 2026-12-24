@@ -708,7 +708,6 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
           @"sym": @"doc.on.clipboard"},
         @{@"id": @"screenshot", @"name": @"截屏", @"key": @"ActionScreenshot",
           @"sym": @"camera.viewfinder"},
-        @{@"id": @"region", @"name": @"区域截屏", @"key": @"ActionRegion", @"sym": @"crop"},
         @{@"id": @"torch", @"name": @"手电", @"key": @"ActionTorch", @"sym": @"flashlight.on.fill"},
         @{@"id": @"record", @"name": @"录屏", @"key": @"ActionRecord", @"sym": @"record.circle"},
         @{@"id": @"mute", @"name": @"静音", @"key": @"ActionMute", @"sym": @"bell.slash.fill"},
@@ -1275,7 +1274,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.37";
+    if (!ver.length) ver = @"1.3.38";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1565,13 +1564,16 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
     [tv deselectRowAtIndexPath:ip animated:YES];
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
     NSString *action = it[@"action"];
-    if (!action.length) return;
 
-    JBSPrefsLog(@"点击 action=%@", action);
+    /* 文本行的 specifier 不带 action，以前放在 action 判空之后，
+     * 结果是"开关能开、自定义那几行点了没反应"。先认 cell 类型再判 action。 */
     if ([it[@"cell"] isEqualToString:@"PSEditTextCell"]) {
         [self jbsEditTextRow:it];
         return;
     }
+    if (!action.length) return;
+
+    JBSPrefsLog(@"点击 action=%@", action);
     if (JBSSliderSpec(action)) return;   /* 滑块行：点行不改值，拖那条 */
     if (JBSCycleTable()[action]) {
         [self cycleValueForAction:action];
@@ -2334,8 +2336,8 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
                   @"③ 左滑一条可固定或删除；顶部可在「全部 / 收藏」之间切换。\n"
                   @"④ 每条下面会标来源 App（微信、Safari…）和时间，翻旧记录好认。\n\n"
                   @"【截图与录屏】\n"
-                  @"① 「截屏」走系统截屏；「区域截屏」在屏幕上划一个框，抬手即截，"
-                  @"✕ 取消，框太小会提示重划。\n"
+                  @"① 「截屏」走系统截屏；长按「截屏」= 区域截屏，在屏幕上划一个框，"
+                  @"抬手即截，✕ 取消，框太小会提示重划。\n"
                   @"② 「录屏」走系统录屏（等同控制中心那个按钮），再点一次停止，"
                   @"视频直接进相册。\n\n"
                   @"【震动】\n"

@@ -922,20 +922,18 @@ static BOOL JBSDeviceLocked(void) {
         typeof(self) s = weak;
         if (!s) return;
         if ([a.identifier isEqualToString:@"screenshot"]) {
-            JBSQuickAction *region = nil;
-            for (JBSQuickAction *x in actions) {
-                if ([x.identifier isEqualToString:@"region"]) { region = x; break; }
-            }
-            if (!region) {
-                JBSQuickLog(@"环：长按截屏——区域截屏没启用");
-                JBSHapticNotify(NO);
-                [s dismissRing];
-                return;
-            }
+            /* 区域截屏已经是「截屏」的长按副动作，面板里不再单列一行，
+             * 所以这里直接调选区入口，不再依赖某个动作是否启用。 */
             JBSQuickLog(@"环：长按截屏 -> 区域截屏");
             [s dismissRingCompletion:^{
                 JBSHapticNotify(YES);
-                JBSRunQuickAction(region);
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    if (!JBSQuickRegionShotOpen()) {
+                        JBSQuickLog(@"区域截屏：打不开选区");
+                        JBSHapticNotify(NO);
+                    }
+                });
             }];
             return;
         }
