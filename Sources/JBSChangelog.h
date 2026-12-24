@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.67"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.68"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -73,6 +73,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"录屏仍被拒时自动回退成逐帧抓屏（CARenderServer），长截图照样能用",
                                   @"横幅改压在状态栏那一格，录制中一直能点「完成」，也不会被拼进长图",
                                   @"设置页「面板里的动作」补上「长截图」开关（之前只有排序列表里有）"]},
+        @{@"v": @"1.3.68", @"n": @[@"修点开长截图后桌面直接重启：采集画面原来走 Metal 取图，在 SpringBoard 里会把进程带崩",
+                                  @"改成纯 CPU 拷贝像素再拼，不碰 GPU，稳定优先",
+                                  @"采集帧的像素在回调里就拷完，不在别的队列上用已经回收的缓冲区"]},
     ];
 }
 

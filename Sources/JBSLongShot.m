@@ -16,7 +16,6 @@
 #import "JBScreenRecorder.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
-#import <CoreImage/CoreImage.h>
 #import <ReplayKit/ReplayKit.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <dlfcn.h>
@@ -149,6 +148,39 @@ static NSInteger JBSLSFindOverlap(NSMutableData *acc, NSMutableData *fresh) {
     return bestK;
 }
 
+/* CVPixelBuffer -> CGImage：整块像素拷贝一份再建图。
+ * 这里以前走 CIContext createCGImage，真机上采集刚起来一秒 SpringBoard 就整个重启
+ * （日志：采集已开始 → 季伯快捷载入），原因是 SpringBoard 里初始化 Metal 上下文
+ * 会把进程带下去。改成纯 CPU 的 memcpy + CGDataProvider，不碰 GPU。 */
+static CGImageRef JBSCopyCGImageFromPixelBuffer(CVPixelBufferRef pb) {
+    if (!pb) return NULL;
+    if (CVPixelBufferGetPixelFormatType(pb) != kCVPixelFormatType_32BGRA) return NULL;
+    CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+    size_t w = CVPixelBufferGetWidth(pb);
+    size_t h = CVPixelBufferGetHeight(pb);
+    size_t stride = CVPixelBufferGetBytesPerRow(pb);
+    const uint8_t *base = CVPixelBufferGetBaseAddress(pb);
+    CGImageRef img = NULL;
+    if (base && w > 15 && h > 15) {
+        size_t len = stride * h;
+        NSMutableData *d = [NSMutableData dataWithLength:len];
+        if (d.length == len) {
+            memcpy(d.mutableBytes, base, len);
+            CGDataProviderRef prov = CGDataProviderCreateWithCFData((__bridge CFDataRef)d);
+            if (prov) {
+                CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+                img = CGImageCreate(w, h, 8, 32, stride, cs,
+                                    kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
+                                    prov, NULL, false, kCGRenderingIntentDefault);
+                CGColorSpaceRelease(cs);
+                CGDataProviderRelease(prov);
+            }
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+    return img;
+}
+
 /* 兜底抓屏：CARenderServerRenderDisplay。
  * ReplayKit 采集在有些机型/系统上被 replayd 拒掉（-5803），这时只剩
  * "直接问渲染服务器要一帧"这条路 —— 它不经过取证服务，也不依赖 entitlement。 */
@@ -222,7 +254,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, strong) UILabel *tipLabel;
 @property (nonatomic, strong) NSTimer *ticker;
 @property (nonatomic, strong) dispatch_queue_t workQueue;
-@property (nonatomic, strong) CIContext *ciContext;
 
 @property (nonatomic, assign) CGContextRef canvas;
 @property (nonatomic, assign) NSInteger canvasHeight;
@@ -260,7 +291,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (screen.width < 1 || screen.height < 1) return;
 
     self.workQueue = dispatch_queue_create("com.jiboteng.quick.longshot", DISPATCH_QUEUE_SERIAL);
-    self.ciContext = [CIContext contextWithOptions:nil];
     self.canvasHeight = JBSLS_MaxHeight;
     self.written = 0;
     self.frames = 0;
@@ -415,6 +445,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
 }
 
 - (void)handleSampleBuffer:(CMSampleBufferRef)sample {
+    @try {
     if (self.finishing || !self.capturing) return;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
 
@@ -455,21 +486,21 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.lastCandidateAt = now;
     self.busyAppend = YES;
 
-    CIImage *ci = [CIImage imageWithCVPixelBuffer:CMSampleBufferGetImageBuffer(sample)];
-    CGSize extent = ci.extent.size;
-    CIContext *ctx = self.ciContext;
+    /* 像素必须在回调内拷完：CMSampleBuffer 一出回调就回收，
+     * 把它的 CVPixelBuffer 带到别的队列上用，指针悬空就是秒崩。 */
+    CGImageRef cg = JBSCopyCGImageFromPixelBuffer(CMSampleBufferGetImageBuffer(sample));
+    if (!cg) { self.busyAppend = NO; return; }
     dispatch_async(self.workQueue, ^{
         @autoreleasepool {
-            CGImageRef cg = NULL;
-            @try { cg = [ctx createCGImage:ci fromRect:CGRectMake(0, 0, extent.width, extent.height)]; }
-            @catch (id e) { cg = NULL; }
-            if (cg) {
-                [self appendCGImage:cg];
-                CGImageRelease(cg);
-            }
+            [self appendCGImage:cg];
+            CGImageRelease(cg);
             self.busyAppend = NO;
         }
     });
+    } @catch (id e) {
+        JBSQuickLog(@"长截图：帧处理抛异常 %@", e);
+        self.busyAppend = NO;
+    }
 }
 
 - (void)watchdog {
