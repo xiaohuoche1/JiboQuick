@@ -1188,18 +1188,84 @@ static NSString *JBSResolveBundleIdSlow(NSString *target) {
 }
 
 
-static void JBSLaunchBundleId(NSString *bid, NSString *title) {
-    id ws = JBSLaunchWorkspace();
-    SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
-    if (ws && [ws respondsToSelector:open]) {
-        BOOL ok = NO;
-        @try { ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bid); } @catch (id e) { ok = NO; }
-        JBSQuickLog(@"自定义槽：拉起 %@ -> %d", bid, ok);
-        if (!ok) JBSAlert(title ?: @"自定义槽",
-                          [NSString stringWithFormat:@"系统没让拉起 %@", bid]);
-        return;
+/* 快通道：SBSLaunchApplicationWithIdentifier 是同步但毫秒级的老接口，
+ * 返回 0 就是受理了。它比 LS 的 openApplicationWithBundleID: 快一个数量级 ——
+ * 后者是"打开并等上屏"的同步语义，实测能把调用线程堵十秒。 */
+static BOOL JBSSBSLaunchById(NSString *bid) {
+    typedef int (*SBSLaunchFn)(CFStringRef, Boolean);
+    static SBSLaunchFn fn = NULL;
+    static BOOL probed = NO;
+    if (!probed) {
+        probed = YES;
+        void *h = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/"
+                         "SpringBoardServices", RTLD_LAZY);
+        if (h) fn = (SBSLaunchFn)dlsym(h, "SBSLaunchApplicationWithIdentifier");
+        JBSQuickLog(@"启动：SBSLaunchApplicationWithIdentifier %s", fn ? "有" : "没有");
     }
-    JBSAlert(title ?: @"自定义槽", @"这台机器上打不开应用启动接口。");
+    if (!fn) return NO;
+    int rc = 1;
+    @try { rc = fn((__bridge CFStringRef)bid, false); } @catch (id e) { rc = 1; }
+    JBSQuickLog(@"启动：SBSLaunch %@ -> %d", bid, rc);
+    return rc == 0;
+}
+
+/* 次快通道：UIApplication 的私有老接口，SB 里能用，同步返回、不等上屏。 */
+static BOOL JBSUIKitLaunchById(NSString *bid) {
+    UIApplication *app = UIApplication.sharedApplication;
+    SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+    if (![app respondsToSelector:sel]) return NO;
+    BOOL ok = NO;
+    @try {
+        ((void (*)(id, SEL, id, BOOL))objc_msgSend)(app, sel, bid, NO);
+        ok = YES;
+    } @catch (id e) { ok = NO; }
+    JBSQuickLog(@"启动：UIApplication launch %@ -> %d", bid, ok);
+    return ok;
+}
+
+static void JBSLaunchBundleId(NSString *bid, NSString *title) {
+    if (!bid.length) return;
+    /* 面板先收：别让人盯着不动的面板等启动。 */
+    [[JBSQuickController shared] dismissRing];
+
+    if (JBSSBSLaunchById(bid)) return;
+    if (JBSUIKitLaunchById(bid)) return;
+
+    /* 慢通道兜底：LS 的 openApplicationWithBundleID: 必须丢后台 ——
+     * 它在主线程会把整个桌面冻十几秒，这正是"点了卡一会才打开"的根因。 */
+    JBSQuickLog(@"启动：转后台 LS 拉起 %@", bid);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        id ws = JBSLaunchWorkspace();
+        SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
+        BOOL ok = NO;
+        if (ws && [ws respondsToSelector:open]) {
+            @try { ok = ((BOOL (*)(id, SEL, id))objc_msgSend)(ws, open, bid); }
+            @catch (id e) { ok = NO; }
+        }
+        JBSQuickLog(@"启动：LS 后台 %@ -> %d", bid, ok);
+        if (ok) return;
+        /* LS 也不认：再给 FrontBoard 一次机会（同样在后台）。 */
+        Class fbs = objc_getClass("FBSSystemService");
+        SEL shared = NSSelectorFromString(@"sharedService");
+        id svc = ([fbs respondsToSelector:shared])
+                     ? ((id (*)(id, SEL))objc_msgSend)(fbs, shared) : nil;
+        SEL fbo = NSSelectorFromString(@"openApplication:options:withResult:");
+        if (svc && [svc respondsToSelector:fbo]) {
+            @try {
+                NSDictionary *opts = @{ @"__ActivateSuspended": @YES,
+                                        @"origin": @"springboard" };
+                ((void (*)(id, SEL, id, id, id))objc_msgSend)(svc, fbo, bid, opts,
+                                                              ^(NSError *e) {
+                    JBSQuickLog(@"启动：FrontBoard %@ -> %@", bid, e ?: @"ok");
+                });
+                return;
+            } @catch (id e) { }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            JBSAlert(title ?: @"自定义槽",
+                     [NSString stringWithFormat:@"系统没让拉起 %@", bid]);
+        });
+    });
 }
 
 static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
