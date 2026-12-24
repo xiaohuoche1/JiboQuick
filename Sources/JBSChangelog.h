@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.61"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.62"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -48,6 +48,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.61", @"n": @[@"面板分页：超过每页行数（默认 6）自动分成第 2 页",
                                   @"面板顶部加翻页条，点左右两角或在面板里左右一划都能翻",
                                   @"设置页「面板顺序」改成按住 ≡ 直接拖动排序，可设每页行数"]},
+        @{@"v": @"1.3.62", @"n": @[@"修亮度拖了不动：改成同时下发系统亮度客户端、SB 背光、DisplayServices",
+                                  @"滑条行上划动不再被当成翻页，拖音量亮度不会再跳页",
+                                  @"拖动写入合并到 25Hz，录屏时也不会拖不动",
+                                  @"「行尾显示长按提示」开关真正管全部行（原来三行绕开了它）",
+                                  @"每页行数上限从 8 提到 10，设置里 4~10 可选"]},
     ];
 }
 

@@ -103,7 +103,7 @@ ROOT_ITEMS = [
                    '「面板顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。'
                    '另外两个长按：剪贴板长按清空历史、截屏长按框选区域；'
                    '这两行的行尾小字默认不显示，想让它出现就打开下面这一项。'},
-    b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': False}),
+    b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': True}),
     b({'label': '音量滑条（轨道上左右拖）', 'key': 'ActionVolume', 'default': True}),
     b({'label': '亮度滑条（轨道上左右拖）', 'key': 'ActionBrightness', 'default': True}),
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),

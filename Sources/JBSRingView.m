@@ -46,17 +46,16 @@ static UIColor *JBSAccentColor(void) {
 
 /* 哪些行有"长按副动作"，以及行尾该印什么。集中在这里，
  * 免得布局和文案两处各写一遍、以后改漏一处。 */
-/* 行尾那行小字（"长按区域"/"长按清空"）。用户反馈面板里挤得慌，
- * 默认不显示，改成 ShowHoldHint=1 才画；对应的说明写在设置页
- * 「面板里的动作」那组的 footer 里。 */
+/* 行尾那行小字（"长按支付宝"/"长按区域"/"长按清空"）。
+ * 1.3.59 曾经让扫一扫那三行"无条件常显"，结果设置里那个开关看着像坏了
+ * （关掉还显示）—— 现在改成开关管全部，一行不留例外。
+ * 默认开：不写出来没人会去长按，等于功能不存在；嫌挤的自己关掉。 */
 static NSString *hintForAction(NSString *ident) {
-    /* 这三个是"双入口"动作：点 = 主 App，长按 = 另一家。
-     * 提示必须常显 —— 不写出来没人会去长按，等于功能不存在。 */
+    if (!JBSQuickPrefBool(@"ShowHoldHint", YES)) return nil;
+    /* 三个"双入口"动作：点 = 主 App，长按 = 另一家 */
     if ([ident isEqualToString:@"scan"]) return @"长按支付宝";
     if ([ident isEqualToString:@"pay"]) return @"长按支付宝";
     if ([ident isEqualToString:@"myqr"]) return @"长按支付宝";
-    /* 截屏 / 剪贴板的长按说明默认收起（用户嫌面板挤），设置里能打开。 */
-    if (!JBSQuickPrefBool(@"ShowHoldHint", NO)) return nil;
     if ([ident isEqualToString:@"screenshot"]) return @"长按区域";
     if ([ident isEqualToString:@"clipboard"]) return @"长按清空";
     return nil;
@@ -209,6 +208,11 @@ static void JBSBuildPlateTexture(UIView *plate) {
 @property(nonatomic, strong) UIView *sliderTrack;
 @property(nonatomic, strong) UIView *sliderFill;
 @property(nonatomic, strong) UILabel *sliderValue;
+/* 拖动节流：每帧都去写系统会让主线程排队（录屏时更明显，表现就是"拖不动"）。
+ * UI 每帧都跟手，写入合并到 25Hz，松手时强制补最后一帧。 */
+@property(nonatomic) CFTimeInterval lastSliderWrite;
+@property(nonatomic) CGFloat pendingSliderValue;
+@property(nonatomic) BOOL hasPendingSliderWrite;
 /* CF 主题行尾那个青色小方块（游戏列表右侧的执行按钮视觉） */
 @property(nonatomic, strong) UIView *cfChip;
 @property(nonatomic) NSInteger themeIndex;
@@ -435,6 +439,18 @@ static void JBSBuildPlateTexture(UIView *plate) {
     /* 数字始终居中（用户要的位置），不跟滑块跑 */
     _sliderValue.text = [NSString stringWithFormat:@"%ld%%", (long)lround(v * 100.0)];
     if (!notify) return;
+    _pendingSliderValue = v;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _lastSliderWrite < 0.04) {
+        _hasPendingSliderWrite = YES;
+        return;
+    }
+    _lastSliderWrite = now;
+    _hasPendingSliderWrite = NO;
+    [self pushSliderToSystem:v];
+}
+
+- (void)pushSliderToSystem:(CGFloat)v {
     if ([_action.identifier isEqualToString:@"volume"]) {
         JBSVolumeSet((float)v);
     } else {
@@ -444,6 +460,11 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
 - (void)handleSliderPan:(UIPanGestureRecognizer *)g {
     if (!_sliderRow || !_sliderTrack) return;
+    /* 按下就接管：不等位移阈值攒够，手指一动就跟手（默认 10pt 起步太肉） */
+    if (g.state == UIGestureRecognizerStateBegan) {
+        self.highlighted = NO;
+        [self setJitHighlighted:YES];
+    }
     CGPoint p = [g locationInView:self];
     CGFloat x0 = CGRectGetMinX(_sliderTrack.frame);
     CGFloat w = CGRectGetWidth(_sliderTrack.frame);
@@ -456,6 +477,14 @@ static void JBSBuildPlateTexture(UIView *plate) {
         JBSQuickLog(@"滑条：开始拖 %@", _action.identifier);
     } else if (g.state == UIGestureRecognizerStateEnded ||
                g.state == UIGestureRecognizerStateCancelled) {
+        [self setJitHighlighted:NO];
+        /* 节流期间攒下的最后一帧一定要落下去，否则"松手时停在 37%、
+         * 系统还停在 34%"，看起来就像没拖到位 */
+        if (_hasPendingSliderWrite) {
+            _hasPendingSliderWrite = NO;
+            _lastSliderWrite = CACurrentMediaTime();
+            [self pushSliderToSystem:_pendingSliderValue];
+        }
         JBSHapticImpact(2);
         JBSQuickLog(@"滑条：%@ 落到 %@",
                     _action.identifier,
@@ -577,7 +606,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
 #pragma mark - 环本体
 
-@interface JBSRingView () {
+@interface JBSRingView () <UIGestureRecognizerDelegate> {
     JBSRingPoint _centers[12];
     NSInteger _count;
 }
@@ -761,12 +790,14 @@ static void JBSBuildPlateTexture(UIView *plate) {
                                                       action:@selector(swipeLeftTapped)];
         swL.direction = UISwipeGestureRecognizerDirectionLeft;
         swL.cancelsTouchesInView = NO;
+        swL.delegate = self;
         [self addGestureRecognizer:swL];
         UISwipeGestureRecognizer *swR =
             [[UISwipeGestureRecognizer alloc] initWithTarget:self
                                                       action:@selector(swipeRightTapped)];
         swR.direction = UISwipeGestureRecognizerDirectionRight;
         swR.cancelsTouchesInView = NO;
+        swR.delegate = self;
         [self addGestureRecognizer:swR];
     }
     return self;
@@ -858,6 +889,22 @@ static void JBSBuildPlateTexture(UIView *plate) {
     for (NSInteger i = 0; i < (NSInteger)self.pagerDots.count; i++) {
         self.pagerDots[(NSUInteger)i].backgroundColor = (i == self.page) ? on : off;
     }
+}
+
+/* 手指落在滑条行上时，翻页手势必须让路。
+ * 不然快速拖音量/亮度会被判成"左划翻页"：滑条突然消失、跳到第二页，
+ * 用户的感觉就是"滑不出来"（录屏时手指更急，更明显）。 */
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if ([g isKindOfClass:UISwipeGestureRecognizer.class]) {
+        CGPoint p = [g locationInView:self];
+        UIView *hit = [self itemViewAtPoint:p];
+        if (hit && [hit isKindOfClass:JBSRingItemView.class] &&
+            ((JBSRingItemView *)hit).sliderRow) {
+            JBSQuickLog(@"面板：滑条行上的划动不当翻页");
+            return NO;
+        }
+    }
+    return YES;
 }
 
 - (void)pagerPrevTapped { [self changePage:-1]; }

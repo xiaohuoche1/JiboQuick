@@ -147,6 +147,15 @@ void JBSQuickLog(NSString *format, ...) {
 }
 
 void JBSQuickSeedDefaults(void) {
+    /* 1.3.62 一次性迁移：这个开关以前形同虚设（扫一扫那三行绕开它常显），
+     * 老用户域里被播种成 0，开关修好之后如果还停在 0，用户会以为"没修"。
+     * 只迁一次，之后完全尊重用户自己的选择。 */
+    if (!JBSQuickPrefBool(@"HintDefaultFixed", NO)) {
+        JBSQuickSetPref(@"ShowHoldHint", @YES);
+        JBSQuickSetPref(@"HintDefaultFixed", @YES);
+        JBSQuickLog(@"偏好：1.3.62 把「行尾长按提示」统一打开一次");
+    }
+
     /* 只补缺失键，绝不覆盖用户已改过的值。
      * 这就是 0.8.9 那个坑：Root.plist 的 default 只是设置页显示用，
      * 偏好域里没有键时 CFPreferencesGetAppBooleanValue 返回 NO（不是 default）。 */
@@ -180,7 +189,7 @@ void JBSQuickSeedDefaults(void) {
         {"PanelCentered", @NO},
         {"PanelTheme", @0},
         {"RespringMode", @0},
-        {"ShowHoldHint", @0},
+        {"ShowHoldHint", @1},
         {"PrewarmCustom", @1},
         {"ActionRespring", @NO},
         {"ActionMyQR", @NO},    /* 面板里放「收款码」 */

@@ -1917,22 +1917,145 @@ BOOL JBSVolumeSet(float v) {
     }
 }
 
-/* 亮度：UIScreen.brightness 在 SpringBoard 进程里读写的就是系统亮度，改完
- * 控制中心的亮度条也同步。必须主线程写 —— 调用方（行视图拖动手势）本来就在主线程。 */
+/* ---- 背光 ----
+ * 真机反馈：拖亮度条数字会变、屏幕不动。原因是在 SpringBoard 里写
+ * UIScreen.brightness 只改了这个对象，没有下发到背光系统。
+ * 真正能改屏的是下面这几条路，全部下发一遍（哪条能成就成），
+ * 顺序按可靠性排：BrightnessSystemClient（和设置里亮度条同源）→
+ * SBBacklightController（SpringBoard 自己的背光控制器）→ DisplayServices → UIScreen。
+ * 可用路径只在变化时打一次日志，免得拖动时把日志刷满。 */
+
+static id JBSBrightnessClient(void) {
+    static id client = nil;
+    static BOOL tried = NO;
+    if (tried) return client;
+    tried = YES;
+    Class cls = objc_getClass("BrightnessSystemClient");
+    if (!cls) {
+        dlopen("/System/Library/PrivateFrameworks/BrightnessSystem.framework/BrightnessSystem",
+               RTLD_LAZY);
+        cls = objc_getClass("BrightnessSystemClient");
+    }
+    if (!cls) { JBSQuickLog(@"亮度：没有 BrightnessSystemClient"); return nil; }
+    id obj = ((id (*)(id, SEL))objc_msgSend)((id)[cls alloc], NSSelectorFromString(@"init"));
+    if (obj) JBSQuickLog(@"亮度：BrightnessSystemClient 就绪");
+    client = obj;
+    return client;
+}
+
+static BOOL JBSBrightnessBacklight(float v) {
+    Class cls = objc_getClass("SBBacklightController");
+    if (!cls) {
+        dlopen("/System/Library/PrivateFrameworks/SpringBoardUIServices.framework/SpringBoardUIServices",
+               RTLD_LAZY);
+        cls = objc_getClass("SBBacklightController");
+    }
+    if (!cls) return NO;
+    SEL sh = NSSelectorFromString(@"sharedInstance");
+    id inst = [cls respondsToSelector:sh] ? ((id (*)(id, SEL))objc_msgSend)((id)cls, sh) : nil;
+    if (!inst) return NO;
+    SEL set = NSSelectorFromString(@"setBacklightLevel:");
+    if ([inst respondsToSelector:set]) {
+        @try { ((void (*)(id, SEL, float))objc_msgSend)(inst, set, v); return YES; }
+        @catch (id e) { JBSQuickLog(@"亮度：setBacklightLevel 抛异常 %@", e); }
+    }
+    SEL set2 = NSSelectorFromString(@"setBacklightLevel:forReason:");
+    if ([inst respondsToSelector:set2]) {
+        @try { ((void (*)(id, SEL, float, id))objc_msgSend)(inst, set2, v, @"JiboQuick"); return YES; }
+        @catch (id e) { JBSQuickLog(@"亮度：setBacklightLevel:forReason 抛异常 %@", e); }
+    }
+    return NO;
+}
+
+/* DisplayServices：主屏 id 各版本符号名不一致，两个都试，拿不到就放弃这条路。 */
+static void *gJBSDisplayServices = NULL;
+static uint64_t gJBSDisplayId = 0;
+static BOOL gJBSDisplayReady = NO;
+static BOOL gJBSDisplayTried = NO;
+
+static void JBSResolveDisplayServices(void) {
+    if (gJBSDisplayTried) return;
+    gJBSDisplayTried = YES;
+    gJBSDisplayServices =
+        dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices",
+               RTLD_LAZY);
+    if (!gJBSDisplayServices) { JBSQuickLog(@"亮度：DisplayServices 打不开"); return; }
+    typedef uint64_t (*IdFn)(void);
+    IdFn idf = (IdFn)dlsym(gJBSDisplayServices, "DisplayServicesMainDisplayID");
+    if (!idf) idf = (IdFn)dlsym(gJBSDisplayServices, "DisplayServicesMainDisplay");
+    if (idf) {
+        gJBSDisplayId = idf();
+        gJBSDisplayReady = (gJBSDisplayId != 0);
+        JBSQuickLog(@"亮度：DisplayServices 主屏 id=0x%llx", (unsigned long long)gJBSDisplayId);
+    } else {
+        JBSQuickLog(@"亮度：DisplayServices 没有主屏 id 符号");
+    }
+}
+
+static BOOL JBSDisplayServicesSet(float v) {
+    JBSResolveDisplayServices();
+    if (!gJBSDisplayReady) return NO;
+    typedef int (*SetFn)(uint64_t, float);
+    SetFn setf = (SetFn)dlsym(gJBSDisplayServices, "DisplayServicesSetBrightness");
+    if (!setf) return NO;
+    return setf(gJBSDisplayId, v) == 0;
+}
+
+static BOOL JBSDisplayServicesGet(float *out) {
+    if (!out) return NO;
+    JBSResolveDisplayServices();
+    if (!gJBSDisplayReady) return NO;
+    typedef int (*GetFn)(uint64_t, float *);
+    GetFn getf = (GetFn)dlsym(gJBSDisplayServices, "DisplayServicesGetBrightness");
+    if (!getf) return NO;
+    float b = -1;
+    if (getf(gJBSDisplayId, &b) != 0) return NO;
+    if (b < 0 || b > 1) return NO;
+    *out = b;
+    return YES;
+}
+
+/* 亮度：读优先 DisplayServices（和系统亮度条同一份值），读不到退回 UIScreen。 */
 float JBSBrightnessGet(void) {
+    float b = 0;
+    if (JBSDisplayServicesGet(&b)) return b;
     return (float)UIScreen.mainScreen.brightness;
 }
 
+/* 亮度：四路都下发，返回哪几路接受（位掩码，只用于日志去重）。 */
 void JBSBrightnessSet(float v) {
     if (v < 0) v = 0;
     if (v > 1) v = 1;
     if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIScreen.mainScreen.brightness = v;
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ JBSBrightnessSet(v); });
         return;
     }
+
+    int mask = 0;
+    id client = JBSBrightnessClient();
+    if (client) {
+        SEL set = NSSelectorFromString(@"setProperty:forKey:");
+        if ([client respondsToSelector:set]) {
+            @try {
+                BOOL ok = ((BOOL (*)(id, SEL, id, id))objc_msgSend)(
+                    client, set, @(v), @"BrightnessLevel");
+                if (ok) mask |= 1;
+            } @catch (id e) { JBSQuickLog(@"亮度：setProperty 抛异常 %@", e); }
+        }
+    }
+    if (JBSBrightnessBacklight(v)) mask |= 2;
+    if (JBSDisplayServicesSet(v)) mask |= 4;
+    /* 最后这路至少让控制中心那根条跟着动 */
     UIScreen.mainScreen.brightness = v;
+
+    static int lastMask = -1;
+    if (mask != lastMask) {
+        lastMask = mask;
+        JBSQuickLog(@"亮度：可用路径 mask=%d（1=系统客户端 2=SB背光 4=DisplayServices）", mask);
+        if (mask == 0) {
+            JBSQuickLog(@"亮度：四路都没接受，灯只能靠 UIScreen 记录，屏幕不会变");
+        }
+    }
 }
 
 BOOL JBSTorchIsOn(void) { return gJBSTorchOn; }

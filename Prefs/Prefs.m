@@ -835,10 +835,14 @@ static JBSOrderPickerController *gJBSOrderPicker;
     [card addSubview:perPageLabel];
     self.perPageLabel = perPageLabel;
 
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"4", @"5", @"6", @"7", @"8"]];
+    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:
+                               @[@"4", @"5", @"6", @"7", @"8", @"9", @"10"]];
     seg.frame = CGRectMake(pad, 78, cw - pad * 2, 30);
     NSInteger cur = JBSPanelPerPage();
-    seg.selectedSegmentIndex = (cur >= 4 && cur <= 8) ? (cur - 4) : 2;
+    seg.selectedSegmentIndex = (cur >= 4 && cur <= 10) ? (cur - 4) : 2;
+    if ([seg respondsToSelector:@selector(setSelectedSegmentTintColor:)]) {
+        seg.selectedSegmentTintColor = UIColor.systemBackgroundColor;
+    }
     [seg addTarget:self action:@selector(perPageChanged:)
   forControlEvents:UIControlEventValueChanged];
     [card addSubview:seg];
@@ -1369,7 +1373,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.61";
+    if (!ver.length) ver = @"1.3.62";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";

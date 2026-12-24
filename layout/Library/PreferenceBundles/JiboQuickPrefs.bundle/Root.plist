@@ -220,7 +220,7 @@
 			<key>key</key>
 			<string>ShowHoldHint</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>defaults</key>
