@@ -130,34 +130,93 @@ static void JBSAlert(NSString *title, NSString *text) {
 }
 
 
-/* 注销：不杀 SpringBoard 进程，只把这个插件从头载一次。
- * 效果上等于"注销后重新生效"——短柄重建、偏好重读、剪贴板监控重开，
- * 但桌面不黑屏、日志不断。
- * 之所以不做 kill(getpid())/_relaunchSpringBoardNow：
- * 那会真的重启 SpringBoard，正在用的 App 和日志全断，代价太高。 */
-static void JBSSoftReloadNow(void) {
-    JBSQuickLog(@"注销：开始（插件重载，不杀进程）");
-    [[JBSQuickController shared] softReload];
+/* 注销：点一下就这么走，不再弹确认。
+ *
+ * 这里的"注销"是软注销——不杀 SpringBoard 进程，也不关任何 App：
+ * 先铺一层全屏黑幕 + 转圈（跟系统注销同一个观感），同时把插件从头
+ * 重新载入（偏好重读、短柄拆了重建、剪贴板监控重开），约 1 秒后黑幕淡出。
+ * 所以用户的感受是"黑一下、回来、新配置生效"，而 pid 一直没变。
+ *
+ * 之所以不 kill(getpid())/_relaunchSpringBoardNow：那是真的重启
+ * SpringBoard，App 和日志全断，代价太大，也不是作者要的效果。 */
+static UIWindow *gJBSReloadMask = nil;
+
+/* 拿当前前台活跃的 scene 来铺黑幕；拿不到就退化成只重载。 */
+static UIWindowScene *JBSActiveWindowScene(void) {
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:UIWindowScene.class]) continue;
+        if (sc.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)sc;
+        }
+    }
+    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+        if (w.windowScene) return w.windowScene;
+    }
+    return nil;
 }
 
-/* 注销会把面板和短柄重建一次，误点代价是不小的动作，先确认。 */
-static void JBSConfirmSoftReload(void) {
-    UIWindow *k = UIApplication.sharedApplication.keyWindow;
-    UIViewController *vc = k.rootViewController;
-    if (!vc) { JBSSoftReloadNow(); return; }
-    UIAlertController *a =
-        [UIAlertController alertControllerWithTitle:@"注销"
-                                            message:@"会重新加载插件（短柄、面板、剪贴板）。"
-                                                     "桌面不会黑屏，App 也不会关。"
-                                     preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"注销"
-                                         style:UIAlertActionStyleDefault
-                                       handler:^(UIAlertAction *x) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ JBSSoftReloadNow(); });
-    }]];
-    @try { [vc presentViewController:a animated:YES completion:nil]; } @catch (NSException *e) {}
+static void JBSTeardownReloadMask(void) {
+    UIWindow *m = gJBSReloadMask;
+    if (!m) return;
+    gJBSReloadMask = nil;
+    [UIView animateWithDuration:0.22 animations:^{
+        m.alpha = 0.0;
+    } completion:^(BOOL f) {
+        m.hidden = YES;
+        m.rootViewController = nil;
+    }];
+}
+
+static void JBSSoftReloadNow(void) {
+    JBSQuickLog(@"注销：开始（软注销，进程不退出）");
+    [[JBSQuickController shared] dismissRing];
+
+    /* 1) 黑幕 + 转圈：让"注销"这件事看得见，也盖住短柄重建的那一帧。 */
+    if (!gJBSReloadMask) {
+        UIWindowScene *scene = JBSActiveWindowScene();
+        if (scene) {
+            UIWindow *m = [[UIWindow alloc] initWithWindowScene:scene];
+            m.windowLevel = UIWindowLevelAlert + 100.0;
+            m.frame = scene.coordinateSpace.bounds;
+            m.backgroundColor = UIColor.blackColor;
+            UIViewController *vc = [UIViewController new];
+            vc.view.backgroundColor = UIColor.blackColor;
+            UIActivityIndicatorView *sp =
+                [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:
+                 UIActivityIndicatorViewStyleLarge];
+            sp.color = UIColor.whiteColor;
+            sp.center = CGPointMake(vc.view.bounds.size.width * 0.5,
+                                    vc.view.bounds.size.height * 0.5);
+            sp.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
+                                  UIViewAutoresizingFlexibleRightMargin |
+                                  UIViewAutoresizingFlexibleTopMargin |
+                                  UIViewAutoresizingFlexibleBottomMargin;
+            [vc.view addSubview:sp];
+            [sp startAnimating];
+            m.rootViewController = vc;
+            m.hidden = NO;
+            m.alpha = 0.0;
+            [UIView animateWithDuration:0.15 animations:^{ m.alpha = 1.0; }];
+            gJBSReloadMask = m;
+            JBSQuickLog(@"注销：黑幕已铺上");
+        } else {
+            JBSQuickLog(@"注销：没拿到 windowScene，跳过黑幕");
+        }
+    }
+
+    /* 2) 黑幕挡住的那半秒里重载插件本体。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [[JBSQuickController shared] softReload];
+    });
+
+    /* 3) 再放一个人能感知的停顿，然后淡出，回到正常桌面。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.95 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        JBSTeardownReloadMask();
+        JBSHapticNotify(YES);
+        JBSQuickLog(@"注销：完成，黑幕已淡出");
+    });
 }
 
 /* 手电开关状态：以前是 handler 里的局部 static，面板拿不到，
@@ -1076,7 +1135,8 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                             title:@"注销"
                                                            symbol:@"arrow.triangle.2.circlepath"];
         rs.fallback = @"注";
-        rs.handler = ^{ JBSConfirmSoftReload(); };
+        /* 点一下就注销，不弹确认：这个动作本身不破坏数据，误点最多等 1 秒。 */
+        rs.handler = ^{ JBSSoftReloadNow(); };
         [out addObject:rs];
     }
 

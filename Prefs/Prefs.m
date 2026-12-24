@@ -1275,7 +1275,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.36";
+    if (!ver.length) ver = @"1.3.37";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2322,8 +2322,9 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
                   @"图标也不再压暗——不用猜现在是什么状态。\n"
                   @"⑦ 长按面板里的「截屏」= 直接进区域截屏；长按「剪贴板」= 清空历史"
                   @"（不用再进设置里清）。\n"
-                  @"⑧ 「注销」= 只重新加载本插件（短柄、面板、剪贴板），桌面不黑屏、"
-                  @"App 不关；改完设置想立刻看到效果就用它，比整机 respring 省事。\n"
+                  @"⑧ 「注销」= 点一下直接注销，没有确认框：屏幕会黑一下转个圈再回来，"
+                  @"插件按新配置重新载入；SpringBoard 进程不退出、App 不关、日志不断，"
+                  @"改完设置想立刻见效就用它。\n"
                   @"⑨ 设置里可开两个「自定义槽位」，填 App 显示名（微信）、bundle id"
                   @"（com.tencent.xin）或一段 URL / shortcuts://run-shortcut?name=名字。\n"
                   @"⑩ 面板可选「居中显示」，横屏和 iPad 上比贴边顺手。\n\n"
