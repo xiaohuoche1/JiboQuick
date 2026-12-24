@@ -492,11 +492,14 @@ static BOOL JBSDeviceLocked(void) {
         shouldShow = NO;
         JBSQuickLog(@"短柄：判定为锁屏，收起");
     }
+    BOOL wasHidden = self.handleWindow.hidden;
     self.handleWindow.hidden = !shouldShow;
     if (shouldShow) {
         /* alpha 也要拉回来：区域截屏是拿 alpha 收短柄的，中途被打断会留下 0 */
         self.handleWindow.alpha = 1.0;
-        [self layoutHandle];
+        /* 只有"刚由隐藏变可见"才重排。以前每次轮询都重排一遍，
+         * 1.2 秒一刀地改短柄 frame，主线程一直在抖。 */
+        if (wasHidden) [self layoutHandle];
     }
 }
 
@@ -515,7 +518,7 @@ static BOOL JBSDeviceLocked(void) {
     }
     if (self.hideTimer) return;
     __weak typeof(self) weak = self;
-    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(NSTimer *t) {
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer *t) {
         [weak updateHandleVisibility];
     }];
 }
@@ -735,8 +738,16 @@ static BOOL JBSDeviceLocked(void) {
      *   2) 再乘 0.9 缩放 → 140 只画成 126。
      * 现在直接取 len，档位之间差异一眼看得出，数字也就是真实长度。 */
     CGFloat barH = MIN(len, hotH - 4.0);
-    JBSQuickLog(@"短柄：布局 len=%.0f barH=%.0f hotH=%.0f 触摸带宽=%.0f hotW=%.0f",
-                len, barH, hotH, band, hotW);
+    /* 只在关键尺寸真变了才记日志：以前每次 layoutHandle 都写一行，
+     * 隐藏名单的 1.2 秒轮询会把日志刷成一屏"短柄：布局"，
+     * 用户贴日志时真正有用的"环：点击 / 启动："全被挤没了。 */
+    static CGFloat lastLen = -1, lastBand = -1, lastHotH = -1;
+    if (fabs(len - lastLen) > 0.5 || fabs(band - lastBand) > 0.5 ||
+        fabs(hotH - lastHotH) > 0.5) {
+        lastLen = len; lastBand = band; lastHotH = hotH;
+        JBSQuickLog(@"短柄：布局 len=%.0f barH=%.0f hotH=%.0f 触摸带宽=%.0f hotW=%.0f",
+                    len, barH, hotH, band, hotW);
+    }
     self.handleBar.frame = CGRectMake(right ? hotW - barW - 3.0 : 3.0,
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;
@@ -920,6 +931,9 @@ static BOOL JBSDeviceLocked(void) {
                                                 safeInsets:safe
                                                      items:actions];
     ring.tapSelectEnabled = YES;
+    JBSQuickLog(@"环：展开 %lu 行 anchor=(%.0f,%.0f) 右侧=%d 主题=%ld",
+                (unsigned long)actions.count, anchor.x, anchor.y, (int)right,
+                (long)JBSQuickPrefInt(@"PanelTheme", 0));
     __weak typeof(self) weak = self;
 
     ring.onItemSelected = ^(JBSQuickAction *a) {
@@ -927,7 +941,7 @@ static BOOL JBSDeviceLocked(void) {
         if (!s) return;
         /* 打开 App 的行不再等收起动画：动作先发出去，面板同时收。
          * 以前是"播完 0.1 秒收起动画再启动"，白等一截，用户感受到的就是卡。 */
-        BOOL launchesApp = [a.identifier hasPrefix:@"custom"];
+        BOOL launchesApp = [a.identifier hasPrefix:@"custom"] || a.urlSchemes.count > 0;
         if (launchesApp) {
             /* 顺序很重要：先把面板收掉（纯 UI，立刻有反馈），再发启动请求。
              * 反过来的话，只要启动那一步慢一点，用户看到的就是"面板点住不动"。 */

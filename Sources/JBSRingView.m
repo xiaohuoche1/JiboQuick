@@ -820,6 +820,10 @@ static void JBSBuildPlateTexture(UIView *plate) {
 }
 
 - (void)handleTap:(UITapGestureRecognizer *)g {
+    /* 先记一笔再判断开关：不然"点了没反应"时日志里空空的，分不清是
+     * 手势没到、还是选择被关掉了。 */
+    JBSQuickLog(@"环：点击手势 state=%ld tapEnabled=%d count=%lu",
+                (long)g.state, (int)self.tapSelectEnabled, (unsigned long)self.itemViews.count);
     if (!self.tapSelectEnabled) return;
     /* UIGestureRecognizerStateRecognized 在 UIKit 里就是 Ended 的别名（同值），
      * 这里只需要确认"手势已结束"。 */
