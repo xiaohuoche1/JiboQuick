@@ -1195,6 +1195,13 @@ static void JBSBuildSections(void) {
     }
     JBSPrefsLog(@"自绘面板就绪：%lu 节", (unsigned long)gJBSSections.count);
 
+    /* 更新内容：桌面侧不弹（会被短柄窗口吃掉点击），改成进设置页弹一次。
+     * 延迟一点点，等表格和导航栏铺好，卡片才有地方挂。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [self jbsAutoShowUpdateNotes];
+    });
+
     /* 万一根目录没读到，宁可显示一行能点的错误，也不要给用户看白屏 ——
      * "空白页"这个现象已经折腾了好几轮，至少让它自己说出原因。 */
     if (gJBSSections.count == 0) {
@@ -1315,7 +1322,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.54";
+    if (!ver.length) ver = @"1.3.55";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2635,6 +2642,29 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 - (void)pickCustom2App:(id)sender {
     @try { [self jbsImpl_pickCustomAppForIndex:2]; }
     @catch (NSException *e) { JBSPrefsLog(@"自定义二选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+/* 版本变了就弹一次本版更新内容；弹过就记 LastSeenVersion，之后不再打扰。 */
+- (void)jbsAutoShowUpdateNotes {
+    NSString *cur = JBSChangelogVersion();
+    NSString *seen = JBSPrefValue(@"LastSeenVersion", @"");
+    if ([seen isKindOfClass:NSString.class] && [seen isEqualToString:cur]) return;
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSDictionary *d in JBSChangelogTable()) {
+        if (![d[@"v"] isEqualToString:cur]) continue;
+        [lines addObject:d[@"v"]];
+        for (NSString *l in (NSArray *)d[@"n"]) {
+            [lines addObject:[@"· " stringByAppendingString:l]];
+        }
+    }
+    if (!lines.count) [lines addObject:cur];
+    JBSPrefsLog(@"[prefs] 更新内容弹窗 %@（上次 %@）", cur, seen.length ? seen : @"无记录");
+    JBSShowCard(self, [@"季伯快捷 " stringByAppendingString:cur],
+                [lines componentsJoinedByString:@"\n"], @[@"知道了"],
+                ^(NSInteger idx) {
+        JBSPrefStore(@"LastSeenVersion", cur);
+        JBSPrefsLog(@"[prefs] 已记下 LastSeenVersion=%@", cur);
+    });
 }
 
 - (void)showUpdateNotes:(id)sender {

@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.54"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.55"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -28,8 +28,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.52", @"n": @[@"自定义槽位从两个增加到五个",
                                   @"槽位的图标、预启动跟着改为五槽通用"]},
         @{@"v": @"1.3.53", @"n": @[@"每次更新后自动弹一次「更新内容」"]},
-        @{@"v": @"1.3.54", @"n": @[@"修好设置页打不开的问题（1.3.53 引入的符号找不到）",
-                                  @"设置页「查看本版更新内容」改为在设置页内直接弹"]},
+        @{@"v": @"1.3.54", @"n": @[@"修好设置页打不开的问题（1.3.53 引入的符号找不到）"]},
+        @{@"v": @"1.3.55", @"n": @[@"更新内容不再弹到桌面上（会挡住桌面、点不掉）",
+                                  @"改成打开设置页时弹，点「知道了」就不再打扰"]},
     ];
 }
 

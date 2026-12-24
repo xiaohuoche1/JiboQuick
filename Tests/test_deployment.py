@@ -144,9 +144,15 @@ def main():
               f'JBSChangelogVersion {m.group(1)!r} != control Version {ver_control!r}')
         check(f'@"v": @"{ver_control}"' in changelog,
               f'changelog has no entry for {ver_control} — update dialog would be empty')
+    # 更新内容只在设置页弹：桌面弹会被短柄的全屏窗口吃掉点击（真机=关不掉）
     entry_m = (ROOT / 'Sources/JBSEntry.m').read_text(errors='replace')
-    check('JBSShowUpdateNotesIfNeeded()' in entry_m,
-          'JBSEntry never calls JBSShowUpdateNotesIfNeeded()')
+    check('JBSShowUpdateNotesIfNeeded()' not in entry_m,
+          'JBSEntry calls JBSShowUpdateNotesIfNeeded() — update dialog must live in '
+          'Preferences, not SpringBoard (its taps get eaten by the handle window)')
+    prefs_m = (ROOT / 'Prefs/Prefs.m').read_text(errors='replace')
+    check('jbsAutoShowUpdateNotes' in prefs_m,
+          'Prefs.m has no auto update-notes popup')
+    check('LastSeenVersion' in prefs_m, 'Prefs.m never records LastSeenVersion')
 
     # ---- 10) 设置页不得引用只在主插件 dylib 里定义的全局符号
     #      踩过两次：JBSClipStore 类、JBSQuickLog 函数。编译期有

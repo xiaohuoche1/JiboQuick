@@ -84,9 +84,9 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
                         screen.width, screen.height, UIScreen.mainScreen.scale,
                         (unsigned long)UIApplication.sharedApplication.connectedScenes.count);
             [[JBSQuickController shared] install];
-            /* 版本变了就弹一次"更新内容"。放在 install 之后：这会儿桌面
-             * 已经有 rootViewController，弹窗才挂得上去。 */
-            JBSShowUpdateNotesIfNeeded();
+            /* 更新内容不放桌面弹了：SpringBoard 里往 rootViewController 上
+             * present 的 alert 会被插件自己的全屏短柄窗口（level 100）吃掉点击，
+             * 真机表现是"弹窗关不掉"。改到设置页打开时弹（Prefs.m）。 */
         });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC),
                        dispatch_get_main_queue(), ^{
