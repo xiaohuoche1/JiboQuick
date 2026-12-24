@@ -130,6 +130,26 @@ def main():
     check(root.get('title') == entry.get('label'),
           f'Root.title {root.get("title")!r} != entry.label {entry.get("label")!r}')
 
+    # ---- 9) 版本号三处必须一致，且这版在更新内容表里有条目
+    #      （漏写 changelog = 用户升级后弹窗空白，等于没弹）
+    ver_control = None
+    for line in CONTROL.read_text(errors='replace').splitlines():
+        if line.startswith('Version:'):
+            ver_control = line.split(':', 1)[1].strip()
+            break
+    common = (ROOT / 'Sources/JBSCommon.m').read_text(errors='replace')
+    m = re.search(r'JBSPluginVersion\(void\)\s*\{\s*return\s*@"([^"]+)"', common)
+    check(bool(m), 'JBSPluginVersion() not found in JBSCommon.m')
+    if m:
+        check(m.group(1) == ver_control,
+              f'JBSPluginVersion {m.group(1)!r} != control Version {ver_control!r}')
+        check(f'@"v": @"{ver_control}"' in common,
+              f'changelog has no entry for {ver_control} — update dialog would be empty')
+        check('LastSeenVersion' in common, 'LastSeenVersion key missing')
+    entry_m = (ROOT / 'Sources/JBSEntry.m').read_text(errors='replace')
+    check('JBSShowUpdateNotesIfNeeded()' in entry_m,
+          'JBSEntry never calls JBSShowUpdateNotesIfNeeded()')
+
     print(f'deployment: checks={checks} failures={len(fails)}')
     for x in fails:
         print('  FAIL:', x)

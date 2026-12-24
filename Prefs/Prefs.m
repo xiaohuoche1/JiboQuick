@@ -1229,6 +1229,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"resetHandlePosition": @"arrow.counterclockwise",
             @"openNow": @"hand.tap.fill",
             @"showLog": @"doc.text.magnifyingglass",
+            @"showUpdateNotes": @"sparkles",
             @"showGuide": @"book.fill",
             @"activateLicense": @"key.fill",
             @"showSponsor": @"heart.fill",
@@ -1313,7 +1314,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.52";
+    if (!ver.length) ver = @"1.3.53";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2633,6 +2634,12 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
 - (void)pickCustom2App:(id)sender {
     @try { [self jbsImpl_pickCustomAppForIndex:2]; }
     @catch (NSException *e) { JBSPrefsLog(@"自定义二选应用抛异常：%@ %@", e.name, e.reason); }
+}
+
+- (void)showUpdateNotes:(id)sender {
+    JBSQuickLog(@"[prefs] 动作 showUpdateNotes");
+    @try { JBSShowUpdateNotesNow(); }
+    @catch (NSException *e) { JBSPrefsLog(@"更新内容弹窗抛异常：%@ %@", e.name, e.reason); }
 }
 
 - (void)pickCustom3App:(id)sender {

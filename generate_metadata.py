@@ -180,6 +180,7 @@ ROOT_ITEMS = [
     {'cell': 'PSGroupCell', 'label': '操作'},
     {'cell': 'PSButtonCell', 'label': '立即弹出快捷面板', 'action': 'openNow'},
     {'cell': 'PSButtonCell', 'label': '恢复短柄默认位置', 'action': 'resetHandlePosition'},
+    {'cell': 'PSButtonCell', 'label': '查看本版更新内容', 'action': 'showUpdateNotes'},
     {'cell': 'PSButtonCell', 'label': '查看运行日志', 'action': 'showLog'},
 
     {'cell': 'PSGroupCell', 'label': '说明与帮助',

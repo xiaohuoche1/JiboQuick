@@ -744,6 +744,14 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
+			<string>查看本版更新内容</string>
+			<key>action</key>
+			<string>showUpdateNotes</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
 			<string>查看运行日志</string>
 			<key>action</key>
 			<string>showLog</string>

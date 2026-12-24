@@ -284,3 +284,103 @@ NSString *JBSAppDisplayName(NSString *bundleId) {
     }
     return nil;
 }
+
+#pragma mark - 版本与更新内容
+
+/* 版本号唯一来源：control 的 Version、JBSEntry 载入日志、设置页标题、
+ * 更新弹窗都从这里取，改版只改这一处（外加 control/Prefs 两处展示）。
+ * Tests/test_deployment.py 会核对这里和 control 是否一致。 */
+NSString *JBSPluginVersion(void) { return @"1.3.53"; }
+
+/* 每出一版，在最下面追加一条。顺序即时间顺序，弹窗按它挑"漏看的"。
+ * 只写用户能感知的变化，不写内部重构。 */
+static NSArray<NSDictionary *> *JBSReleaseTable(void) {
+    static NSArray<NSDictionary *> *t;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        t = @[
+            @{@"v": @"1.3.47", @"n": @[@"注销方式只剩「彻底注销」和「ldrestart」，去掉了软重载",
+                                      @"面板行尾的长按提示默认不显示，说明挪进设置页"]},
+            @{@"v": @"1.3.48", @"n": @[@"打开 App 的请求全部移到后台队列，点下去面板不再卡住"]},
+            @{@"v": @"1.3.49", @"n": @[@"修掉每分钟刷满日志的短柄布局记录",
+                                      @"隐藏名单轮询放慢到 2 秒，短柄不再每两秒重排"]},
+            @{@"v": @"1.3.50", @"n": @[@"点开 App 后 1 秒回头看一眼前台，没上屏就自动补激活"]},
+            @{@"v": @"1.3.51", @"n": @[@"扫一扫：点=微信，长按=支付宝",
+                                      @"付款码：点=支付宝，长按=微信（微信只能到收付款页）"]},
+            @{@"v": @"1.3.52", @"n": @[@"自定义槽位从两个增加到五个",
+                                      @"槽位的图标、预启动跟着改为五槽通用"]},
+            @{@"v": @"1.3.53", @"n": @[@"每次更新后自动弹一次「更新内容」",
+                                      @"设置页新增「查看本版更新内容」"]},
+        ];
+    });
+    return t;
+}
+
+NSArray<NSString *> *JBSReleaseNotesSince(NSString *fromVer) {
+    NSArray<NSDictionary *> *t = JBSReleaseTable();
+    NSUInteger start = t.count;
+    if (fromVer.length) {
+        for (NSUInteger i = 0; i < t.count; i++) {
+            if ([(NSString *)t[i][@"v"] isEqualToString:fromVer]) { start = i + 1; break; }
+        }
+    }
+    if (start >= t.count) {
+        /* 没记录（首次安装）或者上次的版本已经老到不在表里：只回当前版。 */
+        start = t.count > 0 ? t.count - 1 : 0;
+    }
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSUInteger i = start; i < t.count; i++) {
+        [out addObject:[NSString stringWithFormat:@"%@", (NSString *)t[i][@"v"]]];
+        for (NSString *line in (NSArray *)t[i][@"n"]) {
+            [out addObject:[@"· " stringByAppendingString:line]];
+        }
+        if (i + 1 < t.count) [out addObject:@""];
+    }
+    return out;
+}
+
+static void JBSUpdateAlert(NSString *title, NSString *text, void (^after)(void)) {
+    @try {
+        UIWindow *k = UIApplication.sharedApplication.keyWindow;
+        UIViewController *vc = k.rootViewController;
+        if (!vc) { if (after) after(); return; }
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:title
+                                                                  message:text
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"知道了"
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction *x) { if (after) after(); }]];
+        [vc presentViewController:a animated:YES completion:nil];
+    } @catch (NSException *e) {
+        JBSQuickLog(@"更新弹窗：打不开 %@", e.name);
+        if (after) after();
+    }
+}
+
+void JBSShowUpdateNotesIfNeeded(void) {
+    static BOOL shown = NO;      /* 一次进程内只弹一次，注销后重新计 */
+    if (shown) return;
+    NSString *cur = JBSPluginVersion();
+    NSString *seen = JBSQuickPrefString(@"LastSeenVersion", @"");
+    if (seen.length && [seen isEqualToString:cur]) return;   /* 这版看过 */
+    NSArray<NSString *> *lines = JBSReleaseNotesSince(seen.length ? seen : nil);
+    if (!lines.count) return;
+    shown = YES;
+    NSString *body = [lines componentsJoinedByString:@"\n"];
+    /* 载入阶段还在建窗，弹窗要等桌面稳住；1.8 秒后仍在锁屏就等解锁再说。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.8 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        JBSQuickLog(@"更新弹窗：%@（上次 %@）", cur, seen.length ? seen : @"无记录");
+        JBSUpdateAlert([@"季伯快捷 " stringByAppendingString:cur], body, ^{
+            JBSQuickSetPref(@"LastSeenVersion", cur);
+            JBSQuickLog(@"更新弹窗：已记下 LastSeenVersion=%@", cur);
+        });
+    });
+}
+
+void JBSShowUpdateNotesNow(void) {
+    NSString *cur = JBSPluginVersion();
+    NSArray<NSString *> *lines = JBSReleaseNotesSince(nil);
+    JBSUpdateAlert([@"季伯快捷 " stringByAppendingString:cur],
+                   [lines componentsJoinedByString:@"\n"], nil);
+}

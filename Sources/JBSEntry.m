@@ -47,7 +47,7 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
             return;
         }
 
-        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", @"1.3.52");
+        JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", JBSPluginVersion());
 
         /* 立刻（不等 3 秒后的 install）注册 dyld 镜像回调：
          * 录屏入口 RPDaemonProxyHook 的实例是 SpringBoard 启动时自己 new 的，
@@ -84,6 +84,9 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
                         screen.width, screen.height, UIScreen.mainScreen.scale,
                         (unsigned long)UIApplication.sharedApplication.connectedScenes.count);
             [[JBSQuickController shared] install];
+            /* 版本变了就弹一次"更新内容"。放在 install 之后：这会儿桌面
+             * 已经有 rootViewController，弹窗才挂得上去。 */
+            JBSShowUpdateNotesIfNeeded();
         });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC),
                        dispatch_get_main_queue(), ^{

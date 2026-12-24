@@ -45,6 +45,21 @@ BOOL JBSQuickOpenClipboardHistory(void);
 /* 区域截屏：弹出选框，确认后按选区裁剪。返回 NO 表示没有前台 scene 或已开着。 */
 BOOL JBSQuickRegionShotOpen(void);
 
+/* 插件版本号：唯一来源，JBSEntry 的载入日志、设置页标题、更新弹窗都读它。
+ * 出包时必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
+NSString *JBSPluginVersion(void);
+
+/* 本版（以及跨版本升级时中间漏看的那几版）的更新内容。行首已经带「· 」，
+ * 直接拼成 message 就能用。fromVer 为空表示首次安装，只回当前版本。 */
+NSArray<NSString *> *JBSReleaseNotesSince(NSString * _Nullable fromVer);
+
+/* SpringBoard 侧：版本变了就弹一次"更新内容"，弹完写 LastSeenVersion。
+ * 首次安装也弹（让用户知道装了什么）。同一次进程内最多弹一次。 */
+void JBSShowUpdateNotesIfNeeded(void);
+
+/* 设置页「查看更新内容」按钮：无条件弹当前版本，不改 LastSeenVersion。 */
+void JBSShowUpdateNotesNow(void);
+
 /* 首次安装播种默认值。缺失键就写一份，已有键绝不覆盖 ——
  * 0.8.9 那个"呼出永远失效"就是因为只写不播种，Root.plist 的 default 只是显示值。 */
 void JBSQuickSeedDefaults(void);
