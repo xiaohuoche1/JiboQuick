@@ -255,8 +255,11 @@ static UIView *JBSCardBegin(UIViewController *page, CGFloat *outWidth) {
     UIControl *mask = [[UIControl alloc] initWithFrame:w.bounds];
     mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     mask.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
-    [mask addTarget:page action:@selector(jbsDismissOverlay)
-   forControlEvents:UIControlEventTouchUpInside];
+    /* 用 block 直接调到全局函数：不依赖 controller 实例还活着。
+     * 有些机器上设置页会被 Preferences 重新实例化，旧的 target 就点不动了。 */
+    [mask addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        JBSCloseOverlay();
+    }] forControlEvents:UIControlEventTouchUpInside];
     gJBSOverlay = mask;
     [w addSubview:mask];
 
@@ -923,8 +926,9 @@ static void JBSShowText(UIViewController *page, NSString *title, NSString *text)
     UIControl *page0 = [[UIControl alloc] initWithFrame:w.bounds];
     page0.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     page0.backgroundColor = UIColor.systemBackgroundColor;
-    [page0 addTarget:page action:@selector(jbsDismissOverlay)
-     forControlEvents:UIControlEventTouchUpInside];
+    [page0 addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        JBSCloseOverlay();
+    }] forControlEvents:UIControlEventTouchUpInside];
     gJBSOverlay = page0;
     [w addSubview:page0];
 
@@ -981,6 +985,62 @@ static void JBSShowText(UIViewController *page, NSString *title, NSString *text)
 
 static void message(UIViewController *page, NSString *text) {
     JBSShowCard(page, @"季伯快捷", text, @[@"好"], nil);
+}
+
+/* ---- 激活卡的两个动作 ----
+ * 1.3.33：群友日志里每次点"输入激活码"之后都会跟一条
+ * `[prefs] 控制器 -initForContentSize`，也就是设置页在那台机器上会被
+ * Preferences 重新建一遍，旧的控制器实例被释放。遮罩和卡片挂在 window 上
+ * 不会跟着走，但按钮的 target 指向的是旧实例 —— 点下去要么没反应要么
+ * 直接丢事件，表现正是"点解锁没反应、取消也取消不了"。
+ * 所以这两个动作改成 C 函数：只碰全局遮罩和全局函数，不依赖 self 存活。 */
+static void JBSLicenseCancelNow(void) {
+    JBSPrefsLog(@"激活：点击取消");
+    UITextField *field = gJBSLicenseField;
+    gJBSLicenseField = nil;
+    gJBSLicenseError = nil;
+    if (field) [field resignFirstResponder];
+    JBSCloseOverlay();
+}
+
+static void JBSLicenseConfirmNow(UIViewController *page, UIButton *ok) {
+    JBSPrefsLog(@"激活：点击解锁");
+    if (ok) {
+        ok.enabled = NO;
+        [ok setTitle:@"校验中…" forState:UIControlStateNormal];
+    }
+    UITextField *field = gJBSLicenseField;
+    NSString *code = field.text ?: @"";
+    BOOL pass = JBSLicenseCheckCode(code);
+    JBSPrefsLog(@"激活：校验 码=%@ 结果=%@", code, pass ? @"通过" : @"不通过");
+
+    if (!pass) {
+        gJBSLicenseError.hidden = NO;
+        gJBSLicenseError.text = code.length ? @"激活码无效，请核对后重试。"
+                                            : @"请先输入激活码。";
+        field.layer.borderColor = UIColor.systemRedColor.CGColor;
+        UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+        [fb notificationOccurred:UINotificationFeedbackTypeError];
+        if (ok) {
+            ok.enabled = YES;
+            [ok setTitle:@"解锁" forState:UIControlStateNormal];
+        }
+        return;
+    }
+
+    gJBSLicenseField = nil;
+    JBSLicenseSetUnlocked(YES);
+    if (field) [field resignFirstResponder];
+    /* 不管 controller 还在不在，遮罩一定要拆掉 —— 用户至少能继续用设置页 */
+    JBSCloseOverlay();
+    gJBSLicenseError = nil;
+    JBSPrefsLog(@"激活：已写入授权并拆除卡片");
+    if (page) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            message(page, @"解锁成功！注销桌面（respring）后全部功能生效。");
+        });
+    }
 }
 
 static NSInteger JBSIntPref(NSString *key, NSInteger fallback);
@@ -1215,7 +1275,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.32";
+    if (!ver.length) ver = @"1.3.33";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1891,16 +1951,21 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     cancel.frame = CGRectMake(0, y, bw, 46);
     [cancel setTitle:@"取消" forState:UIControlStateNormal];
     cancel.titleLabel.font = [UIFont systemFontOfSize:16];
-    [cancel addTarget:self action:@selector(jbsLicenseCancel:)
-     forControlEvents:UIControlEventTouchUpInside];
+    [cancel addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        JBSLicenseCancelNow();
+    }] forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:cancel];
 
     UIButton *ok = [UIButton buttonWithType:UIButtonTypeSystem];
     ok.frame = CGRectMake(bw, y, bw, 46);
     [ok setTitle:@"解锁" forState:UIControlStateNormal];
     ok.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
-    [ok addTarget:self action:@selector(jbsLicenseConfirm:)
-     forControlEvents:UIControlEventTouchUpInside];
+    [ok addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        (void)ok;
+        /* 不用 weak self：controller 可能已经被 Preferences 重建掉，
+         * 这里只做"校验 + 拆卡"，page 丢失只影响那句成功提示。 */
+        JBSLicenseConfirmNow(nil, ok);
+    }] forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:ok];
 
     UIView *div = [[UIView alloc] initWithFrame:CGRectMake(bw, y + 8, 0.5, 30)];
@@ -1916,14 +1981,7 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 }
 
 - (void)jbsLicenseConfirm:(UIButton *)sender {
-    JBSPrefsLog(@"激活：点击解锁");
-    /* 先让按钮自己有反应：点了立刻变"校验中…"，避免用户以为没点中又连点。 */
-    sender.enabled = NO;
-    [sender setTitle:@"校验中…" forState:UIControlStateNormal];
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self jbsLicenseCheckNow:sender];
-    });
+    JBSLicenseConfirmNow(self, sender);
 }
 
 - (void)jbsLicenseCheckNow:(UIButton *)sender {
