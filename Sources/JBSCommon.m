@@ -152,6 +152,7 @@ void JBSQuickSeedDefaults(void) {
     struct { const char *key; id value; } seeds[] = {
         {"Enabled",            @YES},
         {"HandleLength",       @140},
+        {"HandleHotWidth",     @24},
         {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
         {"SwipeToOpen",        @NO},

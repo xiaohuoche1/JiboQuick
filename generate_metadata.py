@@ -62,11 +62,16 @@ ROOT_ITEMS = [
     {'cell': 'PSGroupCell', 'label': '短柄',
      'footerText': '桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。'
                    '打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。'
-                   '短柄长度就是实际像素长度，滑到哪根就多长，松手即生效。'},
+                   '短柄长度就是实际像素长度，滑到哪根就多长，松手即生效。'
+                   '「呼出触摸宽度」是从屏幕边缘往里多少 pt 算点中短柄：手指偏一点就落空就往大调，'
+                   '嫌它挡住 App 贴边按钮就往小调，默认 24。'},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
     {'cell': 'PSSliderCell', 'label': '短柄长度', 'action': 'handleLengthSlider',
      'key': 'HandleLength', 'min': 24, 'max': 220, 'default': 140, 'step': 2,
+     'defaults': DOMAIN},
+    {'cell': 'PSSliderCell', 'label': '呼出触摸宽度', 'action': 'handleHotWidthSlider',
+     'key': 'HandleHotWidth', 'min': 12, 'max': 96, 'default': 24, 'step': 4,
      'defaults': DOMAIN},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},

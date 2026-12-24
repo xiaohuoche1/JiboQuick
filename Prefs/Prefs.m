@@ -1197,6 +1197,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
         NSDictionary *m = @{
             @"cycleHandleLength": @"arrow.left.and.right",
             @"handleLengthSlider": @"arrow.left.and.right",
+            @"handleHotWidthSlider": @"hand.point.left.fill",
             @"rowHeightSlider": @"rectangle.compress.vertical",
             @"pickHandleColor": @"paintpalette.fill",
             @"pickPanelTheme": @"square.grid.2x2.fill",
@@ -1289,7 +1290,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.39";
+    if (!ver.length) ver = @"1.3.40";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1652,6 +1653,8 @@ static NSDictionary *JBSCycleTable(void) {
 static NSDictionary *JBSSliderSpec(NSString *action) {
     if ([action isEqualToString:@"handleLengthSlider"])
         return @{@"key": @"HandleLength", @"min": @24, @"max": @220, @"step": @2, @"def": @140};
+    if ([action isEqualToString:@"handleHotWidthSlider"])
+        return @{@"key": @"HandleHotWidth", @"min": @12, @"max": @96, @"step": @4, @"def": @24};
     if ([action isEqualToString:@"rowHeightSlider"])
         return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
     return nil;
@@ -2418,7 +2421,15 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
                   @"改完设置想立刻见效就用它。\n"
                   @"⑨ 设置里可开两个「自定义槽位」，填 App 显示名（微信）、bundle id"
                   @"（com.tencent.xin）或一段 URL / shortcuts://run-shortcut?name=名字。\n"
-                  @"⑩ 面板可选「居中显示」，横屏和 iPad 上比贴边顺手。\n\n"
+                  @"⑩ 面板可选「居中显示」，横屏和 iPad 上比贴边顺手。\n"
+                  @"⑪ 手指离短柄偏一点就点不中？「呼出触摸宽度」调的是从屏幕边缘往里多少 pt"
+                  @"算点中短柄（默认 24，范围 12–96）：往大调更好点中，往小调不挡 App 贴边按钮。\n"
+                  @"⑫ 「面板主题」有 9 款：深色玻璃 / 液态玻璃 / 纯黑 OLED / 浅色磨砂 / "
+                  @"跟随短柄色 / 霓虹描边 / 日落琥珀 / 雾紫星夜 / 穿越火线怀旧频道。"
+                  @"选完回桌面，下次呼出就是新样子。\n"
+                  @"⑬ 自定义槽填的是 App 显示名时，首次会后台把名字解析成 bundle id"
+                  @"（面板一展开就开始解析），之后每次点都是直接拉起，不再卡；"
+                  @"填 bundle id 或链接则一直是秒开。\n\n"
                   @"【剪贴板】\n"
                   @"① 复制过的文字会自动进历史（图片/文件、密码类不记）。\n"
                   @"② 面板里点一条 = 直接粘到当前输入框；长按一条 = 只复制不粘贴。\n"

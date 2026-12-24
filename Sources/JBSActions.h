@@ -14,6 +14,10 @@ BOOL JBSSchemeIsAvailable(NSString *scheme);
 /* 执行动作：handler 优先，否则按 urlSchemes 顺序逐级尝试。 */
 BOOL JBSRunQuickAction(JBSQuickAction *action);
 
+/* 面板展开时在后台把自定义槽的「显示名」解析成 bundle id，
+ * 点下去才能直开。主线程不参与。 */
+void JBSWarmCustomTargets(void);
+
 /* 默认动作集，受偏好开关过滤。 */
 NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void);
 

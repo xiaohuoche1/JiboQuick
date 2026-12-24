@@ -19,6 +19,8 @@ void JBSToastShow(NSString *text);
 /* LSApplicationWorkspace 是私有类，但它是最可靠的"有没有应用能处理这个 scheme"来源。
  * canOpenURL: 在 iOS 15+ 对未登记 scheme 恒返回 NO（LSApplicationQueriesSchemes 限制），
  * 在 SpringBoard 里虽然带 no-sandbox 不受该限制，但仍不如直接问 LaunchServices 准。 */
+static BOOL JBSSchemeIsAvailableUncached(NSString *lower);
+
 static id JBSSSharedWorkspace(void) {
     Class cls = objc_getClass("LSApplicationWorkspace");
     if (!cls) return nil;
@@ -27,9 +29,24 @@ static id JBSSSharedWorkspace(void) {
     return ((id (*)(id, SEL))objc_msgSend)(cls, sel);
 }
 
+/* scheme → 是否装了：每次展开面板都会问一遍，不缓存的话一屏 11 个动作
+ * 要打十几次 LaunchServices，面板展开的那一下也被拖慢。
+ * 只在本进程里缓存；新装的应用在这个进程重启前可能识别不到，
+ * 表现是多留一个点了没反应的入口，不崩不影响别的。 */
+static NSMutableDictionary<NSString *, NSNumber *> *gJBSSchemeCache;
+
 BOOL JBSSchemeIsAvailable(NSString *scheme) {
     if (!scheme.length) return NO;
     NSString *lower = scheme.lowercaseString;
+    NSNumber *cached = gJBSSchemeCache[lower];
+    if (cached) return cached.boolValue;
+    BOOL available = JBSSchemeIsAvailableUncached(lower);
+    if (!gJBSSchemeCache) gJBSSchemeCache = [NSMutableDictionary dictionary];
+    gJBSSchemeCache[lower] = @(available);
+    return available;
+}
+
+static BOOL JBSSchemeIsAvailableUncached(NSString *lower) {
     /* 核心动作（扫码/付款/乘车）不靠探测结果决定是否显示 ——
      * 探测失败时宁可留着入口让用户点（失败弹提示），
      * 也不要因为探测不准把最常用的入口藏掉。 */
@@ -842,9 +859,94 @@ static id JBSLaunchWorkspace(void) {
     return ws;
 }
 
-static NSString *JBSResolveBundleId(NSString *target) {
+/* 名字 → bundle id 的缓存。
+ * allInstalledApplications 在 SpringBoard 里要遍历几百个 LSApplicationProxy，
+ * 主线程跑一次就是 1～2 秒白屏 —— 用户看到的就是"点了自定义，卡一会才打开"。
+ * 所以：① 名字解析全放后台；② 结果缓起来；③ 面板展开时就后台预解析一次。 */
+static NSMutableDictionary<NSString *, NSString *> *gJBSBidByName;
+static NSMutableSet<NSString *> *gJBSBidMissed;
+static BOOL gJBSWarming;
+static BOOL gJBSWarmed;
+
+static NSString *JBSCachedBundleId(NSString *target) {
     if (!target.length) return nil;
-    if ([target containsString:@"."]) return target;      /* 已经是 bundle id */
+    return gJBSBidByName[target];
+}
+static BOOL JBSBundleIdMissed(NSString *target) {
+    return [gJBSBidMissed containsObject:target];
+}
+static void JBSCacheBundleId(NSString *target, NSString *bid) {
+    if (!target.length) return;
+    if (!gJBSBidByName) gJBSBidByName = [NSMutableDictionary dictionary];
+    if (!gJBSBidMissed) gJBSBidMissed = [NSMutableSet set];
+    if (bid.length) {
+        gJBSBidByName[target] = bid;
+        [gJBSBidMissed removeObject:target];
+    } else {
+        [gJBSBidMissed addObject:target];
+    }
+    JBSQuickLog(@"自定义槽：缓存 %@ -> %@", target, bid.length ? bid : @"（没找到）");
+}
+
+/* 一次枚举建全表：之后任意"显示名"都是 O(1) 命中。
+ * 只在后台队列调用，主线程永远不碰。 */
+static void JBSBuildBundleIdTable(void) {
+    id ws = JBSLaunchWorkspace();
+    if (!ws) return;
+    SEL all = NSSelectorFromString(@"allInstalledApplications");
+    if (![ws respondsToSelector:all]) return;
+    NSArray *apps = nil;
+    @try { apps = ((id (*)(id, SEL))objc_msgSend)(ws, all); } @catch (id e) { return; }
+    if (![apps isKindOfClass:NSArray.class]) return;
+    if (!gJBSBidByName) gJBSBidByName = [NSMutableDictionary dictionary];
+    for (id proxy in apps) {
+        NSString *name = nil, *bid = nil;
+        @try {
+            name = [proxy valueForKey:@"localizedName"];
+            bid = [proxy valueForKey:@"applicationIdentifier"];
+        } @catch (id e) { continue; }
+        if (![name isKindOfClass:NSString.class] || ![bid isKindOfClass:NSString.class]) continue;
+        if (!name.length || !bid.length) continue;
+        if (!gJBSBidByName[name]) gJBSBidByName[name] = bid;
+    }
+    JBSQuickLog(@"自定义槽：已建应用名表 %lu 条", (unsigned long)gJBSBidByName.count);
+}
+
+/* 面板展开时调一次：把自定义槽里填的"显示名"提前解析好。
+ * 用户从呼出到点下去通常有一两秒，这点时间足够把表建完，点下去就是直开。 */
+static NSString *JBSResolveBundleIdSlow(NSString *target);
+
+void JBSWarmCustomTargets(void) {
+    if (gJBSWarmed || gJBSWarming) return;
+    NSMutableArray<NSString *> *need = [NSMutableArray array];
+    for (NSInteger i = 1; i <= 2; i++) {
+        if (!JBSQuickPrefBool(i == 1 ? @"ActionCustom1" : @"ActionCustom2", NO)) continue;
+        NSString *t = JBSQuickPrefString(i == 1 ? @"Custom1Target" : @"Custom2Target", @"");
+        if (!t.length) continue;
+        if ([t containsString:@"://"]) continue;      /* 链接不用解析 */
+        if ([t containsString:@"."]) continue;        /* 已经是 bundle id */
+        if (JBSCachedBundleId(t) || JBSBundleIdMissed(t)) continue;
+        [need addObject:t];
+    }
+    if (!need.count) { gJBSWarmed = YES; return; }
+    gJBSWarming = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        JBSBuildBundleIdTable();
+        for (NSString *t in need) {
+            NSString *bid = JBSResolveBundleIdSlow(t);
+            JBSCacheBundleId(t, bid);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gJBSWarming = NO;
+            gJBSWarmed = YES;
+        });
+    });
+}
+
+/* 慢路径：只在后台队列上跑。 */
+static NSString *JBSResolveBundleIdSlow(NSString *target) {
+    if (!target.length) return nil;
+    if ([target containsString:@"."]) return target;
     id ws = JBSLaunchWorkspace();
     if (!ws) return nil;
     SEL all = NSSelectorFromString(@"allInstalledApplications");
@@ -852,6 +954,8 @@ static NSString *JBSResolveBundleId(NSString *target) {
     NSArray *apps = nil;
     @try { apps = ((id (*)(id, SEL))objc_msgSend)(ws, all); } @catch (id e) { return nil; }
     if (![apps isKindOfClass:NSArray.class]) return nil;
+    /* 按名字建表后直接查，顺带把整张表填满（下次别的名字也命中） */
+    if (!gJBSBidByName) gJBSBidByName = [NSMutableDictionary dictionary];
     for (id proxy in apps) {
         NSString *name = nil, *bid = nil;
         @try {
@@ -859,40 +963,20 @@ static NSString *JBSResolveBundleId(NSString *target) {
             bid = [proxy valueForKey:@"applicationIdentifier"];
         } @catch (id e) { continue; }
         if (![name isKindOfClass:NSString.class] || ![bid isKindOfClass:NSString.class]) continue;
-        if ([name isEqualToString:target]) return bid;
+        if (!name.length || !bid.length) continue;
+        if (!gJBSBidByName[name]) gJBSBidByName[name] = bid;
     }
-    /* 名字没命中再试一次"包含"：用户多半只记得"微信读书"这种简称 */
-    for (id proxy in apps) {
-        NSString *name = nil, *bid = nil;
-        @try {
-            name = [proxy valueForKey:@"localizedName"];
-            bid = [proxy valueForKey:@"applicationIdentifier"];
-        } @catch (id e) { continue; }
-        if (![name isKindOfClass:NSString.class] || ![bid isKindOfClass:NSString.class]) continue;
-        if ([name containsString:target]) return bid;
+    NSString *hit = gJBSBidByName[target];
+    if (hit.length) return hit;
+    /* 名字没命中再试"包含"：用户多半只记得"微信读书"这种简称 */
+    for (NSString *name in gJBSBidByName) {
+        if ([name containsString:target]) return gJBSBidByName[name];
     }
     return nil;
 }
 
-static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
-    if (!target.length) {
-        JBSAlert(title ?: @"自定义槽", @"还没填目标。去设置里写上 App 名、bundle id 或 URL。");
-        return;
-    }
-    if ([target containsString:@"://"]) {
-        NSURL *u = [NSURL URLWithString:target];
-        if (!u) { JBSAlert(title ?: @"自定义槽", @"这个链接格式不对。"); return; }
-        JBSQuickLog(@"自定义槽：开链接 %@", target);
-        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
-        return;
-    }
-    NSString *bid = JBSResolveBundleId(target);
-    if (!bid.length) {
-        JBSQuickLog(@"自定义槽：找不到 %@", target);
-        JBSAlert(title ?: @"自定义槽",
-                 [NSString stringWithFormat:@"找不到「%@」。填 App 的显示名、bundle id，或一段 URL。", target]);
-        return;
-    }
+
+static void JBSLaunchBundleId(NSString *bid, NSString *title) {
     id ws = JBSLaunchWorkspace();
     SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
     if (ws && [ws respondsToSelector:open]) {
@@ -904,6 +988,49 @@ static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
         return;
     }
     JBSAlert(title ?: @"自定义槽", @"这台机器上打不开应用启动接口。");
+}
+
+static void JBSLaunchCustomTarget(NSString *target, NSString *title) {
+    if (!target.length) {
+        JBSAlert(title ?: @"自定义槽", @"还没填目标。去设置里写上 App 名、bundle id 或 URL。");
+        return;
+    }
+    if ([target containsString:@"://"]) {
+        NSURL *u = [NSURL URLWithString:target];
+        if (!u) { JBSAlert(title ?: @"自定义槽", @"这个链接格式不对。"); return; }
+        JBSQuickLog(@"自定义槽：开链接 %@", target);
+        if (!JBSOpenURLString(target)) {
+            [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+        }
+        return;
+    }
+    /* 已经是 bundle id：不查表，直开，点下去就走。 */
+    NSString *known = [target containsString:@"."] ? target : JBSCachedBundleId(target);
+    if (known.length) {
+        JBSLaunchBundleId(known, title);
+        return;
+    }
+    if (JBSBundleIdMissed(target)) {
+        JBSAlert(title ?: @"自定义槽",
+                 [NSString stringWithFormat:@"找不到「%@」。填 App 的显示名、bundle id，或一段 URL。", target]);
+        return;
+    }
+
+    /* 填的是显示名、缓存里还没有：后台解析，主线程一秒都不占。
+     * 面板展开时已经预热过（JBSWarmCustomTargets），正常不会再走到这里。 */
+    JBSQuickLog(@"自定义槽：后台解析 %@", target);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *bid = JBSResolveBundleIdSlow(target);
+        JBSCacheBundleId(target, bid);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (bid.length) {
+                JBSLaunchBundleId(bid, title);
+            } else {
+                JBSAlert(title ?: @"自定义槽",
+                         [NSString stringWithFormat:@"找不到「%@」。填 App 的显示名、bundle id，或一段 URL。", target]);
+            }
+        });
+    });
 }
 
 static JBSQuickAction *JBSMakeURL(NSString *ident, NSString *title, NSString *symbol,

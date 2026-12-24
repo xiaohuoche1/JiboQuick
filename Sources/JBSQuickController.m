@@ -49,8 +49,19 @@ static NSArray<UIColor *> *JBSHandleGradient(void) {
 @property(nonatomic, weak) UIView *hotView;
 @end
 
-/* 短柄只在屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。 */
-static const CGFloat kJBSHandleEdgeBand = 24.0;
+/* 短柄只在屏幕最外侧这么宽的一条算短柄的，往里一律穿透给 App。
+ * 这条带现在可以在设置里调（HandleHotWidth，默认 24）：手指偏一点就落空的人
+ * 把它调宽；嫌它挡住 App 边缘按钮的人调窄。夹到 12–96，太窄等于点不中，
+ * 太宽会把桌面/App 的贴边按钮整片吞掉。 */
+static const CGFloat kJBSHandleEdgeBandDefault = 24.0;
+static const CGFloat kJBSHandleEdgeBandMin = 12.0;
+static const CGFloat kJBSHandleEdgeBandMax = 96.0;
+static CGFloat JBSHandleEdgeBand(void) {
+    CGFloat v = JBSQuickPrefDouble(@"HandleHotWidth", kJBSHandleEdgeBandDefault);
+    if (v < kJBSHandleEdgeBandMin) v = kJBSHandleEdgeBandMin;
+    if (v > kJBSHandleEdgeBandMax) v = kJBSHandleEdgeBandMax;
+    return v;
+}
 
 /* 前台应用：实现统一在 JBSCommon 的 JBSFrontBundleId()（那边也做了主线程切换），
  * 这里不再留一份 static 副本，免得两份逻辑各自演化。
@@ -83,11 +94,11 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     if (!([v isDescendantOfView:self.hotView] || v == self.hotView)) return nil;
 
     /* 窗口可能只贴在左/右边缘，也可能在拖动时被拉成整条边 ——
-     * 两种情况下窗口朝屏幕中心的那一侧就是"里面"，超出 24pt 就还给 App。 */
+     * 两种情况下窗口朝屏幕中心的那一侧就是"里面"，超出设置那条带宽就还给 App。 */
     CGFloat screenW = self.screen.bounds.size.width;
     BOOL right = (self.frame.origin.x + self.frame.size.width * 0.5) > screenW * 0.5;
     CGFloat distFromEdge = right ? (self.frame.size.width - point.x) : point.x;
-    if (distFromEdge > kJBSHandleEdgeBand) return nil;
+    if (distFromEdge > JBSHandleEdgeBand()) return nil;
     return v;
 }
 @end
@@ -694,7 +705,10 @@ static BOOL JBSDeviceLocked(void) {
      * 只负责接住手指。 */
     /* 热区宽度只是"窗口"宽度，真正让不让点由 hitTest 的 24pt 边缘带决定。
      * 之前热区做宽到 68pt 又全部放行，结果把 App 靠边的按钮一起吞了。 */
-    CGFloat hotW = 56.0 * scale;
+    /* 呼出触摸宽度：设置里那条带宽 + 32pt 余量做窗口，最小 56。
+     * 不乘 scale —— 设置里写 24，屏幕上那条带就该是 24。 */
+    CGFloat band = JBSHandleEdgeBand();
+    CGFloat hotW = MAX(56.0, band + 32.0);
     /* 长度按 pt 直接用，不再乘屏幕缩放：设置里写 140，屏幕上就该是 140。
      * 以前 hotH 和视觉条都乘了 scale（430 宽的机器上 ×0.9），数字和眼睛看到的永远差一截。 */
     CGFloat hotH = len + 20.0;              /* 上下各留 10pt 误差 */
@@ -721,7 +735,8 @@ static BOOL JBSDeviceLocked(void) {
      *   2) 再乘 0.9 缩放 → 140 只画成 126。
      * 现在直接取 len，档位之间差异一眼看得出，数字也就是真实长度。 */
     CGFloat barH = MIN(len, hotH - 4.0);
-    JBSQuickLog(@"短柄：布局 len=%.0f barH=%.0f hotH=%.0f", len, barH, hotH);
+    JBSQuickLog(@"短柄：布局 len=%.0f barH=%.0f hotH=%.0f 触摸带宽=%.0f hotW=%.0f",
+                len, barH, hotH, band, hotW);
     self.handleBar.frame = CGRectMake(right ? hotW - barW - 3.0 : 3.0,
                                       (hotH - barH) * 0.5, barW, barH);
     self.handleBar.layer.cornerRadius = barW * 0.5;
@@ -870,6 +885,10 @@ static BOOL JBSDeviceLocked(void) {
 #pragma mark - 环
 
 - (void)presentRingFromHandle {
+    /* 自定义槽填的是 App 显示名时，提前在后台把名字解析好：
+     * 等用户从呼出到点下去这一两秒过去，点的时候就是直接拉起，不再卡。 */
+    JBSWarmCustomTargets();
+
     if (self.ring) { [self dismissRing]; return; }
     UIWindowScene *scene = [self frontScene];
     if (!scene) { JBSQuickLog(@"环：没有前台 scene"); return; }
