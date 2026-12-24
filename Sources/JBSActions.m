@@ -1268,7 +1268,7 @@ static BOOL JBSSBSLaunchById(NSString *bid, BOOL suspended) {
         void *h = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/"
                          "SpringBoardServices", RTLD_LAZY);
         if (h) fn = (SBSLaunchFn)dlsym(h, "SBSLaunchApplicationWithIdentifier");
-        JBSQuickLog(@"启动：SBSLaunchApplicationWithIdentifier %s", fn ? "有" : "没有");
+        JBSQuickLog(@"启动：SBSLaunchApplicationWithIdentifier %@", fn ? @"有" : @"没有");
     }
     if (!fn) return NO;
     int rc = 1;
@@ -1308,6 +1308,41 @@ static BOOL JBSFrontBoardLaunchById(NSString *bid) {
     } @catch (id e) { return NO; }
 }
 
+/* SBSLaunch 返回 0 只代表"受理"，不代表真的上屏 —— 从 SpringBoard 自己
+ * 发出去的请求，有时进程起来了却停在后台。所以受理后 1 秒回头看一眼前台
+ * 是谁：不是目标 App 就补一次 FrontBoard 激活，再不行才落 LS。
+ * 这一步是"点了一定能打开"的兜底，不再靠返回码猜。 */
+static void JBSLaunchVerifyOnScreen(NSString *bid) {
+    NSString *b = [bid copy];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        NSString *front = JBSFrontBundleId();
+        if (front.length && [front isEqualToString:b]) {
+            JBSQuickLog(@"启动：%@ 已上屏", b);
+            return;
+        }
+        JBSQuickLog(@"启动：%@ 1 秒后仍未上屏（前台=%@），补 FrontBoard 激活",
+                    b, front ?: @"无");
+        dispatch_async(JBSLaunchQueue(), ^{
+            JBSFrontBoardLaunchById(b);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                NSString *f2 = JBSFrontBundleId();
+                if (f2.length && [f2 isEqualToString:b]) {
+                    JBSQuickLog(@"启动：%@ 补激活后已上屏", b);
+                    return;
+                }
+                JBSQuickLog(@"启动：%@ 仍未上屏（前台=%@），落 LS", b, f2 ?: @"无");
+                dispatch_async(JBSLaunchQueue(), ^{
+                    if (!JBSLSLaunchById(b)) {
+                        JBSQuickLog(@"启动：%@ 三条路都没上屏", b);
+                    }
+                });
+            });
+        });
+    });
+}
+
 static void JBSLaunchBundleId(NSString *bid, NSString *title) {
     if (!bid.length) return;
     /* 主线程这一步只做纯 UI：把面板收掉，手感立刻有反馈。 */
@@ -1317,9 +1352,9 @@ static void JBSLaunchBundleId(NSString *bid, NSString *title) {
     NSString *t = [title copy];
     dispatch_async(JBSLaunchQueue(), ^{
         JBSQuickLog(@"启动：开始 %@（后台队列）", b);
-        if (JBSSBSLaunchById(b, NO)) return;
-        if (JBSLSLaunchById(b)) return;
-        if (JBSFrontBoardLaunchById(b)) return;
+        if (JBSSBSLaunchById(b, NO)) { JBSLaunchVerifyOnScreen(b); return; }
+        if (JBSLSLaunchById(b)) { JBSLaunchVerifyOnScreen(b); return; }
+        if (JBSFrontBoardLaunchById(b)) { JBSLaunchVerifyOnScreen(b); return; }
         dispatch_async(dispatch_get_main_queue(), ^{
             JBSAlert(t ?: @"自定义槽",
                      [NSString stringWithFormat:@"系统没让拉起 %@", b]);
