@@ -318,7 +318,7 @@
 			<key>key</key>
 			<string>ActionMyQR</string>
 			<key>default</key>
-			<false/>
+			<true/>
 			<key>hint</key>
 			<string>把收款码图片（微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存图片）用 Filza 放进 /var/mobile/Library/JiboQuick/，命名 myqr.png。放好后点「收款码」直接全屏亮出这张图给客人扫，不打开微信、不受微信版本影响。没有这张图时自动打开微信「收付款」并替你点「收款」，一步到收款码；微信版本对不上就停在收付款页，点一下「收款」即可。长按一律是支付宝收款码。</string>
 			<key>cell</key>
@@ -441,6 +441,38 @@
 			<string>com.jiboteng.quick</string>
 			<key>PostNotification</key>
 			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>收款码图片</string>
+			<key>footerText</key>
+			<string>自己挑一张收款码图片，点面板里的「收款码」就全屏亮出来给客人扫 —— 不打开微信、不等冷启动、不受微信版本影响，最稳的一条。图片来自相册：微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存收款码，点下面「选一张收款码图片」挑进来即可。没有图片时，点「收款码」才会去调微信（会停在收付款页或直接到收款页）。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>选一张收款码图片（从相册）</string>
+			<key>action</key>
+			<string>pickMyQRImage</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>删除已选的收款码图片</string>
+			<key>action</key>
+			<string>clearMyQRImage</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>查看当前有没有收款码图片</string>
+			<key>action</key>
+			<string>checkMyQRImage</string>
 		</dict>
 		<dict>
 			<key>cell</key>

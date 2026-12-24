@@ -218,6 +218,9 @@ static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr
  * 既然表格和数据全是自绘的，干脆不继承它。
  * 类里仍不声明 ivar，数据全放静态变量。 */
 @interface JBSQuickPrefsController : UIViewController <UITableViewDataSource, UITableViewDelegate>
+- (void)pickMyQRImage:(id)sender;
+- (void)clearMyQRImage:(id)sender;
+- (void)checkMyQRImage:(id)sender;
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -1414,7 +1417,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.70";
+    if (!ver.length) ver = @"1.3.71";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2539,6 +2542,73 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
     JBSCloseOverlay();
 }
 
+/* ---- 收款码图片 ----
+ * 用户从相册挑一张收款码，点面板里的「收款码」就全屏亮出来给客人扫：
+ * 不打开微信、不受微信版本影响、不用等冷启动。
+ *
+ * 路径必须和 SpringBoard 侧读的完全对齐：
+ *   普通越狱 → /var/mobile/Library/JiboQuick/myqr.png
+ *   roothide → SpringBoard 里这个路径会被 libroot 重定向到
+ *              /.jbroot-<hash>/var/mobile/Library/JiboQuick/
+ *              而设置页进程不链 libroot，看到/写到的是真实路径。
+ * 所以保存时把图同时写进真实目录和每一个 .jbroot-* 目录，两边都读得到；
+ * 删除时也两边一起删，避免"设置页删了、桌面还在弹"。 */
+static NSArray<NSString *> *JBSMyQRImageDirs(void) {
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    [dirs addObject:@"/var/mobile/Library/JiboQuick"];
+    NSArray<NSString *> *top = [NSFileManager.defaultManager
+                                contentsOfDirectoryAtPath:@"/" error:NULL];
+    for (NSString *n in top) {
+        if (![n hasPrefix:@".jbroot-"]) continue;
+        [dirs addObject:[NSString stringWithFormat:@"/%@/var/mobile/Library/JiboQuick", n]];
+    }
+    return dirs;
+}
+
+static NSArray<NSString *> *JBSMyQRImageNames(void) {
+    return @[@"myqr.png", @"myqr.jpg", @"myqr.jpeg", @"收款码.png", @"收款码.jpg"];
+}
+
+static NSString *JBSMyQRImageExistingPath(void) {
+    for (NSString *d in JBSMyQRImageDirs()) {
+        for (NSString *n in JBSMyQRImageNames()) {
+            NSString *p = [d stringByAppendingPathComponent:n];
+            if ([NSFileManager.defaultManager fileExistsAtPath:p]) return p;
+        }
+    }
+    return nil;
+}
+
+static BOOL JBSSaveMyQRImage(UIImage *img) {
+    if (!img) return NO;
+    NSData *png = UIImagePNGRepresentation(img);
+    if (!png) return NO;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    BOOL any = NO;
+    for (NSString *d in JBSMyQRImageDirs()) {
+        [fm createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:NULL];
+        for (NSString *n in JBSMyQRImageNames()) {
+            if ([n isEqualToString:@"myqr.png"]) continue;      /* 旧的其它格式先清掉 */
+            [fm removeItemAtPath:[d stringByAppendingPathComponent:n] error:NULL];
+        }
+        NSString *p = [d stringByAppendingPathComponent:@"myqr.png"];
+        if ([png writeToFile:p atomically:YES]) any = YES;
+    }
+    return any;
+}
+
+static BOOL JBSRemoveMyQRImage(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    BOOL any = NO;
+    for (NSString *d in JBSMyQRImageDirs()) {
+        for (NSString *n in JBSMyQRImageNames()) {
+            NSString *p = [d stringByAppendingPathComponent:n];
+            if ([fm fileExistsAtPath:p] && [fm removeItemAtPath:p error:NULL]) any = YES;
+        }
+    }
+    return any;
+}
+
 /* ---- 配置导入导出 ----
  * 群友之间分享一套调好的配置时，最烦的就是"截图 + 一项项对"。
  * 这里把整个偏好域打成一个短字符串（JQCFG1: + base64 JSON）放进剪贴板，
@@ -2945,6 +3015,112 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
  * 但点击分发找的是「action + ":"」这个名字（copyConfig: / importConfig:）。
  * 1.3.69 之前的日志就是「没有实现 -importConfig:（按钮没接上）」——
  * 少写的这两层包装，两行都没接上，不是配置功能本身的问题。 */
+/* 选图：PHPicker（iOS 14+，不需要相册权限，图只在用户在 App 里点了才给）。
+ * 设置页进程里拿不到 SDWebImage 之类的东西，全程 objc_msgSend 动态调，
+ * 不引 PhotosUI 头文件，省得链接期再多个框架依赖。 */
+- (void)pickMyQRImage:(id)sender {
+    JBSPrefsLog(@"动作 pickMyQRImage 开始");
+    dlopen("/System/Library/Frameworks/PhotosUI.framework/PhotosUI", RTLD_NOW);
+    Class pickerCls = NSClassFromString(@"PHPickerViewController");
+    Class cfgCls = NSClassFromString(@"PHPickerConfiguration");
+    if (!pickerCls || !cfgCls) {
+        message(self, @"这台系统上的选图组件不可用（PHPicker 缺失）。"
+                       "可以改用 Filza 把收款码图片放进 /var/mobile/Library/JiboQuick/myqr.png");
+        return;
+    }
+    @try {
+        id cfg = ((id (*)(id, SEL))objc_msgSend)((id)cfgCls, sel_registerName("alloc"));
+        cfg = ((id (*)(id, SEL, id))objc_msgSend)(cfg,
+                sel_registerName("initWithPhotoLibrary:"), nil);
+        if (!cfg) return;
+        ((void (*)(id, SEL, NSInteger))objc_msgSend)(cfg,
+            sel_registerName("setSelectionLimit:"), 1);
+        Class filterCls = NSClassFromString(@"PHPickerFilter");
+        if (filterCls) {
+            SEL imgs = sel_registerName("imagesFilter");
+            if ([(id)filterCls respondsToSelector:imgs]) {
+                id filter = ((id (*)(id, SEL))objc_msgSend)((id)filterCls, imgs);
+                if (filter) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(cfg, sel_registerName("setFilter:"),
+                                                          filter);
+                }
+            }
+        }
+        id picker = ((id (*)(id, SEL))objc_msgSend)((id)pickerCls, sel_registerName("alloc"));
+        picker = ((id (*)(id, SEL, id))objc_msgSend)(picker,
+                    sel_registerName("initWithConfiguration:"), cfg);
+        if (!picker) return;
+        ((void (*)(id, SEL, id))objc_msgSend)(picker, sel_registerName("setDelegate:"), self);
+        [self presentViewController:picker animated:YES completion:nil];
+        JBSPrefsLog(@"收款码：已弹出相册选图");
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"收款码：选图抛异常 %@ %@", e.name, e.reason);
+        message(self, @"相册选图打不开，可以用 Filza 把图放到 "
+                       "/var/mobile/Library/JiboQuick/myqr.png");
+    }
+}
+
+/* PHPicker 的回调（按名字被 runtime 调，不依赖 PhotosUI 头） */
+- (void)picker:(id)picker didFinishPicking:(NSArray *)results {
+    if ([picker respondsToSelector:sel_registerName("dismissViewControllerAnimated:completion:")]) {
+        ((void (*)(id, SEL, BOOL, id))objc_msgSend)(picker,
+            sel_registerName("dismissViewControllerAnimated:completion:"), YES, nil);
+    }
+    id result = [results isKindOfClass:NSArray.class] ? results.firstObject : nil;
+    id provider = result ? ((id (*)(id, SEL))objc_msgSend)(result,
+                          sel_registerName("itemProvider")) : nil;
+    if (!provider) return;
+    JBSPrefsLog(@"收款码：已选图，开始读取");
+    SEL load = sel_registerName("loadObjectOfClass:completionHandler:");
+    if (![provider respondsToSelector:load]) return;
+    __weak typeof(self) weakSelf = self;
+    ((void (*)(id, SEL, Class, id))objc_msgSend)(provider, load, UIImage.class,
+        ^(id obj, NSError *err) {
+            UIImage *img = [obj isKindOfClass:UIImage.class] ? (UIImage *)obj : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!img) {
+                    JBSPrefsLog(@"收款码：读图失败 %@", err.localizedDescription);
+                    if (weakSelf) message(weakSelf, @"这张图读不出来，换一张试试。");
+                    return;
+                }
+                BOOL ok = JBSSaveMyQRImage(img);
+                JBSPrefsLog(@"收款码：保存 %@ (%.0fx%.0f) ok=%d",
+                            ok ? @"成功" : @"失败", img.size.width, img.size.height, ok);
+                if (weakSelf) {
+                    message(weakSelf, ok ? @"收款码图片已保存。回桌面点面板里的「收款码」就会全屏亮出这张图。"
+                                         : @"保存失败，检查 /var/mobile/Library/JiboQuick 的权限。");
+                }
+                JBSPostChanged();
+            });
+        });
+}
+
+- (void)clearMyQRImage:(id)sender {
+    JBSPrefsLog(@"动作 clearMyQRImage 开始");
+    BOOL had = JBSMyQRImageExistingPath() != nil;
+    BOOL ok = JBSRemoveMyQRImage();
+    JBSPrefsLog(@"收款码：删除 had=%d ok=%d", had, ok);
+    message(self, had ? (ok ? @"已删除收款码图片。" : @"删除失败，可能没有写权限。")
+                      : @"现在还没有收款码图片。");
+    JBSPostChanged();
+}
+
+- (void)checkMyQRImage:(id)sender {
+    NSString *p = JBSMyQRImageExistingPath();
+    UIImage *img = p.length ? [UIImage imageWithContentsOfFile:p] : nil;
+    if (img) {
+        NSString *size = [NSString stringWithFormat:@"%.0f×%.0f", img.size.width, img.size.height];
+        JBSPrefsLog(@"收款码：检查 -> 有图 %@ %@", p, size);
+        message(self, [NSString stringWithFormat:
+                       @"已设置收款码图片：%@（%@）。\n回桌面点面板里的「收款码」，会全屏亮出这张图。",
+                       p.lastPathComponent, size]);
+        return;
+    }
+    JBSPrefsLog(@"收款码：检查 -> 没有图（扫了 %lu 个目录）",
+                (unsigned long)JBSMyQRImageDirs().count);
+    message(self, @"还没有收款码图片。点「选一张收款码图片」从相册挑一张即可。");
+}
+
 - (void)copyConfig:(id)sender {
     JBSPrefsLog(@"动作 copyConfig 开始");
     @try {

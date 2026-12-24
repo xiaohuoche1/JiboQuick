@@ -1614,7 +1614,7 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
     /* 2.5 收款码 —— 别人扫我。微信收款码必须自己亮出来，外部只能尽量直达。
      * 点 = 微信「我的二维码」，长按 = 支付宝收款码（appId=20000123）。
      * 默认不在面板显示，设置里「面板里放「收款码」」打开才出现。 */
-    if (JBSQuickPrefBool(@"ActionMyQR", NO)) {
+    if (JBSQuickPrefBool(@"ActionMyQR", YES)) {
         JBSQuickAction *qr = JBSMakeURL(@"myqr", @"收款码", @"qrcode",
             @[@"weixin://widget/myqr", @"weixin://dl/myqr"], NO);
         qr.altSchemes = @[@"alipays://platformapi/startapp?appId=20000123",

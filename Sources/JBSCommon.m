@@ -207,7 +207,7 @@ void JBSQuickSeedDefaults(void) {
         {"ShowHoldHint", @1},
         {"PrewarmCustom", @1},
         {"ActionRespring", @NO},
-        {"ActionMyQR", @NO},    /* 面板里放「收款码」 */
+        {"ActionMyQR", @YES},   /* 面板里放「收款码」 */
         {"ActionCustom1", @NO},
         {"ActionCustom2", @NO},
         {"ActionCustom3", @NO},

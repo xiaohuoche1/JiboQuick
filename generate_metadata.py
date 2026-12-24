@@ -112,7 +112,7 @@ ROOT_ITEMS = [
     b({'label': '扫一扫（微信 / 支付宝）', 'key': 'ActionScan', 'default': True}),
     b({'label': '付款码（微信 / 支付宝）', 'key': 'ActionPay', 'default': True}),
     b({'label': '乘车码（支付宝）', 'key': 'ActionTransit', 'default': True}),
-    b({'label': '收款码（点=本地码图/微信直达，长按=支付宝）', 'key': 'ActionMyQR', 'default': False,
+    b({'label': '收款码（点=本地码图/微信直达，长按=支付宝）', 'key': 'ActionMyQR', 'default': True,
        'hint': '把收款码图片（微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存图片）'
                '用 Filza 放进 /var/mobile/Library/JiboQuick/，命名 myqr.png。'
                '放好后点「收款码」直接全屏亮出这张图给客人扫，不打开微信、不受微信版本影响。'
@@ -129,6 +129,16 @@ ROOT_ITEMS = [
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
     b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
+    {'cell': 'PSGroupCell', 'label': '收款码图片',
+     'footerText': '自己挑一张收款码图片，点面板里的「收款码」就全屏亮出来给客人扫 —— '
+                   '不打开微信、不等冷启动、不受微信版本影响，最稳的一条。'
+                   '图片来自相册：微信 → 我 → 服务 → 收付款 → 二维码收款 → 保存收款码，'
+                   '点下面「选一张收款码图片」挑进来即可。'
+                   '没有图片时，点「收款码」才会去调微信（会停在收付款页或直接到收款页）。'},
+    {'cell': 'PSButtonCell', 'label': '选一张收款码图片（从相册）', 'action': 'pickMyQRImage'},
+    {'cell': 'PSButtonCell', 'label': '删除已选的收款码图片', 'action': 'clearMyQRImage'},
+    {'cell': 'PSButtonCell', 'label': '查看当前有没有收款码图片', 'action': 'checkMyQRImage'},
+
     {'cell': 'PSGroupCell', 'label': '注销怎么走',
      'footerText': '彻底注销（默认）：跟 CCRespring 一样起 killall SpringBoard，'
                    '桌面真重启，App 全断，3–8 秒回桌面。'
