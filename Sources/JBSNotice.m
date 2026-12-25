@@ -145,7 +145,7 @@ static void JBSShowSponsorNotice(void) {
     [card addSubview:title];
     y += 40;
 
-    NSString *body = @"此为赞助插件。\n进群找群主获取激活码，不限赞助金额，随意即可，心意到了就好。";
+    NSString *body = @"此为赞助插件，不定时加功能。\n进群找群主购买激活码，2026-12-25 起定价五块。\n已购买的不会涨价，会持续更新维护。";
     UILabel *desc = JBSNoticeLabel(body, [UIFont systemFontOfSize:14],
                                    [UIColor colorWithWhite:1 alpha:0.86], NSTextAlignmentCenter);
     CGSize need = [desc sizeThatFits:CGSizeMake(cw - pad * 2, 200)];

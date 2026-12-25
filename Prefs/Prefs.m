@@ -1404,7 +1404,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.87";
+    if (!ver.length) ver = @"1.3.88";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2519,8 +2519,9 @@ static NSString *JBSHandleStyleName(NSInteger v) {
     BOOL unlocked = JBSLicenseIsUnlocked();
     hint.text = unlocked
         ? @"当前状态：已解锁，全部功能已启用。\n感谢支持，插件不收集任何数据。"
-        : @"此为赞助插件，进群找群主获取激活码，不限赞助金额，随意即可。\n"
-          "扫码赞助后凭截图找群主领取；插件不收集任何数据。";
+        : @"此为赞助插件，不定时加功能。进群找群主购买激活码，\n"
+          "2026-12-25 起定价五块；已购买的不会涨价，会持续更新维护。\n"
+          "扫码付款后凭截图找群主领取；插件不收集任何数据。";
     hint.font = [UIFont systemFontOfSize:13];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;

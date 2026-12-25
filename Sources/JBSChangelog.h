@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.87"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.88"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -152,6 +152,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"小窗可拖动、可拖角缩放、左上角 ✕ 关闭；再长按同一个槽位也会关掉它",
                                   @"同时装了季伯分屏时优先走它的实现（避免两套 scene 钩子抢同一个方法），没装就用自带的",
                                   @"槽位填 URL 链接的没有 bundle id，长按仍按老行为走"]},
+        @{@"v": @"1.3.88", @"n": @[@"更新赞助说明：2026-12-25 起定价五块，已购买的不会涨价，后续照常更新维护",
+                                  @"软件源详情页同步补上新功能说明（自定义槽位五个、长按浮成悬浮小窗）",
+                                  @"功能与设置项与 1.3.87 完全一致，只是介绍与文案更新"]},
     ];
 }
 
