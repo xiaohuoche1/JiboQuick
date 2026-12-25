@@ -180,6 +180,11 @@ void JBSQuickSeedDefaults(void) {
         {"SlotLongPressFloat", @YES},
         {"HandleStyle",        @0},      /* 0 竖条 1 悬浮球 2 胶囊 3 圆点 4 箭头 5 幽灵 */
         {"NotifyBreathe",      @YES},    /* 有未读通知时短柄轻微呼吸 */
+        {"BorderLight",        @YES},        /* 短柄彩色边框跑马灯 */
+        {"BorderLightStyle",   @"marquee"},  /* marquee 跑马灯光 / flash 爆闪 */
+        {"BorderLightColorMode", @"rainbow"},/* rainbow 七彩色 / custom 取色器 */
+        {"BorderLightColor",   @"1A1A1A"},   /* 取色器模式下的颜色 #RRGGBB */
+
         {"NotifyRow",          @YES},    /* 面板里显示"通知 N 条"入口 */
         {"BallSize",           @44},
         {"HandleColorIndex",    @0},

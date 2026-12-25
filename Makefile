@@ -70,7 +70,7 @@ JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 # 的输入框；给 App 注入一个极小的 dylib 是唯一稳的做法（见 Sources/JBSAppPaste.m）。
 TWEAK_NAME += JiboPaste
 JiboPaste_FILES = Sources/JBSAppPaste.m
-JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation
+JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation Vision
 JiboPaste_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
                    -Wno-unused-parameter -Wno-deprecated-declarations
 

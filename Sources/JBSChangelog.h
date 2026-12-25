@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.92"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.93"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -155,6 +155,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.88", @"n": @[@"更新赞助说明：2026-12-25 起定价五块，已购买的不会涨价，后续照常更新维护",
                                   @"软件源详情页同步补上新功能说明（自定义槽位五个、长按浮成悬浮小窗）",
                                   @"功能与设置项与 1.3.87 完全一致，只是介绍与文案更新"]},
+        @{@"v": @"1.3.93", @"n": @[@"区域截屏：选框里按住就能整块拖走（以前小框的四角判定区把整框盖住，一按就变成缩放）",
+                                  @"底部「识别 / 保存 / 关闭」与选框拼成一条，宽度跟着选框走并自动收在屏内",
+                                  @"识别改由前台 App 进程跑中文识别（Accurate 档），桌面进程推不动神经网络导致的乱码/无字问题绕开",
+                                  @"新增短柄彩色边框跑马灯：动画样式「跑马灯光 / 爆闪」、配色方式「七彩色 / 取色器」、自定义颜色"]},
         @{@"v": @"1.3.92", @"n": @[@"修「识别」取不到字：真机日志是 Error computing NN outputs（Accurate 档的神经网络推理在 SpringBoard 里跑不起来），改成先把图铺白底去 alpha、小图放大再用 Fast 档识别，Fast 没字才退到 Accurate",
                                   @"区域截屏三颗按钮的图标改成自绘：统一 24×24 画布、统一线宽，图标居中、标题同一行对齐，不再用大小不一的系统符号",
                                   @"选框中间按住不放可以整块拖动（角上按还是改大小），拖动过程不越出屏幕",

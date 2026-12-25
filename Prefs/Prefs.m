@@ -1155,6 +1155,15 @@ static NSDictionary *JBSCycleTable(void);
 static NSDictionary *JBSSliderSpec(NSString *action);
 static NSString *JBSHandleStyleName(NSInteger v);
 
+/* 边框跑马灯两项的名字：设置页右侧详情与卡片里选中态都用这一份 */
+static NSString *JBSLightStyleName(NSString *v) {
+    return [v isEqualToString:@"flash"] ? @"爆闪" : @"跑马灯光";
+}
+
+static NSString *JBSLightModeName(NSString *v) {
+    return [v isEqualToString:@"custom"] ? @"取色器" : @"七彩色";
+}
+
 @implementation JBSQuickPrefsController
 
 /* ------------------------------------------------------------------
@@ -1404,7 +1413,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.92";
+    if (!ver.length) ver = @"1.3.93";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1563,6 +1572,12 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             cell.detailTextLabel.text = JBSPanelThemeName(JBSIntPref(@"PanelTheme", 0));
         } else if ([it[@"action"] isEqualToString:@"pickHandleStyle"]) {
             cell.detailTextLabel.text = JBSHandleStyleName(JBSIntPref(@"HandleStyle", 0));
+        } else if ([it[@"action"] isEqualToString:@"pickBorderLightStyle"]) {
+            id v = JBSPrefValue(@"BorderLightStyle", nil);
+            cell.detailTextLabel.text = JBSLightStyleName([v isKindOfClass:NSString.class] ? v : nil);
+        } else if ([it[@"action"] isEqualToString:@"pickBorderLightColorMode"]) {
+            id v = JBSPrefValue(@"BorderLightColorMode", nil);
+            cell.detailTextLabel.text = JBSLightModeName([v isKindOfClass:NSString.class] ? v : nil);
         }
     }
     return cell;
@@ -2014,6 +2029,119 @@ static NSString *JBSHandleStyleName(NSInteger v) {
     JBSPrefsLog(@"呼出样式 -> %ld（%@）", (long)idx, JBSHandleStyleName(idx));
     [self jbsDismissOverlay];
     if (gJBSTable) [gJBSTable reloadData];
+}
+
+
+#pragma mark - 边框跑马灯：样式 / 配色方式
+
+/* 卡片里点一项就写盘：值用字符串存（marquee / flash、rainbow / custom），
+ * SpringBoard 侧按同一套字符串读，默认值在两边都写死成「跑马灯光 + 七彩色」。 */
+static NSArray<NSArray<NSString *> *> *gJBSLightOptions;
+static NSString *gJBSLightPrefKey;
+
+- (void)jbsShowLightChoiceWithTitle:(NSString *)title
+                           subtitle:(NSString *)subtitle
+                            options:(NSArray<NSArray<NSString *> *> *)options
+                                key:(NSString *)key
+                           fallback:(NSString *)fallback {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    gJBSLightOptions = options;
+    gJBSLightPrefKey = key;
+
+    CGFloat pad = 18, y = pad;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 22)];
+    t.text = title;
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 26;
+
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
+    sub.text = subtitle;
+    sub.font = [UIFont systemFontOfSize:12];
+    sub.textColor = UIColor.secondaryLabelColor;
+    sub.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:sub];
+    y += 24;
+
+    id curValue = JBSPrefValue(key, nil);
+    NSString *cur = [curValue isKindOfClass:NSString.class] ? curValue : fallback;
+    CGFloat rowH = 46;
+    for (NSUInteger i = 0; i < options.count; i++) {
+        BOOL sel = [options[i][1] isEqualToString:cur];
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(pad, y + i * rowH, cw - pad * 2, rowH - 6);
+        b.tag = (NSInteger)i;
+        b.backgroundColor = sel ? [UIColor tertiarySystemFillColor] : UIColor.clearColor;
+        b.layer.cornerRadius = 9;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+        [b setTitle:options[i][0] forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:15
+                                             weight:sel ? UIFontWeightSemibold : UIFontWeightRegular];
+        if (sel) {
+            UIImageView *tick = [[UIImageView alloc] initWithImage:
+                                 [UIImage systemImageNamed:@"checkmark"]];
+            tick.tintColor = UIColor.systemBlueColor;
+            tick.frame = CGRectMake(b.bounds.size.width - 30,
+                                    (b.bounds.size.height - 18) / 2, 18, 18);
+            tick.userInteractionEnabled = NO;
+            [b addSubview:tick];
+        }
+        [b addTarget:self action:@selector(jbsLightOptionPicked:)
+    forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:b];
+    }
+    y += rowH * options.count + 6;
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
+    [close setTitle:@"取消" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(jbsDismissOverlay)
+    forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    JBSCardFinish(card, y + 44);
+}
+
+- (void)jbsLightOptionPicked:(UIButton *)sender {
+    NSInteger idx = sender.tag;
+    if (idx < 0 || idx >= (NSInteger)gJBSLightOptions.count || !gJBSLightPrefKey.length) return;
+    NSString *value = gJBSLightOptions[(NSUInteger)idx][1];
+    JBSPrefStore(gJBSLightPrefKey, value);
+    JBSPrefsLog(@"边框跑马灯 %@ → %@", gJBSLightPrefKey, value);
+    [self jbsDismissOverlay];
+    if (gJBSTable) [gJBSTable reloadData];
+}
+
+- (void)pickBorderLightStyle:(id)sender {
+    @try {
+        [self jbsShowLightChoiceWithTitle:@"边框动画样式"
+                                subtitle:@"跑马灯光=虚线沿边框转圈；爆闪=整条一亮一灭"
+                                 options:@[@[@"跑马灯光", @"marquee"], @[@"爆闪", @"flash"]]
+                                     key:@"BorderLightStyle"
+                                fallback:@"marquee"];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickBorderLightStyle 抛异常：%@ %@", e.name, e.reason);
+    }
+}
+
+- (void)pickBorderLightColorMode:(id)sender {
+    @try {
+        [self jbsShowLightChoiceWithTitle:@"边框配色方式"
+                                subtitle:@"七彩色=红橙黄绿青蓝紫循环；取色器=用下面那行填的颜色"
+                                 options:@[@[@"七彩色", @"rainbow"], @[@"取色器", @"custom"]]
+                                     key:@"BorderLightColorMode"
+                                fallback:@"rainbow"];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickBorderLightColorMode 抛异常：%@ %@", e.name, e.reason);
+    }
 }
 
 - (void)pickHandleStyle:(id)sender {

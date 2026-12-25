@@ -183,6 +183,52 @@
 			<string>pickHandleColor</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>彩色边框跑马灯</string>
+			<key>key</key>
+			<string>BorderLight</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>边框动画样式（跑马灯光 / 爆闪）</string>
+			<key>action</key>
+			<string>pickBorderLightStyle</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>边框配色方式（七彩色 / 取色器）</string>
+			<key>action</key>
+			<string>pickBorderLightColorMode</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>label</key>
+			<string>边框自定义颜色（#RRGGBB）</string>
+			<key>key</key>
+			<string>BorderLightColor</string>
+			<key>default</key>
+			<string></string>
+			<key>placeholder</key>
+			<string>#1A1A1A</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>hint</key>
+			<string>6 位十六进制，带不带 # 都行。配色方式选「取色器」时就用这个颜色。</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>

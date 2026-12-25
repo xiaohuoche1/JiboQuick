@@ -21,10 +21,20 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <Vision/Vision.h>
 
 static NSString *const kJBSPasteNotify = @"com.jiboteng.quick/paste";
 static NSString *const kJBSPasteDone = @"com.jiboteng.quick/paste.done";
 static NSString *const kJBSPasteNone = @"com.jiboteng.quick/paste.none";
+
+/* ---- 取字（OCR）worker ----
+ * SpringBoard 里 Vision 的 Accurate 档会直接报 "Error computing NN outputs."，
+ * 神经网络那条道在桌面进程里走不通（1.3.91 真机日志实锤）。普通 App 进程没这个毛病，
+ * 所以取字的活交给这里：SpringBoard 把图写到共享目录、发一条通知，
+ * 由前台 App 的这份 dylib 跑 Vision，再把结果写回文件。 */
+static NSString *const kJBSOCRRequest = @"com.jiboteng.quick/ocr.request";
+static NSString *const kJBSOCRDone    = @"com.jiboteng.quick/ocr.done";
+static NSString *const kJBSOCRDir     = @"/var/mobile/Library/JiboQuick/ocr";
 
 static void JBSAppPost(NSString *name) {
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
@@ -167,6 +177,62 @@ static void JBSPasteNow(int attempt) {
     JBSAppPost(kJBSPasteNone);
 }
 
+
+#pragma mark - 取字 worker
+
+static void JBSOCRWriteResult(NSString *ident, NSString *text, BOOL ok) {
+    NSString *dir = kJBSOCRDir;
+    NSString *name = ok ? [NSString stringWithFormat:@"res-%@.txt", ident]
+                        : [NSString stringWithFormat:@"res-%@.fail", ident];
+    NSString *path = [dir stringByAppendingPathComponent:name];
+    NSData *data = [(text ?: @"") dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data];
+    [data writeToFile:path atomically:YES];
+    JBSAppPost(kJBSOCRDone);
+}
+
+static void JBSOCRRun(void) {
+    NSString *dir = kJBSOCRDir;
+    NSString *ident = [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"req.id"]
+                                                encoding:NSUTF8StringEncoding error:NULL];
+    ident = [ident stringByTrimmingCharactersInSet:
+             NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!ident.length) return;
+    NSData *png = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"req.png"]];
+    UIImage *img = png ? [UIImage imageWithData:png] : nil;
+    if (!img.CGImage) { JBSOCRWriteResult(ident, nil, NO); return; }
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *out = nil;
+        BOOL ok = NO;
+        @try {
+            VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage
+                                                                              options:@{}];
+            VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+            req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            req.usesLanguageCorrection = YES;
+            if (@available(iOS 13.0, *)) req.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+            NSError *err = nil;
+            [h performRequests:@[req] error:&err];
+            if (!err) {
+                NSMutableArray<NSString *> *lines = [NSMutableArray array];
+                for (VNRecognizedTextObservation *obs in req.results) {
+                    VNRecognizedText *best = [[obs topCandidates:1] firstObject];
+                    if (best.string.length) [lines addObject:best.string];
+                }
+                out = [lines componentsJoinedByString:@"\n"];
+                ok = YES;
+            }
+        } @catch (id e) { ok = NO; }
+        JBSOCRWriteResult(ident, out, ok);
+    });
+}
+
+static void JBSOCRNotifyCallback(CFNotificationCenterRef center, void *observer,
+                                 CFStringRef name, const void *object,
+                                 CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{ JBSOCRRun(); });
+}
+
 static void JBSPasteNotifyCallback(CFNotificationCenterRef center, void *observer,
                                    CFStringRef name, const void *object,
                                    CFDictionaryRef userInfo) {
@@ -201,6 +267,11 @@ __attribute__((constructor)) static void JBSAppPasteInit(void) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, JBSPasteNotifyCallback,
                                     (__bridge CFStringRef)kJBSPasteNotify,
+                                    NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                    NULL, JBSOCRNotifyCallback,
+                                    (__bridge CFStringRef)kJBSOCRRequest,
                                     NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
 }

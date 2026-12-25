@@ -244,25 +244,76 @@ static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSStri
     return [lines componentsJoinedByString:@"\n"];
 }
 
-void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
-    if (!img || !img.CGImage) { if (done) done(nil); return; }
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        UIImage *prepared = JBSOCRPreparedImage(img);
-        UIImage *work = prepared ?: img;
-        JBSQuickLog(@"区域截图：识别准备 原图=%.0fx%.0f 送去识别=%.0fx%.0f alpha=%d",
-                    img.size.width, img.size.height, work.size.width, work.size.height,
-                    (int)CGImageGetAlphaInfo(work.CGImage));
+/* ---- 跨进程取字 ----
+ * SpringBoard 进程里 Vision 的 Accurate 档必失败（Error computing NN outputs），
+ * 而 Fast 档不支持中文，认汉字出来是一堆拉丁乱码。所以主通道改成：
+ * 图写到 /var/mobile/Library/JiboQuick/ocr，发一条 Darwin 通知，
+ * 由注入到前台 App 的 JiboPaste.dylib 跑 Vision（App 进程里正常），
+ * 结果写回 res-<id>.txt；这边轮询等文件。等不到才退回本进程识别。 */
+static NSString *const kJBSOCRDir = @"/var/mobile/Library/JiboQuick/ocr";
+static NSString *const kJBSOCRRequestNotify = @"com.jiboteng.quick/ocr.request";
 
+static NSString *JBSOCRPost(UIImage *img) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:kJBSOCRDir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSData *png = UIImagePNGRepresentation(img);
+    if (!png.length) return nil;
+    NSString *ident = [NSString stringWithFormat:@"%.0f-%d",
+                       [NSDate date].timeIntervalSince1970 * 1000.0, (int)getpid()];
+    NSString *pngPath = [kJBSOCRDir stringByAppendingPathComponent:@"req.png"];
+    NSString *idPath = [kJBSOCRDir stringByAppendingPathComponent:@"req.id"];
+    if (![png writeToFile:pngPath atomically:YES]) return nil;
+    if (![[ident dataUsingEncoding:NSUTF8StringEncoding] writeToFile:idPath atomically:YES]) return nil;
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         (__bridge CFStringRef)kJBSOCRRequestNotify,
+                                         NULL, NULL, true);
+    JBSQuickLog(@"区域截图：取字请求已发出 %@ 图=%ld 字节", ident, (long)png.length);
+    return ident;
+}
+
+/* 轮询结果文件；resolved=NO 表示这段时间里没人应答（去做本地兜底）。 */
+static void JBSOCRPoll(NSString *ident, NSTimeInterval deadline, void (^done)(NSString *text, BOOL resolved)) {
+    NSString *txt = [kJBSOCRDir stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@"res-%@.txt", ident]];
+    NSString *fail = [kJBSOCRDir stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"res-%@.fail", ident]];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if ([fm fileExistsAtPath:txt]) {
+        NSString *t = [NSString stringWithContentsOfFile:txt encoding:NSUTF8StringEncoding error:NULL];
+        [fm removeItemAtPath:txt error:NULL];
+        JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字", (unsigned long)t.length);
+        if (done) done(t ?: @"", YES);
+        return;
+    }
+    if ([fm fileExistsAtPath:fail]) {
+        [fm removeItemAtPath:fail error:NULL];
+        JBSQuickLog(@"区域截图：App 侧取字失败（框架报错）");
+        if (done) done(nil, YES);
+        return;
+    }
+    if ([NSDate date].timeIntervalSince1970 >= deadline) {
+        if (done) done(nil, NO);
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ JBSOCRPoll(ident, deadline, done); });
+}
+
+/* 本进程兜底：Accurate 先试（万一宿主允许），Failed 再用 Fast。
+ * 顺序不能反 —— Fast 不支持中文，先跑会把汉字认成乱码直接返回。 */
+static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        UIImage *work = JBSOCRPreparedImage(img) ?: img;
+        JBSQuickLog(@"区域截图：本进程识别 图=%.0fx%.0f alpha=%d",
+                    work.size.width, work.size.height,
+                    (int)CGImageGetAlphaInfo(work.CGImage));
         NSArray *attempts = @[
-            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast"},
-            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast-中英",
-              @"langs": @[@"zh-Hans", @"en-US"]},
             @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-中英",
               @"langs": @[@"zh-Hans", @"en-US"]},
+            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast"},
         ];
         NSString *out = nil;
         BOOL anyRan = NO;
-        NSMutableArray<NSString *> *errors = [NSMutableArray array];
         for (NSDictionary *a in attempts) {
             NSString *err = nil;
             NSString *text = nil;
@@ -271,19 +322,30 @@ void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
             } @catch (id e) {
                 err = [e description] ?: @"异常";
             }
-            JBSQuickLog(@"区域截图：识别 %@ 字=%lu 错误=%@", a[@"name"],
+            JBSQuickLog(@"区域截图：本进程识别 %@ 字=%lu 错误=%@", a[@"name"],
                         (unsigned long)text.length, err.length ? err : @"无");
-            if (err.length) [errors addObject:[NSString stringWithFormat:@"%@: %@", a[@"name"], err]];
-            else anyRan = YES;
+            if (!err.length) anyRan = YES;
             if (text.length) { out = text; break; }
         }
-        if (!out && !anyRan && errors.count) {
-            JBSQuickLog(@"区域截图：识别三档全失败 %@", [errors componentsJoinedByString:@" | "]);
-        }
+        if (!out && !anyRan) out = nil;
         NSString *result = out;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (done) done(result);      /* nil=框架失败, 空串=图里没字 */
-        });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(result); });
+    });
+}
+
+void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
+    if (!img || !img.CGImage) { if (done) done(nil); return; }
+    UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
+    NSString *ident = JBSOCRPost(prepared);
+    if (!ident) { JBSRecognizeTextLocal(img, done); return; }
+    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 2.6;
+    JBSOCRPoll(ident, deadline, ^(NSString *text, BOOL resolved) {
+        if (resolved) {
+            if (done) done(text);
+            return;
+        }
+        JBSQuickLog(@"区域截图：App 侧 2.6 秒没应答，退回本进程识别");
+        JBSRecognizeTextLocal(img, done);
     });
 }
 
@@ -585,20 +647,18 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 }
 
 - (void)buildToolbar {
-    CGFloat w = 3 * 66.0 + 16.0;
-    _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 74)];
-    _toolbar.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.88];
-    _toolbar.layer.cornerRadius = 14;
+    _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 214, 68)];
+    _toolbar.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.92];
     _toolbar.layer.cornerCurve = kCACornerCurveContinuous;
+    _toolbar.layer.masksToBounds = YES;
     _toolbar.hidden = YES;
     [self.view addSubview:_toolbar];
 
-    /* 只留三颗：识别 / 保存 / 关闭（「分享」在 SpringBoard 里弹不出系统面板，已去掉） */
+    /* 三颗：识别 / 保存 / 关闭（「分享」在 SpringBoard 里弹不出系统面板，已去掉） */
     NSArray<NSString *> *titles = @[@"识别", @"保存", @"关闭"];
     for (NSInteger i = 0; i < 3; i++) {
         JBSToolButton *b = [[JBSToolButton alloc] initWithKind:(JBSToolGlyphKind)i
                                                          title:titles[(NSUInteger)i]];
-        b.frame = CGRectMake(8 + i * 66.0, 8, 66, 58);
         b.tag = 820 + i;
         [b addTarget:self action:@selector(toolTapped:)
     forControlEvents:UIControlEventTouchUpInside];
@@ -621,13 +681,17 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 
 - (NSInteger)cornerAtPoint:(CGPoint)p {
     if (!_selected) return -1;
+    /* 容差要跟着框的短边走：101×34 这么小的框，固定 26pt 会让四个角的判定区
+     * 把整个框盖住 —— 每次按下去都被当成"拖角改大小"，整块拖动的分支永远进不去。
+     * 日志里就是这个现象：框里按住没反应。 */
+    CGFloat tol = MIN(22.0, MAX(9.0, MIN(_boxRect.size.width, _boxRect.size.height) / 3.0));
     NSArray *pts = @[[NSValue valueWithCGPoint:_boxRect.origin],
                      [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), _boxRect.origin.y)],
                      [NSValue valueWithCGPoint:CGPointMake(_boxRect.origin.x, CGRectGetMaxY(_boxRect))],
                      [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), CGRectGetMaxY(_boxRect))]];
     for (NSInteger i = 0; i < 4; i++) {
         CGPoint c = [pts[(NSUInteger)i] CGPointValue];
-        if (fabs(p.x - c.x) <= 26.0 && fabs(p.y - c.y) <= 26.0) return i;
+        if (fabs(p.x - c.x) <= tol && fabs(p.y - c.y) <= tol) return i;
     }
     return -1;
 }
@@ -673,11 +737,41 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     _toolbar.hidden = !_selected;
     if (!_selected) return;
     CGSize s = self.view.bounds.size;
-    CGFloat w = _toolbar.bounds.size.width, h = _toolbar.bounds.size.height;
-    CGFloat y = CGRectGetMaxY(_boxRect) + 14;
-    if (y + h > s.height - 30) y = _boxRect.origin.y - h - 14;
-    if (y < 30) y = s.height - h - 34;
-    _toolbar.frame = CGRectMake(round((s.width - w) / 2), round(y), w, h);
+    if (s.width < 40 || s.height < 40) return;
+
+    /* 和选框拼成一块：宽度跟选框走（太窄给个下限，太宽留出边距），
+     * 贴着选框的下边放，圆角只留在外侧那两条边。 */
+    CGFloat minW = 3 * 56.0 + 8.0;                 /* 三颗按钮挤得下的最小宽度 */
+    CGFloat w = MAX(minW, MIN(_boxRect.size.width, s.width - 24.0));
+    CGFloat h = 68.0;
+    CGFloat x = round(CGRectGetMidX(_boxRect) - w / 2.0);
+    x = MAX(12.0, MIN(x, s.width - w - 12.0));
+
+    BOOL below = YES;
+    CGFloat y = CGRectGetMaxY(_boxRect);
+    if (y + h > s.height - 20.0) {                 /* 下面放不下就翻到选框上面 */
+        y = _boxRect.origin.y - h;
+        below = NO;
+    }
+    if (y < 20.0) {
+        y = MIN(s.height - h - 20.0, CGRectGetMaxY(_boxRect));
+        below = (y >= CGRectGetMaxY(_boxRect) - 0.5);
+    }
+    _toolbar.frame = CGRectMake(x, y, w, h);
+    _toolbar.layer.cornerRadius = 14;
+    _toolbar.layer.maskedCorners = below
+        ? (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)     /* 贴在下沿：圆下两角 */
+        : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);    /* 贴在上沿：圆上两角 */
+
+    /* 三颗按钮按当前宽度均分，图标与文字仍然固定在各自格子里 */
+    CGFloat slot = (w - 8.0) / 3.0;
+    for (NSInteger i = 0; i < 3; i++) {
+        UIView *b = [_toolbar viewWithTag:820 + i];
+        b.frame = CGRectMake(4.0 + i * slot, 5.0, slot, h - 10.0);
+        JBSToolButton *tb = (JBSToolButton *)b;
+        tb.glyph.frame = CGRectMake(round((slot - 24.0) / 2.0), 7.0, 24.0, 24.0);
+        tb.caption.frame = CGRectMake(0, 35.0, slot, 14.0);
+    }
 }
 
 #pragma mark - 手势

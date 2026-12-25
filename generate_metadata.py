@@ -83,6 +83,12 @@ ROOT_ITEMS = [
      'key': 'HandleHotWidth', 'min': 12, 'max': 96, 'default': 24, 'step': 4,
      'defaults': DOMAIN},
     {'cell': 'PSButtonCell', 'label': '短柄颜色', 'action': 'pickHandleColor'},
+    b({'label': '彩色边框跑马灯', 'key': 'BorderLight', 'default': True}),
+    {'cell': 'PSButtonCell', 'label': '边框动画样式（跑马灯光 / 爆闪）', 'action': 'pickBorderLightStyle'},
+    {'cell': 'PSButtonCell', 'label': '边框配色方式（七彩色 / 取色器）', 'action': 'pickBorderLightColorMode'},
+    {'cell': 'PSEditTextCell', 'label': '边框自定义颜色（#RRGGBB）', 'key': 'BorderLightColor',
+     'default': '', 'placeholder': '#1A1A1A', 'defaults': DOMAIN,
+     'hint': '6 位十六进制，带不带 # 都行。配色方式选「取色器」时就用这个颜色。'},
     {'cell': 'PSButtonCell', 'label': '隐藏短柄的应用（选择）', 'action': 'editHideApps'},
     b({'label': '截图时隐藏短柄', 'key': 'HideOnScreenshot', 'default': True}),
 

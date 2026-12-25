@@ -593,6 +593,7 @@ static BOOL JBSDeviceLocked(void) {
         [weak refreshNotifyBadge];
     }];
     [self refreshNotifyBadge];
+    [self refreshBorderLight];
 }
 
 #pragma mark - 短柄
@@ -880,6 +881,7 @@ static BOOL JBSDeviceLocked(void) {
         inner.layer.cornerRadius = 1.5;   /* 球模式会把它改成圆点，切回来要还原 */
     }
     [self refreshNotifyBadge];
+    [self refreshBorderLight];
 }
 
 /* 1.3.90：胶囊 / 圆点 / 箭头 / 半透明幽灵。
@@ -1072,6 +1074,7 @@ static BOOL JBSDeviceLocked(void) {
                     (long)style, visW, visH, band, hotW, (int)halfOut);
     }
     [self refreshNotifyBadge];
+    [self refreshBorderLight];
 }
 
 /* 悬浮球布局：和短柄共用同一个窗口、同一套手势，只换外形。
@@ -1171,6 +1174,115 @@ static BOOL JBSDeviceLocked(void) {
                     self.dragging ? @"整颗" : @"半隐");
     }
     [self refreshNotifyBadge];
+    [self refreshBorderLight];
+}
+
+#pragma mark - 边框跑马灯（照时间卡片那套做在短柄边框上）
+
+/* 设置项对应（设置页里那四行就是这个）：
+ *   BorderLight          开关：彩色边框跑马灯
+ *   BorderLightStyle     marquee=跑马灯光 / flash=爆闪
+ *   BorderLightColorMode rainbow=七彩色 / custom=取色器
+ *   BorderLightColor     自定义颜色（#RRGGBB） */
+static NSString *JBSLightStr(NSString *key, NSString *fallback) {
+    id v = (__bridge_transfer id)CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                          (__bridge CFStringRef)kJBSQuickDomain);
+    if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return v;
+    return fallback;
+}
+
+static UIColor *JBSHexColor(NSString *hex, UIColor *fallback) {
+    NSString *h = [[hex stringByReplacingOccurrencesOfString:@"#" withString:@""]
+                   stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    unsigned int v = 0;
+    if (h.length == 6 && [[NSScanner scannerWithString:h] scanHexInt:&v]) {
+        return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                               green:((v >> 8) & 0xFF) / 255.0
+                                blue:(v & 0xFF) / 255.0
+                               alpha:1.0];
+    }
+    return fallback;
+}
+
+- (void)refreshBorderLight {
+    UIView *bar = self.handleBar;
+    if (!bar) return;
+    CAShapeLayer *layer = [bar.layer valueForKey:@"jbsLight"];
+    if (![layer isKindOfClass:CAShapeLayer.class]) layer = nil;
+
+    BOOL on = JBSQuickPrefBool(@"BorderLight", YES);
+    CGRect b = bar.bounds;
+    if (!on || b.size.width < 6.0 || b.size.height < 6.0) {
+        if (layer) { [layer removeAllAnimations]; [layer removeFromSuperlayer]; }
+        return;
+    }
+    CGRect inset = CGRectInset(b, 1.0, 1.0);
+    if (inset.size.width <= 2.0 || inset.size.height <= 2.0) return;
+
+    /* 圆角半径不能超短边一半：超了 CGPathAddRoundedRect 会 assert（老坑） */
+    CGFloat radius = bar.layer.cornerRadius;
+    if (!isfinite(radius) || radius <= 0.0) radius = MIN(b.size.width, b.size.height) * 0.5;
+    radius = MAX(0.0, MIN(radius - 1.0, MIN(inset.size.width, inset.size.height) / 2.0));
+
+    if (!layer) {
+        layer = [CAShapeLayer layer];
+        layer.fillColor = UIColor.clearColor.CGColor;
+        layer.lineWidth = 2.0;
+        layer.lineJoin = kCALineJoinRound;
+        layer.lineCap = kCALineCapRound;
+        [bar.layer setValue:layer forKey:@"jbsLight"];
+    }
+    layer.frame = b;
+    layer.path = [UIBezierPath bezierPathWithRoundedRect:inset cornerRadius:radius].CGPath;
+    [layer removeAllAnimations];
+    /* 每次重排都重新挂一遍，保证在渐变层和高光点之上 */
+    [bar.layer addSublayer:layer];
+
+    UIColor *base = JBSHexColor(JBSLightStr(@"BorderLightColor", @""),
+                                [UIColor colorWithRed:1.0 green:0.231 blue:0.188 alpha:1.0]);
+    NSString *style = JBSLightStr(@"BorderLightStyle", @"marquee");
+    NSString *mode  = JBSLightStr(@"BorderLightColorMode", @"rainbow");
+    BOOL rainbow = [mode isEqualToString:@"rainbow"];
+
+    CGFloat per = 2.0 * (inset.size.width + inset.size.height);
+    if ([style isEqualToString:@"flash"]) {
+        /* 爆闪：整条实线一亮一灭 */
+        layer.lineDashPattern = nil;
+        layer.strokeColor = (rainbow ? [UIColor colorWithRed:1.0 green:0.231 blue:0.188 alpha:1.0]
+                                     : base).CGColor;
+        layer.opacity = 1.0;
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        a.fromValue = @1.0;
+        a.toValue = @0.15;
+        a.duration = 0.55;
+        a.autoreverses = YES;
+        a.repeatCount = INFINITY;
+        [layer addAnimation:a forKey:@"jbsLightFlash"];
+    } else {
+        /* 跑马灯光：四分之一圈虚线沿边框转 */
+        CGFloat arc = per * 0.25;
+        layer.lineDashPattern = @[@(arc), @(per - arc)];
+        layer.strokeColor = (rainbow ? [UIColor colorWithRed:1.0 green:0.231 blue:0.188 alpha:1.0]
+                                     : base).CGColor;
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
+        spin.fromValue = @0.0;
+        spin.toValue = @(-per);
+        spin.duration = 2.4;
+        spin.repeatCount = INFINITY;
+        spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [layer addAnimation:spin forKey:@"jbsLightSpin"];
+    }
+
+    if (rainbow) {
+        NSArray *hexes = @[@"FF3B30", @"FF9500", @"FFCC00", @"34C759", @"5AC8FA", @"007AFF", @"AF52DE"];
+        NSMutableArray *colors = [NSMutableArray array];
+        for (NSString *h in hexes) [colors addObject:(id)JBSHexColor(h, base).CGColor];
+        CAKeyframeAnimation *ca = [CAKeyframeAnimation animationWithKeyPath:@"strokeColor"];
+        ca.values = colors;
+        ca.duration = 4.0;
+        ca.repeatCount = INFINITY;
+        [layer addAnimation:ca forKey:@"jbsLightRainbow"];
+    }
 }
 
 #pragma mark - 手势
