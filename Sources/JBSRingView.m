@@ -622,7 +622,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
 #pragma mark - 环本体
 
 @interface JBSRingView () <UIGestureRecognizerDelegate> {
-    JBSRingPoint _centers[12];
+    JBSRingPoint _centers[24];   /* 每页行数上限 20，留点余量；原来是 12，设到 13 行就写越界直接注销 */
     NSInteger _count;
 }
 @property(nonatomic) BOOL edgeRight;
@@ -758,7 +758,23 @@ static void JBSBuildPlateTexture(UIView *plate) {
          * 面板里一次只装一页的行。翻页就重建这一页（最多 8 行，重建很便宜），
          * 这样 _centers / 高亮 / 命中判断全都不用改成"跨页索引"。 */
         self.allActions = usable;
-        self.pageSize = JBSPanelPerPage();
+        /* 每页行数还要受屏幕高度约束：20 行 × 46pt 就是一屏放不下，
+         * 面板会被顶出屏幕、_centers 也会越界。这里按可用高度夹一次，
+         * 设置页填 20 时实际一页放得下多少就多少。 */
+        NSInteger wantRows = JBSPanelPerPage();
+        CGFloat rowDiameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
+        if (rowDiameter < 36.0) rowDiameter = 36.0;
+        if (rowDiameter > 60.0) rowDiameter = 60.0;
+        CGFloat availH = self.bounds.size.height - 100.0;
+        NSInteger fitRows = (NSInteger)floor((availH - 30.0 - 8.0 + 2.0) / (rowDiameter + 2.0));
+        if (fitRows < 4) fitRows = 4;
+        if (fitRows > 20) fitRows = 20;
+        if (wantRows > fitRows) {
+            JBSQuickLog(@"面板：每页设了 %ld 行，屏幕放不下，实际按 %ld 行分页",
+                        (long)wantRows, (long)fitRows);
+            wantRows = fitRows;
+        }
+        self.pageSize = wantRows;
         NSInteger total = (NSInteger)usable.count;
         self.pageCount = (NSInteger)((total + self.pageSize - 1) / MAX(self.pageSize, (NSInteger)1));
         if (self.pageCount < 1) self.pageCount = 1;
@@ -1059,7 +1075,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
         [UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:22].CGPath;
     for (CALayer *l in sheen.layer.sublayers) l.frame = sheen.bounds;
     _pager.frame = CGRectMake(8.0, 6.0, rowW, 22.0);
-    for (NSInteger i = 0; i < _count; i++) {
+    NSInteger n = MIN(_count, (NSInteger)24);
+    for (NSInteger i = 0; i < n; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
         iv.frame = CGRectMake(8.0, topPad + i * (rowH + gap), rowW, rowH);
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
