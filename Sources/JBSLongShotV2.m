@@ -147,15 +147,19 @@ static int JBLS2RGBAFromCGImage(CGImageRef img, JLSRGBA *out) {
 @property (nonatomic, strong) UIButton *doneBtn;
 @property (nonatomic, assign) JLSStitchCore *core;
 @property (nonatomic, strong) dispatch_queue_t q;
-@property (nonatomic, strong) NSTimer *timer;
+@property (nonatomic, strong) dispatch_source_t src;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) NSInteger pushed;
 @property (nonatomic, assign) NSInteger emptyGrab;
 @property (nonatomic, assign) NSInteger rgbaFail;
 @property (nonatomic, assign) NSTimeInterval recStart;
-@property (nonatomic, assign) NSInteger mode;   /* 0=待定 1=录屏 2=抓屏 */
+@property (nonatomic, assign) NSInteger mode;   /* 1=录屏 2=抓屏 */
+@property (nonatomic, assign) BOOL recSeen;
 @property (nonatomic, assign) NSTimeInterval lastBeatLog;
 @property (nonatomic, assign) NSInteger beats;
+@property (nonatomic, assign) BOOL tickIn;
+@property (nonatomic, assign) BOOL grabInFlight;
+@property (nonatomic, assign) NSTimeInterval lastTickDone;
 @property (nonatomic, assign) BOOL finishing;
 @end
 
@@ -181,11 +185,17 @@ static JBSLS2Session *gLS2 = nil;
     /* 抓屏必须跑在主线程：CARenderServerRenderDisplay 从后台线程调会死等
      * 渲染服务器（1.3.82 首版就是这样，开录后一拍都不再返回，会话永远挂着）。
      * 主线程只做"抓屏 + 缩到 720 宽"，重活（灰度/位移估计/拼接）丢给 self.q。 */
-    self.timer = [NSTimer scheduledTimerWithTimeInterval:0.08
-                                                  target:self
-                                                selector:@selector(pulse)
-                                                userInfo:nil
-                                                 repeats:YES];
+    /* 驱动不能用 NSTimer：它挂在主线程 runloop 的 default mode 上，
+     * SpringBoard 主线程一进 tracking/eventTracking 模式就停摆 ——
+     * 现象就是"滑动时抓屏停、滑完也不判静止、横幅一直挂着"。
+     * 改成 dispatch_source 定时器：自己带队列，主线程忙不忙都照点。 */
+    self.src = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self.q);
+    dispatch_source_set_timer(self.src,
+                              dispatch_time(DISPATCH_TIME_NOW, 0),
+                              (uint64_t)(80 * NSEC_PER_MSEC),
+                              (uint64_t)(30 * NSEC_PER_MSEC));
+    dispatch_source_set_event_handler(self.src, ^{ [self pulseOnQueue]; });
+    dispatch_resume(self.src);
     JBSQuickLog(@"长截图2：启动（算法层 JiboLongShot 1.0.0，帧源=主线程抓屏 720 宽）");
 }
 
@@ -270,7 +280,7 @@ static JBSLS2Session *gLS2 = nil;
 }
 
 - (void)closeUI {
-    if (self.timer) { [self.timer invalidate]; self.timer = nil; }
+    if (self.src) { dispatch_source_cancel(self.src); self.src = nil; }
     dispatch_async(dispatch_get_main_queue(), ^{
         self.window.hidden = YES;
         self.window = nil;
@@ -281,49 +291,58 @@ static JBSLS2Session *gLS2 = nil;
     });
 }
 
-- (void)pulse {
+/* 跑在 self.q 上：只做"派活"，抓屏必须回主线程，算法也在 self.q 里顺序跑 */
+- (void)pulseOnQueue {
     if (self.finishing || !self.core) return;
+
     if (self.core->flow.state == JLSStateCountdown) {
-        dispatch_async(self.q, ^{ [self tickOnQueue]; });
+        [self tickOnQueue];
         return;
     }
 
-    /* 帧源：用户原设计是 ReplayKit startCapture。先给它 1.5 秒；
-     * 拿不到帧（SpringBoard 里很常见）就切抓屏，并从此固定走抓屏。 */
-    if (self.mode == 0) {
-        if (self.core->capture.frameCount > 0) {
-            self.mode = 1;
-            JBSQuickLog(@"长截图2：帧源=录屏（已来 %ld 帧）", (long)self.core->capture.frameCount);
-        } else if (self.recStart > 0 && JLSMonotonic() - self.recStart > 1.5) {
-            self.mode = 2;
-            JLSCaptureStop(&self.core->capture);
-            JBSQuickLog(@"长截图2：录屏 1.5 秒没来帧，改用抓屏（帧宽 720）");
-        }
-    } else if (self.mode == 1 && self.core->capture.frameCount == 0) {
+    /* 帧源：抓屏为主。ReplayKit 照常在独立队列试跑，但帧不入队 */
+    if (self.mode != 2) {
         self.mode = 2;
-        JLSCaptureStop(&self.core->capture);
-        JBSQuickLog(@"长截图2：录屏中途断帧，切抓屏");
+        JLSCaptureSetPushEnabled(0);
+        JBSQuickLog(@"长截图2：帧源=抓屏（720 宽），ReplayKit 并行试跑不入队");
     }
 
-    if (self.mode == 2) {
-        CGImageRef cg = JBLS2GrabScreen();
-        if (cg) {
-            JLSRGBA f;
-            memset(&f, 0, sizeof f);
-            if (JBLS2RGBAFromCGImage(cg, &f) == 0) {
-                JLSQueuePushLatest(&f);   /* 接管内存，之后不能 free */
-                self.pushed += 1;
-            } else {
-                self.rgbaFail += 1;
-                if (self.rgbaFail == 1) JBSQuickLog(@"长截图2：CGImage 转 RGBA 失败");
-            }
-            CGImageRelease(cg);
-        } else {
-            self.emptyGrab += 1;
-            if (self.emptyGrab == 1) JBSQuickLog(@"长截图2：抓屏拿不到图");
-        }
+    if (!self.grabInFlight) {
+        self.grabInFlight = YES;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self grabOnMain]; });
     }
-    dispatch_async(self.q, ^{ [self tickOnQueue]; });
+    [self tickOnQueue];
+}
+
+/* 主线程抓屏：CARenderServerRenderDisplay 只能主线程调 */
+- (void)grabOnMain {
+    self.grabInFlight = NO;
+    if (self.finishing || !self.core) return;
+    if (self.core->flow.state == JLSStateCountdown) return;
+
+    CGImageRef cg = JBLS2GrabScreen();
+    if (!cg) {
+        self.emptyGrab += 1;
+        if (self.emptyGrab <= 2) JBSQuickLog(@"长截图2：抓屏拿不到图（第 %ld 次）", (long)self.emptyGrab);
+        return;
+    }
+    JLSRGBA f;
+    memset(&f, 0, sizeof f);
+    if (JBLS2RGBAFromCGImage(cg, &f) == 0) {
+        JLSQueuePushLatest(&f);
+        self.pushed += 1;
+    } else {
+        self.rgbaFail += 1;
+        if (self.rgbaFail <= 2) JBSQuickLog(@"长截图2：CGImage 转 RGBA 失败");
+    }
+    CGImageRelease(cg);
+
+    if (self.recStart > 0 && self.core->capture.frameCount > 0 && !self.recSeen) {
+        self.recSeen = YES;
+        JBSQuickLog(@"长截图2：ReplayKit 也来了帧（%ld 帧 %dx%d），仍用抓屏拼接",
+                    (long)self.core->capture.frameCount,
+                    self.core->capture.lastW, self.core->capture.lastH);
+    }
 }
 
 - (void)tickOnQueue {
@@ -331,6 +350,8 @@ static JBSLS2Session *gLS2 = nil;
     double now = JLSMonotonic();
     self.beats += 1;
 
+    self.tickIn = NO;
+    self.lastTickDone = now;
     int rowsBefore = self.core ? self.core->stitcher.rows : 0;
     int done = JLSStitchCoreTick(self.core, now);
     if (self.core && self.core->stitcher.rows != rowsBefore) {
@@ -434,7 +455,8 @@ static JBSLS2Session *gLS2 = nil;
                          : @"没滑够，这张长图太短（只多出几行），再试一次");
         });
         JLSStitchCoreFree(c);
-        free(c);
+        /* 不 free(c)：采集队列可能还阻塞在 ReplayKit 里、握着这个指针，
+         * 释放后它回来写就是野指针。结构体只有几百字节，一次会话留一个。 */
     });
 }
 
@@ -443,17 +465,31 @@ static JBSLS2Session *gLS2 = nil;
 /* 宿主采集钩子：算法层倒计时到点后调这里。
  * 抓屏是常开的（tick 里一直在取），这里只记一次状态，不启 ReplayKit —— 
  * SpringBoard 里那条通道实测永远 0 帧，开了只是白等。 */
+static dispatch_queue_t gRecQ = nil;
+
 void JLSHostCaptureStart(void) {
     if (!gLS2) return;
     gLS2.capturing = YES;
     gLS2.recStart = JLSMonotonic();
-    JBSQuickLog(@"长截图2：开录（先试 ReplayKit 出帧，1.5 秒没帧自动切抓屏）");
+    JBSQuickLog(@"长截图2：开录（抓屏拼接；ReplayKit 在独立队列试跑）");
+    if (!gRecQ) gRecQ = dispatch_queue_create("com.jiboteng.quick.longshot.rec", NULL);
+    JBSLS2Session *s = gLS2;
+    dispatch_async(gRecQ, ^{
+        if (s.finishing || !s.core) return;
+        JLSCaptureSetPushEnabled(0);
+        JLSCaptureStart(&s.core->capture, NULL, NULL);
+    });
 }
 
 void JLSHostCaptureStop(void) {
     if (!gLS2) return;
     gLS2.capturing = NO;
-    if (gLS2.core) JLSCaptureStop(&gLS2.core->capture);
+    JBSLS2Session *s = gLS2;
+    if (!gRecQ) return;
+    /* stopCapture 也可能同步等系统，同样不放在算法队列/主线程上 */
+    dispatch_async(gRecQ, ^{
+        if (s.core) JLSCaptureStop(&s.core->capture);
+    });
 }
 
 #pragma mark 对外入口

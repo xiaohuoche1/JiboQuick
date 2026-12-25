@@ -36,6 +36,10 @@ int  JLSCaptureAvailable(void);
 int  JLSCaptureStart(JLSCapture *cap, JLSFrameCallback onFrame, void *ctx);
 void JLSCaptureStop(JLSCapture *cap);
 
+/* 帧是否入队（1=入队，默认）。宿主改用抓屏时置 0：ReplayKit 回调仍计数，
+ * 但不再占单槽队列，避免把抓屏帧顶掉 */
+void JLSCaptureSetPushEnabled(int on);
+
 /* 把 CMSampleBuffer 里的 BGRA/BGRA 像素拷成 RGBA。返回 0 成功。
  * 只在 ObjC 侧调用；拷完即可交给算法层（CMSampleBuffer 会被系统回收）。 */
 int  JLSRGBAFromCVPixelBuffer(void *pixelBuffer, JLSRGBA *out);

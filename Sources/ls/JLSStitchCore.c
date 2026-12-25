@@ -128,9 +128,8 @@ static void feed_one_frame(JLSStitchCore *c, double now) {
     JLSQueueFreeFrame(&f);
 
     if (ev & JLS_EV_START_RECORD) {
-        /* 倒计时到点 → 起采集 */
+        /* 倒计时到点 → 起采集（采集在宿主独立队列里，别在这里同步起 ReplayKit） */
         JLSHostCaptureStart();
-            JLSCaptureStart(&c->capture, NULL, NULL);
         JLSFlowRecordingDidStart(&c->flow, now);
     }
     if (ev & JLS_EV_STOP_RECORD) {
@@ -168,7 +167,8 @@ int JLSStitchCoreTick(JLSStitchCore *c, double now) {
         if (ev & JLS_EV_START_RECORD) {
             JLSQueueClear();
             JLSHostCaptureStart();
-            JLSCaptureStart(&c->capture, NULL, NULL);
+            /* 采集由宿主在独立队列里起：ReplayKit 的 startCapture 会阻塞调用线程，
+             * 在这个 tick 队列里同步调会把整条算法流水线堵死（现象=滑完不停、无心跳） */
             JLSFlowRecordingDidStart(&c->flow, now);
         }
         return 0;

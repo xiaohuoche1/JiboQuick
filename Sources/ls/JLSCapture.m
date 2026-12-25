@@ -26,6 +26,9 @@
 @end
 
 static JLSCapture *gCap = NULL;
+static volatile int gPushEnabled = 1;
+
+void JLSCaptureSetPushEnabled(int on) { gPushEnabled = on ? 1 : 0; }
 static dispatch_queue_t gWorkQ = NULL;
 
 /* 像素格式转换：BGRA / RGBA / 420v 都处理。
@@ -186,7 +189,8 @@ int JLSCaptureStart(JLSCapture *cap, JLSFrameCallback onFrame, void *ctx) {
         }
         /* 入队：队列里只放"最新一帧"策略，处理不过来时丢旧的，
          * 保证静止检测永远基于最新画面（旧帧只会让判定滞后） */
-        JLSQueuePushLatest(&f);
+        if (gPushEnabled) JLSQueuePushLatest(&f);
+        else { if (f.px) free(f.px); }   /* 不要这帧：自己释放，免得漏 */
     };
 
     void (^done)(NSError *) = ^(NSError *err) {
