@@ -24,9 +24,6 @@ void JBSHapticNotify(BOOL ok);
 NSString *JBSFrontBundleId(void);
 /* bundle id 对应的 App 显示名，查不到返回 nil */
 NSString *JBSAppDisplayName(NSString *bundleId);
-
-/* 季伯边框跑马灯联动：环展开亮一圈，收起熄灭（没装跑马灯时是空操作） */
-void JBSMarqueePulse(BOOL on);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
 NSString * _Nullable JBSQuickPrefString(NSString *key, NSString * _Nullable fallback);
@@ -56,6 +53,10 @@ UIImage *JBSQuickCaptureScreen(void);
 BOOL JBSQuickLongShotStart(void);
 void JBSQuickLongShotCancel(void);
 BOOL JBSQuickLongShotActive(void);
+
+/* 时间卡片（com.jiboteng.weatherclock）边框跑马灯：面板展开时让卡片边框亮一圈。
+ * 卡片没弹出来（视图树里找不到 WeatherClockView）就什么都不做。 */
+void JBSTimeCardBorderPulse(void);
 
 /* 插件版本号：唯一来源，JBSEntry 的载入日志、设置页标题、更新弹窗都读它。
  * 出包时必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */

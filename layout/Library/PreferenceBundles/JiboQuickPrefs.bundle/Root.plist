@@ -80,9 +80,9 @@
 		</dict>
 		<dict>
 			<key>label</key>
-			<string>面板里显示通知入口</string>
+			<string>联动时间卡片边框跑马灯</string>
 			<key>key</key>
-			<string>NotifyRow</string>
+			<string>MarqueeLink</string>
 			<key>default</key>
 			<true/>
 			<key>cell</key>
@@ -94,9 +94,9 @@
 		</dict>
 		<dict>
 			<key>label</key>
-			<string>联动季伯边框跑马灯</string>
+			<string>面板里显示通知入口</string>
 			<key>key</key>
-			<string>MarqueeLink</string>
+			<string>NotifyRow</string>
 			<key>default</key>
 			<true/>
 			<key>cell</key>

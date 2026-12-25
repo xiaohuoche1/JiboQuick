@@ -20,8 +20,14 @@
 #import <dlfcn.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Vision/Vision.h>
+#import <IOSurface/IOSurfaceRef.h>
 
 #pragma mark - 取图
+
+/* 前向声明：窗口渲染这一路定义在下面，取图入口要能先调到 */
+static UIImage *JBSRenderSceneWindows(CGSize screen);
+/* 长截图模块里的同步抓屏（同一条 CARenderServer 通道） */
+extern UIImage *JBSQuickGrabScreenImage(void);
 
 /* 取屏幕图像：只走 Objective-C 方法，绝不直接调私有 C 函数。
  * 1.3.14 用 _UIRenderDisplay 取图，真机点保存直接把 SpringBoard 带崩了，
@@ -79,9 +85,28 @@ static UIImage *JBSGrabScreenImage(void) {
     return found;
 }
 
-/* 给长截图用的取图出口：同一台 SSScreenCapturer，避免两套取图逻辑各错一处 */
+/* 第二种取图：交给长截图那条已经验证过的渲染服务通道（JBSLongShotV2.m 里的
+ * JBSQuickGrabScreenImage）。这里不自己再写一份 CARenderServerRenderDisplay ——
+ * 那个函数是 5 参数、第一个参数是 render port，写错一个参数就是空图或崩。 */
+
+/* 统一的"拿一张当前屏幕"：先试截图服务，再试渲染服务，最后退到本进程窗口。
+ * 三条都失败才返回 nil —— 那才是真的取不到。 */
+UIImage *JBSCaptureScreenAny(void) {
+    UIImage *img = JBSQuickGrabScreenImage();
+    if (img) return img;
+    JBSQuickLog(@"区域截图：渲染服务没取到，先看截图服务");
+    img = JBSGrabScreenImage();
+    if (img) return img;
+    CGSize screen = UIScreen.mainScreen.bounds.size;
+    img = JBSRenderSceneWindows(screen);
+    JBSQuickLog(@"区域截图：三条通道都没取到，最后退到本进程窗口渲染 %@",
+                img ? @"有成图" : @"也没成");
+    return img;
+}
+
+/* 给长截图用的取图出口：同一套三级通道，避免两套取图逻辑各错一处 */
 UIImage *JBSQuickCaptureScreen(void) {
-    return JBSGrabScreenImage();
+    return JBSCaptureScreenAny();
 }
 
 static void JBSTriggerSystemShot(void) {
@@ -367,7 +392,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 }
 
 - (void)buildToolbar {
-    CGFloat w = 4 * 66.0 + 16.0;
+    CGFloat w = 3 * 66.0 + 16.0;
     _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 74)];
     _toolbar.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.88];
     _toolbar.layer.cornerRadius = 14;
@@ -375,10 +400,11 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     _toolbar.hidden = YES;
     [self.view addSubview:_toolbar];
 
-    NSArray *icons = @[@"textformat.abc", @"square.and.arrow.up",
-                       @"arrow.down.to.line", @"xmark"];
-    NSArray *titles = @[@"识别", @"分享", @"保存", @"关闭"];
-    for (NSInteger i = 0; i < 4; i++) {
+    /* 1.3.91：去掉「分享」——SpringBoard 里弹不出系统分享面板，
+     * 做成"复制图片"又和「保存」重复，干脆只留三颗。 */
+    NSArray *icons = @[@"textformat.abc", @"arrow.down.to.line", @"xmark"];
+    NSArray *titles = @[@"识别", @"保存", @"关闭"];
+    for (NSInteger i = 0; i < 3; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(8 + i * 66.0, 8, 66, 58);
         b.tag = 820 + i;
@@ -578,7 +604,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 - (void)toolTapped:(UIButton *)sender {
     if (_finished) return;
     NSInteger idx = sender.tag - 820;
-    if (idx == 3) { [self cancelTapped]; return; }
+    if (idx == 2) { [self cancelTapped]; return; }
     if (_busy) { JBSToastShow(@"稍等一下"); return; }
     UIImage *shot = [self croppedImage];
     if (!shot) {
@@ -595,8 +621,10 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
             NSString *t = [text stringByTrimmingCharactersInSet:
                            NSCharacterSet.whitespaceAndNewlineCharacterSet];
             if (!t.length) {
-                JBSQuickLog(@"区域截图：识别没取到文字");
-                JBSToastShow(@"没识别到文字，换个框再试");
+                JBSQuickLog(@"区域截图：识别没取到文字（图 %ld×%ld）",
+                            (long)llround(shot.size.width), (long)llround(shot.size.height));
+                /* nil = 识别本身失败了（框架异常/图不可用），空串 = 图里确实没字 */
+                JBSToastShow(text ? @"没识别到文字，换个框再试" : @"识别失败，稍后再试");
                 return;
             }
             UIPasteboard.generalPasteboard.string = t;
@@ -606,13 +634,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
         });
         return;
     }
-    if (idx == 1) {                       /* 分享：宿主弹不出系统分享面板，改为复制图片 */
-        UIPasteboard.generalPasteboard.image = shot;
-        JBSQuickLog(@"区域截图：图片已复制（分享面板在 SpringBoard 不可用）");
-        JBSToastShow(@"图片已复制，可粘贴到聊天");
-        return;
-    }
-    /* 保存：写相册 + 落盘 + 复制 */
+    /* 保存：落盘 + 复制 + 存相册（相册失败不影响前两件） */
     [self saveImage:shot];
 }
 
@@ -621,11 +643,19 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     CGSize screen = UIScreen.mainScreen.bounds.size;
     UIImage *src = gShotBackImage;
     if (!src) {
-        src = JBSGrabScreenImage();
-        JBSQuickLog(@"区域截图：底图缺失，临时补抓 %@", src ? @"成功" : @"失败");
+        src = JBSCaptureScreenAny();
+        JBSQuickLog(@"区域截图：底图缺失，临时补抓 %@（%.0fx%.0f）",
+                    src ? @"成功" : @"失败", src.size.width, src.size.height);
+        gShotBackImage = src;
     }
     if (!src) return nil;
-    return JBSCropFromImage(src, _boxRect, screen);
+    UIImage *crop = JBSCropFromImage(src, _boxRect, screen);
+    JBSQuickLog(@"区域截图：裁剪 %@ 选区=%.0f,%.0f %.0f×%.0f 底图=%.0fx%.0f",
+                crop ? @"成功" : @"失败",
+                _boxRect.origin.x, _boxRect.origin.y,
+                _boxRect.size.width, _boxRect.size.height,
+                src.size.width, src.size.height);
+    return crop;
 }
 
 - (void)saveImage:(UIImage *)img {
@@ -633,10 +663,14 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     NSString *path = JBSShotPath();
     NSData *png = UIImagePNGRepresentation(img);
     BOOL wrote = png && [png writeToFile:path atomically:YES];
+    /* 相册这条在 SpringBoard 里不保证成功（它没有"照片"权限），
+     * 所以落盘和剪贴板才是"保存成功"的判据，相册只当附加。 */
     UIImageWriteToSavedPhotosAlbum(img, nil, NULL, NULL);
-    JBSQuickLog(@"区域截图：保存 %ld×%ld 落盘=%@ (%d)",
-                (long)llround(img.size.width), (long)llround(img.size.height), path, wrote);
-    JBSToastShow(@"已存到相册，也复制了一份");
+    JBSQuickLog(@"区域截图：保存 %ld×%ld 落盘=%@ (%d) 路径=%@",
+                (long)llround(img.size.width), (long)llround(img.size.height),
+                wrote ? @"成功" : @"失败", wrote, path);
+    /* 相册那条在 SpringBoard 里不保证成功，别写"已存相册"这种没验证的话 */
+    JBSToastShow(wrote ? @"已保存一份，也复制到剪贴板" : @"图片已复制到剪贴板");
     _finished = YES;
     [self closeUIKeepHandleHidden];
     [[JBSQuickController shared] restoreHandleAfterRegionShot];
@@ -690,8 +724,10 @@ BOOL JBSQuickRegionShotOpen(void) {
      * 0.18s 是"短柄窗口移除 + 一帧渲染"的实测值，短了会把短柄截进去。 */
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        gShotBackImage = JBSGrabScreenImage();
-        JBSQuickLog(@"区域截图：底图 %@", gShotBackImage ? @"已抓" : @"抓图失败（保存时会再试）");
+        gShotBackImage = JBSCaptureScreenAny();
+        JBSQuickLog(@"区域截图：底图 %@（%.0fx%.0f）",
+                    gShotBackImage ? @"已抓" : @"抓图失败（点按钮时会再试）",
+                    gShotBackImage.size.width, gShotBackImage.size.height);
         UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
         w.windowLevel = UIWindowLevelAlert + 20;
         JBSRegionShotPanel *vc = [JBSRegionShotPanel new];

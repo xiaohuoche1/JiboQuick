@@ -181,7 +181,7 @@ void JBSQuickSeedDefaults(void) {
         {"HandleStyle",        @0},      /* 0 竖条 1 悬浮球 2 胶囊 3 圆点 4 箭头 5 幽灵 */
         {"NotifyBreathe",      @YES},    /* 有未读通知时短柄轻微呼吸 */
         {"NotifyRow",          @YES},    /* 面板里显示"通知 N 条"入口 */
-        {"MarqueeLink",        @YES},    /* 环展开时让季伯边框跑马灯亮一圈 */
+        {"MarqueeLink",        @YES},    /* 面板展开时让时间卡片边框亮一圈 */
         {"BallSize",           @44},
         {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
@@ -321,47 +321,100 @@ NSString *JBSAppDisplayName(NSString *bundleId) {
 }
 
 
-#pragma mark - 季伯跑马灯联动
+#pragma mark - 时间卡片边框跑马灯（面板展开时亮一圈）
 
-/* 短柄环展开/收起时，请「季伯边框跑马灯」亮一圈/灭掉。
- *
- * 两个插件都注入 SpringBoard，但分属不同 dylib：直接调对方函数要 dlsym 找符号，
- * 而跑马灯的入口是 ObjC 私有方法，没有稳定符号。所以走 Darwin 通知 + state：
- *   跑马灯侧 notify_register_check 监听两个名字，state 变了就亮/灭。
- *
- * notify_* 符号直接从 libSystem 取，不链 libnotify（省得 roothide 下多一条依赖）；
- * 拿不到就静默返回 —— 没装跑马灯的用户完全无感，也不会报错。
- */
-static int gJBMarqueeOnTok = 0;
-static int gJBMarqueeOffTok = 0;
-static uint64_t gJBMarqueeSeq = 0;
-static void *gJBMarqueeReg = NULL, *gJBMarqueeSet = NULL, *gJBMarqueePost = NULL;
+/* 联动对象从「季伯灯」换成「时间卡片」：时间卡片（com.jiboteng.weatherclock）
+ * 的卡片本身就画了一圈圆角虚线跑马灯，这里不碰它的源码，也不改它的设置，
+ * 只在 SpringBoard 视图树里按类名找到活着的 WeatherClockView，往它 layer 上
+ * 叠一条同款描边转一圈，转完撤掉。卡片没弹出来就没有边框可亮，直接跳过。 */
 
-void JBSMarqueePulse(BOOL on) {
-    if (!JBSQuickPrefBool(@"MarqueeLink", YES)) return;
-    if (!gJBMarqueeReg) {
-        gJBMarqueeReg = dlsym(RTLD_DEFAULT, "notify_register_check");
-        gJBMarqueeSet = dlsym(RTLD_DEFAULT, "notify_set_state");
-        gJBMarqueePost = dlsym(RTLD_DEFAULT, "notify_post");
-        if (!gJBMarqueeReg || !gJBMarqueeSet || !gJBMarqueePost) {
-            static BOOL warned = NO;
-            if (!warned) { warned = YES; JBSQuickLog(@"跑马灯：notify 符号缺失，联动关闭"); }
-            return;
+static UIView *JBSFindTimeCardView(void) {
+    UIApplication *app = [UIApplication sharedApplication];
+    NSArray *roots = nil;
+    @try { roots = app.windows; } @catch (id e) { roots = nil; }
+    if (!roots.count) return nil;
+    NSMutableArray *queue = [NSMutableArray arrayWithArray:roots];
+    NSInteger guard = 0;
+    while (queue.count && guard++ < 6000) {
+        UIView *v = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        if ([NSStringFromClass(v.class) isEqualToString:@"WeatherClockView"]) return v;
+        if (v.subviews.count) [queue addObjectsFromArray:v.subviews];
+    }
+    return nil;
+}
+
+static UIColor *JBSTimeCardBorderColor(void) {
+    CFStringRef dom = (__bridge CFStringRef)@"com.jiboteng.weatherclock";
+    NSString *mode = (__bridge_transfer NSString *)CFPreferencesCopyAppValue((__bridge CFStringRef)@"WCBorderColorMode", dom);
+    if ([mode isEqualToString:@"custom"]) {
+        NSString *hex = (__bridge_transfer NSString *)CFPreferencesCopyAppValue((__bridge CFStringRef)@"WCBorderColor", dom);
+        hex = [[hex stringByReplacingOccurrencesOfString:@"#" withString:@""] uppercaseString];
+        unsigned int v = 0;
+        if (hex.length == 6 && [[NSScanner scannerWithString:hex] scanHexInt:&v]) {
+            return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                                   green:((v >> 8) & 0xFF) / 255.0
+                                    blue:(v & 0xFF) / 255.0
+                                   alpha:1.0];
         }
     }
-    const char *name = on ? "com.jiboteng.bordermarquee.flash"
-                          : "com.jiboteng.bordermarquee.flash.off";
-    int *tok = on ? &gJBMarqueeOnTok : &gJBMarqueeOffTok;
-    typedef int (*RegFn)(const char *, int *);
-    typedef int (*SetFn)(int, uint64_t);
-    typedef int (*PostFn)(const char *);
-    if (*tok == 0) {
-        if (((RegFn)gJBMarqueeReg)(name, tok) != 0) return;
+    /* 默认跟时间卡片七彩模式的头一档红一致 */
+    return [UIColor colorWithRed:1.0 green:0.231 blue:0.188 alpha:1.0];
+}
+
+void JBSTimeCardBorderPulse(void) {
+    if (!JBSQuickPrefBool(@"MarqueeLink", YES)) return;
+    UIView *card = JBSFindTimeCardView();
+    if (!card || card.hidden || card.alpha < 0.05 || !card.window) {
+        JBSQuickLog(@"时间卡片边框：卡片没在屏上，这一下不亮");
+        return;
     }
-    gJBMarqueeSeq += 1;
-    ((SetFn)gJBMarqueeSet)(*tok, gJBMarqueeSeq);
-    ((PostFn)gJBMarqueePost)(name);
-    JBSQuickLog(@"跑马灯：%@", on ? @"亮一圈" : @"熄灭");
+    CGRect inset = CGRectInset(card.bounds, 1, 1);
+    if (!isfinite(inset.size.width) || !isfinite(inset.size.height) ||
+        inset.size.width <= 2.0 || inset.size.height <= 2.0) {
+        JBSQuickLog(@"时间卡片边框：卡片尺寸无效 %.1fx%.1f，跳过", inset.size.width, inset.size.height);
+        return;
+    }
+    /* 圆角半径不能超过短边一半，超了真机 CGPathAddRoundedRect 直接 assert 掉进程 */
+    CGFloat radius = 23.0;
+    CGFloat limit = MIN(inset.size.width, inset.size.height) / 2.0;
+    if (radius > limit) radius = limit;
+
+    for (CALayer *old in card.layer.sublayers) {
+        if ([[old valueForKey:@"jbsTag"] integerValue] == 805) [old removeFromSuperlayer];
+    }
+
+    CAShapeLayer *marquee = [CAShapeLayer layer];
+    marquee.frame = card.bounds;
+    marquee.path = [UIBezierPath bezierPathWithRoundedRect:inset cornerRadius:radius].CGPath;
+    marquee.fillColor = UIColor.clearColor.CGColor;
+    marquee.strokeColor = JBSTimeCardBorderColor().CGColor;
+    marquee.lineWidth = 2.0;
+    marquee.lineJoin = kCALineJoinRound;
+    CGFloat per = 2.0 * (inset.size.width + inset.size.height);
+    marquee.lineDashPattern = @[@(per * 0.25), @(per * 0.75)];
+    [marquee setValue:@805 forKey:@"jbsTag"];
+    [card.layer addSublayer:marquee];
+
+    // 一圈：虚线沿边框转满一周，最后 0.25 秒淡出
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
+    spin.fromValue = @0.0;
+    spin.toValue = @(-per);
+    spin.duration = 1.05;
+    spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    [marquee addAnimation:spin forKey:@"jbsCardSpin"];
+
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    fade.values = @[@0.0, @1.0, @1.0, @0.0];
+    fade.keyTimes = @[@0.0, @0.08, @0.78, @1.0];
+    fade.duration = 1.2;
+    fade.fillMode = kCAFillModeForwards;
+    fade.removedOnCompletion = NO;
+    [marquee addAnimation:fade forKey:@"jbsCardFade"];
+
+    JBSQuickLog(@"时间卡片边框：亮一圈 %.0fx%.0f r=%.1f 周长=%.0f", inset.size.width, inset.size.height, radius, per);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.25 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ [marquee removeFromSuperlayer]; });
 }
 
 #pragma mark - 版本与更新内容

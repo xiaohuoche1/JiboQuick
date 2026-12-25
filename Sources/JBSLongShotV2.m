@@ -551,3 +551,20 @@ void JBSQuickLongShotCancel(void) {
 BOOL JBSQuickLongShotActive(void) {
     return gLS2 != nil;
 }
+
+#pragma mark 对外：同步抓一张整屏（区域截图用）
+
+/* 区域截图和长截图必须是同一条取图通道。
+ * SSScreenCapturer 在 iOS 16 上只剩三个方法（放音效 / 开关 / 文件是否存在），
+ * 根本没有"返回 UIImage"的入口 —— 真机日志已经证实：底图永远抓不到。
+ * 这条 CARenderServerRenderDisplay + render port 的路子是长截图跑通过的，
+ * 直接复用，不要再在别处另写一份签名。 */
+UIImage *JBSQuickGrabScreenImage(void) {
+    CGImageRef cg = JBLS2GrabScreen();
+    if (!cg) return nil;
+    UIImage *img = [UIImage imageWithCGImage:cg
+                                       scale:UIScreen.mainScreen.scale
+                                 orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    return img;
+}

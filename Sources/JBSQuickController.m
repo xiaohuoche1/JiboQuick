@@ -1467,8 +1467,8 @@ static BOOL JBSDeviceLocked(void) {
      * 会继续跟着这根手指跑，日志里就是"命中空白 → 收环 → 又轻扫呼出"连环闪。
      * 收起时在 dismissRingCompletion 里恢复。 */
     self.hotView.userInteractionEnabled = NO;
-    /* 联动季伯边框跑马灯：展开亮一圈（用户可在设置里关掉） */
-    JBSMarqueePulse(YES);
+    /* 展开时让时间卡片的边框跑马灯亮一圈（设置里可关；卡片没在屏上会自己跳过） */
+    JBSTimeCardBorderPulse();
     JBSHapticImpact(0);
     JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
                 (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");
@@ -1481,7 +1481,6 @@ static BOOL JBSDeviceLocked(void) {
 - (void)dismissRingCompletion:(void (^)(void))completion {
     /* 短柄在展开期间是关着的，收起必须无条件恢复，否则短柄永久点不动 */
     self.hotView.userInteractionEnabled = YES;
-    JBSMarqueePulse(NO);
     JBSRingView *ring = self.ring;
     UIWindow *w = self.ringWindow;
     self.ring = nil;
