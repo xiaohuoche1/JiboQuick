@@ -104,4 +104,16 @@ else ifneq ($(THEOS_PACKAGE_SCHEME),rootless)
 $(error Select rootless or roothide)
 endif
 
+
+# ---- 取字守护进程：SpringBoard 里跑不动 Accurate 档的神经网络推理，交给它 ----
+# 走 aggregate：一次 make package 仍然只出一个 deb，工具装到 /usr/bin。
+TOOL_NAME = jqocr
+jqocr_FILES = Sources/jqocr.m
+jqocr_FRAMEWORKS = Foundation UIKit Vision
+jqocr_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
+               -Wno-unused-parameter -Wno-deprecated-declarations
+
+include $(THEOS_MAKE_PATH)/tool.mk
+
 include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/aggregate.mk

@@ -239,7 +239,7 @@ static UIImage *JBSOCRPreparedImage(UIImage *img) {
  * revision 必须能显式指定：iOS 16 上默认是 rev3，rev3 的中文模型在部分机型上没落地，
  * 一 perform 就报 Error computing NN outputs；退回 rev2 往往就正常。 */
 static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSString *> *langs,
-                                   NSInteger revision, NSString **errOut) {
+                                   NSInteger revision, BOOL cpuOnly, NSString **errOut) {
     NSError *err = nil;
     VNImageRequestHandler *handler =
         [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
@@ -248,6 +248,9 @@ static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSStri
     if (revision > 0) {
         @try { req.revision = (NSUInteger)revision; } @catch (id e) {}
     }
+    /* 强制 CPU 推理：SpringBoard 里 ANE/GPU 那条路直接 NN 报错，
+     * 换成纯 CPU 常常就能过（Vision 的 usesCPUOnly 就是干这个的）。 */
+    @try { req.usesCPUOnly = cpuOnly; } @catch (id e) {}
     req.recognitionLevel = (VNRequestTextRecognitionLevel)level;
     req.usesLanguageCorrection = (level == VNRequestTextRecognitionLevelAccurate);
     if (langs.count) req.recognitionLanguages = langs;
@@ -308,6 +311,61 @@ static void JBSOCRPollPasteboard(NSTimeInterval deadline,
                    dispatch_get_main_queue(), ^{ JBSOCRPollPasteboard(deadline, done); });
 }
 
+/* ---- 取字守护进程：/usr/bin/jqocr ----
+ * SpringBoard 里 Accurate 档的神经网络推理反复失败（真机日志：Error computing NN outputs.），
+ * App 侧又被沙盒挡住不应答。守护进程是 root LaunchDaemon，不受这两件事影响。
+ * 协议见 Sources/jqocr.m：写 req-<id>.png，读 res-<id>.txt。 */
+static NSString *const kJBSOCRDaemonDir = @"/var/mobile/Library/JiboQuick/ocr";
+
+static NSString *JBSOCRDaemonPost(UIImage *img) {
+    NSData *png = UIImagePNGRepresentation(img);
+    if (!png.length) return nil;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm createDirectoryAtPath:kJBSOCRDaemonDir withIntermediateDirectories:YES
+                   attributes:nil error:NULL];
+    NSString *ident = [NSString stringWithFormat:@"%.0f-%d",
+                       [NSDate date].timeIntervalSince1970 * 1000.0, (int)(getpid() & 0xffff)];
+    NSString *tmp = [kJBSOCRDaemonDir stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@".req-%@.tmp", ident]];
+    NSString *dst = [kJBSOCRDaemonDir stringByAppendingPathComponent:
+                     [NSString stringWithFormat:@"req-%@.png", ident]];
+    if (![png writeToFile:tmp atomically:NO]) return nil;
+    [fm removeItemAtPath:dst error:NULL];
+    if (![fm moveItemAtPath:tmp toPath:dst error:NULL]) {
+        [fm removeItemAtPath:tmp error:NULL];
+        return nil;
+    }
+    JBSQuickLog(@"区域截图：取字请求已交给守护进程 %@ 图=%.0fx%.0f %ld 字节",
+                ident, img.size.width, img.size.height, (long)png.length);
+    return ident;
+}
+
+static void JBSOCRDaemonPoll(NSString *ident, NSTimeInterval deadline,
+                             void (^done)(NSString *text, BOOL resolved)) {
+    NSString *path = [kJBSOCRDaemonDir stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"res-%@.txt", ident]];
+    NSString *body = [NSString stringWithContentsOfFile:path
+                                               encoding:NSUTF8StringEncoding error:NULL];
+    if (body) {
+        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+        if ([body hasPrefix:@"ERR:"]) {
+            JBSQuickLog(@"区域截图：守护进程取字失败：%@", [body substringFromIndex:4]);
+            if (done) done(nil, YES);
+            return;
+        }
+        JBSQuickLog(@"区域截图：守护进程取字回来了 %lu 字", (unsigned long)body.length);
+        if (done) done(body, YES);
+        return;
+    }
+    if ([NSDate date].timeIntervalSince1970 >= deadline) {
+        JBSQuickLog(@"区域截图：守护进程 3.5 秒没应答（没装守护进程？）");
+        if (done) done(nil, NO);
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ JBSOCRDaemonPoll(ident, deadline, done); });
+}
+
 /* 本进程识别。顺序按"能不能出汉字"排，不按档位排：
  *   rev2 + zh（最稳，老中文模型随系统内置）
  *   rev3 + zh（iOS16 默认新版，模型缺失时会 NN outputs 报错）
@@ -322,12 +380,14 @@ static void JBSRecognizeTextLocalFull(UIImage *img, void (^done)(NSString *text,
                     (int)CGImageGetAlphaInfo(work.CGImage));
         NSArray *attempts = @[
             @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-中英",
-              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2},
+              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @NO},
+            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-中英-纯CPU",
+              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @YES},
             @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev3-中英",
-              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @3},
+              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @3, @"cpu": @NO},
             @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-默认",
-              @"rev": @2},
-            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0},
+              @"rev": @2, @"cpu": @NO},
+            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0, @"cpu": @NO},
         ];
         NSString *out = nil;
         BOOL anyRan = NO;
@@ -336,7 +396,7 @@ static void JBSRecognizeTextLocalFull(UIImage *img, void (^done)(NSString *text,
             NSString *text = nil;
             @try {
                 text = JBSVisionTextOnce(work, [a[@"lv"] integerValue], a[@"langs"],
-                                         [a[@"rev"] integerValue], &err);
+                                         [a[@"rev"] integerValue], [a[@"cpu"] boolValue], &err);
             } @catch (id e) {
                 err = [e description] ?: @"异常";
             }
@@ -357,7 +417,11 @@ static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
     });
 }
 
-/* 取字总入口：先本进程跑（不跨进程、不等 6 秒），本进程四次全抛错才去敲 App 侧。 */
+/* 取字总入口，三级：
+ *   1. 本进程（最快，纯 CPU 变体也试；SpringBoard 里常常只有它能过）
+ *   2. 守护进程 jqocr（root LaunchDaemon，Accurate 中文最稳）
+ *   3. App 侧剪贴板通道（最后兜底，历史上没应答过）
+ * 文字从哪来都行，日志里分得清。 */
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
     JBSRecognizeTextLocalFull(img, ^(NSString *text, BOOL hadError) {
@@ -366,12 +430,23 @@ void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
             return;
         }
         UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
+        NSString *ident = JBSOCRDaemonPost(prepared);
+        if (ident) {
+            NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 3.5;
+            JBSOCRDaemonPoll(ident, deadline, ^(NSString *t, BOOL resolved) {
+                if (resolved) { if (done) done(t); return; }
+                if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
+                NSTimeInterval d2 = [NSDate date].timeIntervalSince1970 + 3.0;
+                JBSOCRPollPasteboard(d2, ^(NSString *t2, BOOL r2) {
+                    if (done) done(r2 ? t2 : nil);
+                });
+            });
+            return;
+        }
         if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
-        JBSQuickLog(@"区域截图：本进程全失败，转 App 侧识别");
-        NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 6.0;
-        JBSOCRPollPasteboard(deadline, ^(NSString *t, BOOL resolved) {
-            if (!resolved) JBSQuickLog(@"区域截图：App 侧 6 秒没应答");
-            if (done) done(resolved ? t : nil);
+        NSTimeInterval d3 = [NSDate date].timeIntervalSince1970 + 3.0;
+        JBSOCRPollPasteboard(d3, ^(NSString *t3, BOOL r3) {
+            if (done) done(r3 ? t3 : nil);
         });
     });
 }

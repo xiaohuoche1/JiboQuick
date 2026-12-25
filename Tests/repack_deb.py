@@ -91,6 +91,23 @@ BUNDLE="$JBROOT/Library/PreferenceBundles/JiboQuickPrefs.bundle"
 mkdir -p /var/mobile/Library/JiboQuick
 chmod 0755 /var/mobile/Library/JiboQuick
 chown mobile:mobile /var/mobile/Library/JiboQuick 2>/dev/null || true
+mkdir -p /var/mobile/Library/JiboQuick/ocr
+chmod 0755 /var/mobile/Library/JiboQuick/ocr
+chown mobile:mobile /var/mobile/Library/JiboQuick/ocr 2>/dev/null || true
+
+# ---- 取字守护进程 ----
+# 无根/隐根的 jbroot 都是 /var/jb；真出现别的位置就按实际路径改 plist 里的 ProgramArguments
+TOOL="$JBROOT/usr/bin/jqocr"
+[ -f "$TOOL" ] && chmod 0755 "$TOOL"
+[ -f "$TOOL" ] && chown 0:0 "$TOOL"
+PLIST="$JBROOT/Library/LaunchDaemons/com.jiboteng.jiboquick.ocr.plist"
+if [ -n "$JBROOT" ] && [ -f "$TOOL" ] && [ -f "$PLIST" ]; then
+  grep -q "$TOOL" "$PLIST" || sed -i '' "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null \
+    || sed -i "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null || true
+  launchctl bootout system "$PLIST" >/dev/null 2>&1 || true
+  launchctl bootstrap system "$PLIST" >/dev/null 2>&1 \
+    || launchctl load -w "$PLIST" >/dev/null 2>&1 || true
+fi
 exit 0
 '''
         postinst.write_text(body)
