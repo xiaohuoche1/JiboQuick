@@ -6,11 +6,13 @@
 #ifndef JLS_STITCH_CORE_H
 #define JLS_STITCH_CORE_H
 #include "JLSFlow.h"
+#include "JLSCapture.h"
 #include "JLStitch.h"
 
 typedef struct {
     JLSFlow     flow;
     JLSStitcher stitcher;
+    JLSCapture  capture;
 
     int         insetsSet;
     int         insetsTop;

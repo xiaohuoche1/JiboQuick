@@ -20,12 +20,14 @@
  * 可以"成功"却永远拿不到帧，所以采集换成宿主的抓屏通道，算法层原样保留。 */
 extern void JLSHostCaptureStart(void);
 extern void JLSHostCaptureStop(void);
+/* 采集按用户原设计走 ReplayKit startCapture；宿主只负责"没帧时切抓屏"的兜底 */
 
 void JLSStitchCoreInit(JLSStitchCore *c) {
     if (!c) return;
     memset(c, 0, sizeof *c);
     JLSFlowInit(&c->flow);
     JLSStitcherInit(&c->stitcher);
+    JLSCaptureInit(&c->capture);
     c->insetsTop = 0;
     c->insetsBottom = 0;
     c->insetsSet = 0;
@@ -128,6 +130,7 @@ static void feed_one_frame(JLSStitchCore *c, double now) {
     if (ev & JLS_EV_START_RECORD) {
         /* 倒计时到点 → 起采集 */
         JLSHostCaptureStart();
+            JLSCaptureStart(&c->capture, NULL, NULL);
         JLSFlowRecordingDidStart(&c->flow, now);
     }
     if (ev & JLS_EV_STOP_RECORD) {
@@ -165,6 +168,7 @@ int JLSStitchCoreTick(JLSStitchCore *c, double now) {
         if (ev & JLS_EV_START_RECORD) {
             JLSQueueClear();
             JLSHostCaptureStart();
+            JLSCaptureStart(&c->capture, NULL, NULL);
             JLSFlowRecordingDidStart(&c->flow, now);
         }
         return 0;
@@ -227,7 +231,7 @@ void JLSStitchCoreFree(JLSStitchCore *c) {
 /* 统一结算：录屏停止 → 判有效性 → 冻结画布（不释放，后面还要编码 PNG） */
 static void jls_finalize(JLSStitchCore *c) {
     if (!c) return;
-    JLSHostCaptureStop();
+    JLSCaptureStop(&c->capture);
     unsigned ev2 = JLSFlowRecordingDidStop(&c->flow, JLSMonotonic(), c->stitcher.framesIn);
     if (ev2 & JLS_EV_FINALIZE) {
         int added = c->stitcher.rows - c->stitcher.bandBottom;

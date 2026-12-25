@@ -153,6 +153,7 @@ static int JBLS2RGBAFromCGImage(CGImageRef img, JLSRGBA *out) {
 @property (nonatomic, assign) NSInteger emptyGrab;
 @property (nonatomic, assign) NSInteger rgbaFail;
 @property (nonatomic, assign) NSTimeInterval recStart;
+@property (nonatomic, assign) NSInteger mode;   /* 0=待定 1=录屏 2=抓屏 */
 @property (nonatomic, assign) NSTimeInterval lastBeatLog;
 @property (nonatomic, assign) NSInteger beats;
 @property (nonatomic, assign) BOOL finishing;
@@ -282,8 +283,29 @@ static JBSLS2Session *gLS2 = nil;
 
 - (void)pulse {
     if (self.finishing || !self.core) return;
-    /* 倒计时结束、开录之后才开始抓帧 */
-    if (self.core->flow.state != JLSStateCountdown) {
+    if (self.core->flow.state == JLSStateCountdown) {
+        dispatch_async(self.q, ^{ [self tickOnQueue]; });
+        return;
+    }
+
+    /* 帧源：用户原设计是 ReplayKit startCapture。先给它 1.5 秒；
+     * 拿不到帧（SpringBoard 里很常见）就切抓屏，并从此固定走抓屏。 */
+    if (self.mode == 0) {
+        if (self.core->capture.frameCount > 0) {
+            self.mode = 1;
+            JBSQuickLog(@"长截图2：帧源=录屏（已来 %ld 帧）", (long)self.core->capture.frameCount);
+        } else if (self.recStart > 0 && JLSMonotonic() - self.recStart > 1.5) {
+            self.mode = 2;
+            JLSCaptureStop(&self.core->capture);
+            JBSQuickLog(@"长截图2：录屏 1.5 秒没来帧，改用抓屏（帧宽 720）");
+        }
+    } else if (self.mode == 1 && self.core->capture.frameCount == 0) {
+        self.mode = 2;
+        JLSCaptureStop(&self.core->capture);
+        JBSQuickLog(@"长截图2：录屏中途断帧，切抓屏");
+    }
+
+    if (self.mode == 2) {
         CGImageRef cg = JBLS2GrabScreen();
         if (cg) {
             JLSRGBA f;
@@ -300,10 +322,6 @@ static JBSLS2Session *gLS2 = nil;
             self.emptyGrab += 1;
             if (self.emptyGrab == 1) JBSQuickLog(@"长截图2：抓屏拿不到图");
         }
-    }
-    if (self.core && self.countLabel) {
-        int cd = JLSStitchCoreCountdown(self.core, JLSMonotonic());
-        self.countLabel.text = cd > 0 ? [NSString stringWithFormat:@"%d", cd] : @"●";
     }
     dispatch_async(self.q, ^{ [self tickOnQueue]; });
 }
@@ -325,11 +343,11 @@ static JBSLS2Session *gLS2 = nil;
     /* 每秒打一条心跳：状态/帧数/已拼行/画面差，卡住时一眼看出卡在哪一步 */
     if (now - self.lastBeatLog >= 1.0) {
         self.lastBeatLog = now;
-        JBSQuickLog(@"长截图2：拍=%ld 状态=%d 推帧=%ld 空抓=%ld 转换失败=%ld 拼=%d 行 画布=%dx%d",
+        JBSQuickLog(@"长截图2：拍=%ld 状态=%d 帧源=%ld 录屏帧=%ld 推帧=%ld 空抓=%ld 拼=%d 行",
                     (long)self.beats, self.core ? (int)self.core->flow.state : -1,
-                    (long)self.pushed, (long)self.emptyGrab, (long)self.rgbaFail,
-                    self.core ? self.core->stitcher.rows : 0,
-                    self.core ? self.core->stitcher.w : 0,
+                    (long)self.mode,
+                    (long)(self.core ? self.core->capture.frameCount : 0),
+                    (long)self.pushed, (long)self.emptyGrab,
                     self.core ? self.core->stitcher.rows : 0);
     }
 
@@ -429,12 +447,13 @@ void JLSHostCaptureStart(void) {
     if (!gLS2) return;
     gLS2.capturing = YES;
     gLS2.recStart = JLSMonotonic();
-    JBSQuickLog(@"长截图2：开录（帧源=抓屏，ReplayKit 在 SpringBoard 里不出帧，不启用）");
+    JBSQuickLog(@"长截图2：开录（先试 ReplayKit 出帧，1.5 秒没帧自动切抓屏）");
 }
 
 void JLSHostCaptureStop(void) {
     if (!gLS2) return;
     gLS2.capturing = NO;
+    if (gLS2.core) JLSCaptureStop(&gLS2.core->capture);
 }
 
 #pragma mark 对外入口

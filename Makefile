@@ -29,6 +29,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/ls/JLSFlow.c \
                   Sources/ls/JLSQueue.c \
                   Sources/ls/JLSPng.c \
+                  Sources/ls/JLSCapture.m \
                   Sources/ls/JLSStitchCore.c \
                   Sources/JBSLicense.m \
                   Sources/JBScreenRecorder.m \
