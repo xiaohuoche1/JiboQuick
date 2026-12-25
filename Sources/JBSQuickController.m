@@ -1467,8 +1467,6 @@ static BOOL JBSDeviceLocked(void) {
      * 会继续跟着这根手指跑，日志里就是"命中空白 → 收环 → 又轻扫呼出"连环闪。
      * 收起时在 dismissRingCompletion 里恢复。 */
     self.hotView.userInteractionEnabled = NO;
-    /* 展开时让时间卡片的边框跑马灯亮一圈（设置里可关；卡片没在屏上会自己跳过） */
-    JBSTimeCardBorderPulse();
     JBSHapticImpact(0);
     JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
                 (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");

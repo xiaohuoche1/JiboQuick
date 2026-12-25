@@ -189,37 +189,100 @@ static NSString *JBSShotPath(void) {
 
 #pragma mark - 取字（Vision）
 
-/* 区域识别：把选中区域扔进 Vision 做中文+英文取字。
- * 只调公开框架，结果按行拼回去（Vision 给的是逐行 observation，
- * 顺序就是从上到下，不用再排）。识别跑在后台队列，主线程只负责落地。 */
+/* 23:10:53 的真机日志把这条路钉死了：
+ *   区域截图：识别开始 101×34
+ *   区域截图：识别失败 Error computing NN outputs.
+ * "Error computing NN outputs" 是 Vision 在 Accurate 档调神经网络推理失败 ——
+ * SpringBoard 这个宿主里 ANE/GPU 那条道走不通。所以取字不能只有 Accurate：
+ *
+ *   1. 先把图规整一遍：铺白底、去 alpha、短边不足 96pt 的放大（小字号本来就吃亏）。
+ *      带 alpha 的图和奇怪的色彩空间也会让模型直接放弃。
+ *   2. 先跑 Fast 档（传统 CPU 识别，不依赖神经网络推理），Fast 出字就用它。
+ *   3. Fast 没字再试 Fast + 中文语言包、最后才试 Accurate（万一哪天宿主允许了）。
+ *   4. 三次都没字：全部失败返回 nil（"识别失败"），只是一次都没抛错才返回空串（"图里没字"）。 */
+static UIImage *JBSOCRPreparedImage(UIImage *img) {
+    if (!img) return nil;
+    CGSize size = img.size;
+    if (!isfinite(size.width) || !isfinite(size.height) || size.width < 1 || size.height < 1) {
+        return nil;
+    }
+    CGFloat scale = 1.0;
+    CGFloat shortSide = MIN(size.width, size.height);
+    if (shortSide < 96.0) scale = MIN(4.0, 96.0 / MAX(1.0, shortSide));
+    CGSize out = CGSizeMake(MAX(1.0, round(size.width * scale)),
+                            MAX(1.0, round(size.height * scale)));
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+    fmt.scale = 1.0;
+    fmt.opaque = YES;                    /* 不透明：模型不爱吃带 alpha 的图 */
+    fmt.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:out format:fmt];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        [[UIColor whiteColor] setFill];
+        UIRectFill(CGRectMake(0, 0, out.width, out.height));
+        [img drawInRect:CGRectMake(0, 0, out.width, out.height)];
+    }];
+}
+
+/* 跑一次识别；出错时把错误描述带出去，返回 nil。没有字时返回空串。 */
+static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSString *> *langs,
+                                   NSString **errOut) {
+    NSError *err = nil;
+    VNImageRequestHandler *handler =
+        [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
+    if (!handler) { if (errOut) *errOut = @"handler 建不起来"; return nil; }
+    VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+    req.recognitionLevel = (VNRequestTextRecognitionLevel)level;
+    req.usesLanguageCorrection = (level == VNRequestTextRecognitionLevelAccurate);
+    if (langs.count) req.recognitionLanguages = langs;
+    [handler performRequests:@[req] error:&err];
+    if (err) { if (errOut) *errOut = err.localizedDescription; return nil; }
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (VNRecognizedTextObservation *obs in req.results) {
+        VNRecognizedText *best = [[obs topCandidates:1] firstObject];
+        if (best.string.length) [lines addObject:best.string];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        UIImage *prepared = JBSOCRPreparedImage(img);
+        UIImage *work = prepared ?: img;
+        JBSQuickLog(@"区域截图：识别准备 原图=%.0fx%.0f 送去识别=%.0fx%.0f alpha=%d",
+                    img.size.width, img.size.height, work.size.width, work.size.height,
+                    (int)CGImageGetAlphaInfo(work.CGImage));
+
+        NSArray *attempts = @[
+            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast"},
+            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast-中英",
+              @"langs": @[@"zh-Hans", @"en-US"]},
+            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-中英",
+              @"langs": @[@"zh-Hans", @"en-US"]},
+        ];
         NSString *out = nil;
-        @try {
-            VNImageRequestHandler *handler =
-                [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
-            VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
-            req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-            req.usesLanguageCorrection = YES;
-            if (@available(iOS 13.0, *)) {
-                req.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+        BOOL anyRan = NO;
+        NSMutableArray<NSString *> *errors = [NSMutableArray array];
+        for (NSDictionary *a in attempts) {
+            NSString *err = nil;
+            NSString *text = nil;
+            @try {
+                text = JBSVisionTextOnce(work, [a[@"lv"] integerValue], a[@"langs"], &err);
+            } @catch (id e) {
+                err = [e description] ?: @"异常";
             }
-            NSError *err = nil;
-            [handler performRequests:@[req] error:&err];
-            if (err) JBSQuickLog(@"区域截图：识别失败 %@", err.localizedDescription);
-            NSMutableArray<NSString *> *lines = [NSMutableArray array];
-            for (VNRecognizedTextObservation *obs in req.results) {
-                VNRecognizedText *best = [[obs topCandidates:1] firstObject];
-                if (best.string.length) [lines addObject:best.string];
-            }
-            out = [lines componentsJoinedByString:@"\n"];
-        } @catch (id e) {
-            JBSQuickLog(@"区域截图：识别抛异常 %@", e);
-            out = nil;
+            JBSQuickLog(@"区域截图：识别 %@ 字=%lu 错误=%@", a[@"name"],
+                        (unsigned long)text.length, err.length ? err : @"无");
+            if (err.length) [errors addObject:[NSString stringWithFormat:@"%@: %@", a[@"name"], err]];
+            else anyRan = YES;
+            if (text.length) { out = text; break; }
         }
+        if (!out && !anyRan && errors.count) {
+            JBSQuickLog(@"区域截图：识别三档全失败 %@", [errors componentsJoinedByString:@" | "]);
+        }
+        NSString *result = out;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (done) done(out);
+            if (done) done(result);      /* nil=框架失败, 空串=图里没字 */
         });
     });
 }
@@ -284,6 +347,127 @@ void JBSToastShow(NSString *text) {
  * 取图时机也改了：以前是确认后再等 0.22 秒抓，慢且容易把遮罩带进去；
  * 现在进面板之前就抓一张干净底图（短柄已隐藏、遮罩还没出现），
  * 裁剪永远用这张，划框/拖动全程零等待。 */
+#pragma mark - 工具条图标（自绘，大小统一）
+
+/* SF Symbol 在这台机器上会给到"abc"这种字标，尺寸也不齐（图二那样：识别那颗
+ * 图标和另外两颗明显不一个大小，文字也压不齐）。图标一律自己画：
+ * 统一 24×24 的画布、统一 1.8pt 线宽，按钮里固定在同一个位置，
+ * 标题固定在同一行，三颗按钮的图标与文字就天然对齐了。 */
+typedef NS_ENUM(NSInteger, JBSToolGlyphKind) {
+    JBSToolGlyphText = 0,     /* 圆角框 + 里面的 A：识别 */
+    JBSToolGlyphSave,         /* 下箭头 + 托盘：保存 */
+    JBSToolGlyphClose,        /* 叉：关闭 */
+};
+
+@interface JBSToolGlyphView : UIView
+@property (nonatomic, assign) JBSToolGlyphKind kind;
+- (instancetype)initWithKind:(JBSToolGlyphKind)kind;
+@end
+
+@implementation JBSToolGlyphView
+
+- (instancetype)initWithKind:(JBSToolGlyphKind)kind {
+    self = [super initWithFrame:CGRectMake(0, 0, 24, 24)];
+    if (self) {
+        _kind = kind;
+        self.backgroundColor = UIColor.clearColor;
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)setKind:(JBSToolGlyphKind)kind {
+    _kind = kind;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSetStrokeColorWithColor(c, UIColor.whiteColor.CGColor);
+    CGContextSetFillColorWithColor(c, UIColor.whiteColor.CGColor);
+    CGContextSetLineWidth(c, 1.8);
+    CGContextSetLineCap(c, kCGLineCapRound);
+    CGContextSetLineJoin(c, kCGLineJoinRound);
+
+    switch (self.kind) {
+        case JBSToolGlyphText: {
+            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.2, 5.0, 19.6, 15.0)
+                                                              cornerRadius:3.6];
+            [box stroke];
+            NSDictionary *attr = @{NSFontAttributeName: [UIFont systemFontOfSize:10.5
+                                                                        weight:UIFontWeightSemibold],
+                                   NSForegroundColorAttributeName: UIColor.whiteColor};
+            CGSize ts = [@"A" sizeWithAttributes:attr];
+            [@"A" drawAtPoint:CGPointMake(round((24.0 - ts.width) / 2.0),
+                                          round(12.5 - ts.height / 2.0)) withAttributes:attr];
+            break;
+        }
+        case JBSToolGlyphSave: {
+            UIBezierPath *arrow = [UIBezierPath bezierPath];
+            [arrow moveToPoint:CGPointMake(12.0, 2.6)];
+            [arrow addLineToPoint:CGPointMake(12.0, 14.2)];
+            [arrow moveToPoint:CGPointMake(7.4, 9.6)];
+            [arrow addLineToPoint:CGPointMake(12.0, 14.2)];
+            [arrow addLineToPoint:CGPointMake(16.6, 9.6)];
+            [arrow stroke];
+            UIBezierPath *tray = [UIBezierPath bezierPath];
+            [tray moveToPoint:CGPointMake(4.6, 16.2)];
+            [tray addLineToPoint:CGPointMake(4.6, 19.4)];
+            [tray addLineToPoint:CGPointMake(19.4, 19.4)];
+            [tray addLineToPoint:CGPointMake(19.4, 16.2)];
+            [tray stroke];
+            break;
+        }
+        case JBSToolGlyphClose: {
+            UIBezierPath *x = [UIBezierPath bezierPath];
+            [x moveToPoint:CGPointMake(6.6, 6.6)];
+            [x addLineToPoint:CGPointMake(17.4, 17.4)];
+            [x moveToPoint:CGPointMake(17.4, 6.6)];
+            [x addLineToPoint:CGPointMake(6.6, 17.4)];
+            [x stroke];
+            break;
+        }
+    }
+}
+
+@end
+
+/* 一颗工具按钮：图标固定 (21,7,24,24)，标题固定 (0,35,66,14)，
+ * 位置写死就不会再出现"图标忽大忽小、文字高低不齐"。 */
+@interface JBSToolButton : UIControl
+@property (nonatomic, strong) JBSToolGlyphView *glyph;
+@property (nonatomic, strong) UILabel *caption;
+@end
+
+@implementation JBSToolButton
+
+- (instancetype)initWithKind:(JBSToolGlyphKind)kind title:(NSString *)title {
+    self = [super initWithFrame:CGRectMake(0, 0, 66, 58)];
+    if (self) {
+        _glyph = [[JBSToolGlyphView alloc] initWithKind:kind];
+        _glyph.frame = CGRectMake((66.0 - 24.0) / 2.0, 7.0, 24.0, 24.0);
+        [self addSubview:_glyph];
+
+        _caption = [[UILabel alloc] initWithFrame:CGRectMake(0, 35.0, 66.0, 14.0)];
+        _caption.text = title;
+        _caption.font = [UIFont systemFontOfSize:11];
+        _caption.textColor = [UIColor colorWithWhite:1 alpha:0.88];
+        _caption.textAlignment = NSTextAlignmentCenter;
+        _caption.userInteractionEnabled = NO;
+        [self addSubview:_caption];
+    }
+    return self;
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    self.alpha = highlighted ? 0.55 : 1.0;
+}
+
+@end
+
 @interface JBSRegionShotPanel : UIViewController
 @end
 
@@ -370,12 +554,12 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     _hint.frame = CGRectMake(0, 64, screen.width, 24);
     [self.view addSubview:_hint];
 
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    close.frame = CGRectMake(screen.width - 60, 44, 44, 44);
-    [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-    close.tintColor = UIColor.whiteColor;
+    UIControl *close = [[UIControl alloc] initWithFrame:CGRectMake(screen.width - 60, 44, 44, 44)];
     close.backgroundColor = [UIColor colorWithWhite:0 alpha:0.5];
     close.layer.cornerRadius = 22;
+    JBSToolGlyphView *closeGlyph = [[JBSToolGlyphView alloc] initWithKind:JBSToolGlyphClose];
+    closeGlyph.frame = CGRectMake(10, 10, 24, 24);
+    [close addSubview:closeGlyph];
     [close addTarget:self action:@selector(cancelTapped)
     forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:close];
@@ -387,6 +571,15 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     pan.minimumNumberOfTouches = 1;
     pan.maximumNumberOfTouches = 1;
     [self.view addGestureRecognizer:pan];
+
+    /* 方框中间按住不放也能拖：有人习惯先按住在框里确认一下再挪。
+     * 和 pan 并存（pan 是按下就动），两条都只是改 _mode/_startRect，不冲突。 */
+    UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc]
+                                           initWithTarget:self action:@selector(boxHeld:)];
+    hold.minimumPressDuration = 0.18;
+    hold.allowableMovement = 16;
+    hold.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:hold];
 
     [self updateDimMask:CGRectZero];
 }
@@ -400,24 +593,13 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     _toolbar.hidden = YES;
     [self.view addSubview:_toolbar];
 
-    /* 1.3.91：去掉「分享」——SpringBoard 里弹不出系统分享面板，
-     * 做成"复制图片"又和「保存」重复，干脆只留三颗。 */
-    NSArray *icons = @[@"textformat.abc", @"arrow.down.to.line", @"xmark"];
-    NSArray *titles = @[@"识别", @"保存", @"关闭"];
+    /* 只留三颗：识别 / 保存 / 关闭（「分享」在 SpringBoard 里弹不出系统面板，已去掉） */
+    NSArray<NSString *> *titles = @[@"识别", @"保存", @"关闭"];
     for (NSInteger i = 0; i < 3; i++) {
-        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        JBSToolButton *b = [[JBSToolButton alloc] initWithKind:(JBSToolGlyphKind)i
+                                                         title:titles[(NSUInteger)i]];
         b.frame = CGRectMake(8 + i * 66.0, 8, 66, 58);
         b.tag = 820 + i;
-        UIImage *ic = [UIImage systemImageNamed:icons[(NSUInteger)i]];
-        [b setImage:ic forState:UIControlStateNormal];
-        b.tintColor = UIColor.whiteColor;
-        [b setTitle:titles[(NSUInteger)i] forState:UIControlStateNormal];
-        [b setTitleColor:[UIColor colorWithWhite:1 alpha:0.86] forState:UIControlStateNormal];
-        b.titleLabel.font = [UIFont systemFontOfSize:11];
-        /* 图标上、文字下：contentEdgeInsets 在 UIButton 自定义样式下不好控，
-         * 这里直接用 imageEdgeInsets / titleEdgeInsets 摆两行。 */
-        b.imageEdgeInsets = UIEdgeInsetsMake(-22, 0, 0, 0);
-        b.titleEdgeInsets = UIEdgeInsetsMake(34, -ic.size.width, 0, 0);
         [b addTarget:self action:@selector(toolTapped:)
     forControlEvents:UIControlEventTouchUpInside];
         [_toolbar addSubview:b];
@@ -499,6 +681,42 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 }
 
 #pragma mark - 手势
+
+- (void)boxHeld:(UILongPressGestureRecognizer *)hold {
+    if (_finished || _busy) return;
+    CGPoint p = [hold locationInView:self.view];
+    if (hold.state == UIGestureRecognizerStateBegan) {
+        if (!_selected) return;
+        if (!CGRectContainsPoint(CGRectInset(_boxRect, -10, -10), p)) return;
+        if ([self cornerAtPoint:p] >= 0) return;   /* 角上按的是改大小，不是整块挪 */
+        _mode = JBSShotModeMove;
+        _touchStart = p;
+        _startRect = _boxRect;
+        JBSQuickLog(@"区域截图：长按框内，进入拖动 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+        return;
+    }
+    if (hold.state == UIGestureRecognizerStateChanged) {
+        if (_mode != JBSShotModeMove) return;
+        CGSize size = self.view.bounds.size;
+        CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
+        CGRect box = CGRectOffset(_startRect, dx, dy);
+        box.origin.x = MAX(0, MIN(box.origin.x, size.width - box.size.width));
+        box.origin.y = MAX(0, MIN(box.origin.y, size.height - box.size.height));
+        [self applyBox:box];
+        return;
+    }
+    if (hold.state == UIGestureRecognizerStateEnded ||
+        hold.state == UIGestureRecognizerStateCancelled) {
+        if (_mode == JBSShotModeMove) {
+            _mode = JBSShotModeNone;
+            JBSQuickLog(@"区域截图：拖动结束 选区=%.0f,%.0f %.0f×%.0f",
+                        _boxRect.origin.x, _boxRect.origin.y,
+                        _boxRect.size.width, _boxRect.size.height);
+        }
+    }
+}
 
 - (void)fingerPanned:(UIPanGestureRecognizer *)pan {
     if (_finished || _busy) return;
@@ -613,6 +831,17 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     }
     if (idx == 0) {                       /* 识别 */
         _busy = YES;
+        /* 识别卡住时（框架不给回调）必须自己解锁，否则这颗按钮和整块选区的拖动
+         * 会一直"稍等一下"，看着就像面板卡死。 */
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            JBSRegionShotPanel *ss = weakSelf;
+            if (!ss || !ss->_busy) return;
+            ss->_busy = NO;
+            JBSQuickLog(@"区域截图：识别超时 8 秒，解除占用");
+            JBSToastShow(@"识别超时了，再点一次试试");
+        });
         JBSToastShow(@"正在识别文字…");
         JBSQuickLog(@"区域截图：识别开始 %.0f×%.0f",
                     _boxRect.size.width, _boxRect.size.height);

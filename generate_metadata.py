@@ -72,7 +72,6 @@ ROOT_ITEMS = [
      'key': 'BallSize', 'min': 28, 'max': 64, 'default': 44, 'step': 2,
      'defaults': DOMAIN},
     b({'label': '有未读通知时短柄呼吸', 'key': 'NotifyBreathe', 'default': True}),
-    b({'label': '联动时间卡片边框跑马灯', 'key': 'MarqueeLink', 'default': True}),
     b({'label': '面板里显示通知入口', 'key': 'NotifyRow', 'default': True}),
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
@@ -325,7 +324,6 @@ Description: 此为赞助插件，不定时加功能，进群找群主购买激�
  面板里可放「注销」：一点即注销，插件按新配置重载；桌面进程不退出、App 不关。
  剪贴板历史标注来源 App；整套配置可导出成一段文本、再导入还原。
  面板支持居中显示（横屏 / iPad 更合适）。
- 面板展开时，时间卡片的卡片边框亮一圈跑马灯，转完自动消失（设置里可关）。
  适配 iOS 15.0 - 17.3.1，无根（Dopamine 等）/ 隐根（roothide）双包可选。
 Maintainer: 季伯腾
 Author: 季伯腾

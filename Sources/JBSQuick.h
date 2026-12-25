@@ -54,9 +54,6 @@ BOOL JBSQuickLongShotStart(void);
 void JBSQuickLongShotCancel(void);
 BOOL JBSQuickLongShotActive(void);
 
-/* 时间卡片（com.jiboteng.weatherclock）边框跑马灯：面板展开时让卡片边框亮一圈。
- * 卡片没弹出来（视图树里找不到 WeatherClockView）就什么都不做。 */
-void JBSTimeCardBorderPulse(void);
 
 /* 插件版本号：唯一来源，JBSEntry 的载入日志、设置页标题、更新弹窗都读它。
  * 出包时必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */

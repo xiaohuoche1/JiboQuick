@@ -80,20 +80,6 @@
 		</dict>
 		<dict>
 			<key>label</key>
-			<string>联动时间卡片边框跑马灯</string>
-			<key>key</key>
-			<string>MarqueeLink</string>
-			<key>default</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>label</key>
 			<string>面板里显示通知入口</string>
 			<key>key</key>
 			<string>NotifyRow</string>
