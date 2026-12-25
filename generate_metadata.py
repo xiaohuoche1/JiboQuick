@@ -93,6 +93,14 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '面板主题', 'action': 'pickPanelTheme'},
     {'cell': 'PSButtonCell', 'label': '面板顺序（拖动排序）', 'action': 'editOrder'},
 
+    {'cell': 'PSGroupCell', 'label': '面板分页',
+     'footerText': '一条贴边面板最多竖着排几行，超了就分成第 2 页、第 3 页，'
+                   '点面板顶部翻页条左右两角翻。'
+                   '行数多、每行又高的话整条面板会很长，按自己手感调。'},
+    {'cell': 'PSSliderCell', 'label': '每页显示行数', 'action': 'panelPerPageSlider',
+     'key': 'PanelPerPage', 'min': 4, 'max': 20, 'default': 6, 'step': 1,
+     'defaults': DOMAIN},
+
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
                    '最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，'

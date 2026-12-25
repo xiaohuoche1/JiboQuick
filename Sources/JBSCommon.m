@@ -182,6 +182,7 @@ void JBSQuickSeedDefaults(void) {
         {"HandleLocked",       @NO},
         {"RingRadius",         @86},
         {"RingItemDiameter",   @46},
+        {"PanelPerPage",       @6},
         {"RevealThreshold",    @28},
         {"ActionVolume",       @YES},
         {"ActionBrightness",   @YES},

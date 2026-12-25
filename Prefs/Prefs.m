@@ -789,7 +789,6 @@ static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *rows;
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) UILabel *perPageLabel;
-@property(nonatomic, strong) UISegmentedControl *perPageSeg;
 @property(nonatomic, copy, nullable) void (^onDone)(NSArray<NSString *> *);
 @end
 
@@ -832,30 +831,19 @@ static JBSOrderPickerController *gJBSOrderPicker;
     hint.textAlignment = NSTextAlignmentCenter;
     [card addSubview:hint];
 
-    /* 每页几行：分页就靠这个数切。默认 6，拖完顺手就能看到"第几页"变了。 */
+    /* 每页行数已挪到设置页独立分组「面板分页」，这里只管排序。
+     * 留一行小字告诉用户去哪儿改，免得以为调不了。 */
     UILabel *perPageLabel = [[UILabel alloc] initWithFrame:CGRectMake(pad, 58, cw - pad * 2, 16)];
-    perPageLabel.text = [NSString stringWithFormat:@"每页显示 %ld 行", (long)JBSPanelPerPage()];
+    perPageLabel.text = [NSString stringWithFormat:@"每页 %ld 行（在设置页「面板分页」改）",
+                         (long)JBSPanelPerPage()];
     perPageLabel.font = [UIFont systemFontOfSize:11.5];
     perPageLabel.textColor = UIColor.secondaryLabelColor;
     perPageLabel.textAlignment = NSTextAlignmentCenter;
     [card addSubview:perPageLabel];
     self.perPageLabel = perPageLabel;
 
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:
-                               @[@"4", @"5", @"6", @"7", @"8", @"9", @"10"]];
-    seg.frame = CGRectMake(pad, 78, cw - pad * 2, 30);
-    NSInteger cur = JBSPanelPerPage();
-    seg.selectedSegmentIndex = (cur >= 4 && cur <= 10) ? (cur - 4) : 2;
-    if ([seg respondsToSelector:@selector(setSelectedSegmentTintColor:)]) {
-        seg.selectedSegmentTintColor = UIColor.systemBackgroundColor;
-    }
-    [seg addTarget:self action:@selector(perPageChanged:)
-  forControlEvents:UIControlEventValueChanged];
-    [card addSubview:seg];
-    self.perPageSeg = seg;
-
     CGFloat btnH = 46;
-    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 116, cw, ch - 116 - btnH)
+    self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, 82, cw, ch - 82 - btnH)
                                               style:UITableViewStylePlain];
     self.table.backgroundColor = UIColor.clearColor;
     self.table.dataSource = self;
@@ -931,12 +919,6 @@ static JBSOrderPickerController *gJBSOrderPicker;
     return cell;
 }
 
-- (void)perPageChanged:(UISegmentedControl *)seg {
-    NSInteger n = seg.selectedSegmentIndex + 4;
-    self.perPageLabel.text = [NSString stringWithFormat:@"每页显示 %ld 行", (long)n];
-    [self.table reloadData];
-}
-
 /* 系统在拖动完成后调这里：把内存里的顺序跟着换，保存时直接拼 CSV。 */
 - (BOOL)tableView:(UITableView *)tv canMoveRowAtIndexPath:(NSIndexPath *)ip {
     return YES;
@@ -965,10 +947,8 @@ static JBSOrderPickerController *gJBSOrderPicker;
     CFPreferencesSetAppValue(CFSTR("ActionOrder"),
                              (__bridge CFPropertyListRef)(joined.length ? joined : nil),
                              (__bridge CFStringRef)kDomain);
-    NSInteger per = self.perPageSeg ? (self.perPageSeg.selectedSegmentIndex + 4) : 6;
-    CFPreferencesSetAppValue(CFSTR("PanelPerPage"),
-                             (__bridge CFPropertyListRef)@(per),
-                             (__bridge CFStringRef)kDomain);
+    /* 每页行数在设置页独立分组「面板分页」里改，这里不再写它——
+     * 写的话会把用户刚调好的值覆盖回 6。 */
     JBSPostChanged();
     JBSPrefsLog(@"面板按钮顺序 = %@", joined);
     void (^cb)(NSArray<NSString *> *) = self.onDone;
@@ -1320,6 +1300,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"handleLengthSlider": @"arrow.left.and.right",
             @"handleHotWidthSlider": @"hand.point.left.fill",
             @"rowHeightSlider": @"rectangle.compress.vertical",
+            @"panelPerPageSlider": @"list.number",
             @"pickHandleColor": @"paintpalette.fill",
             @"pickPanelTheme": @"square.grid.2x2.fill",
             @"pickCustom1App": @"square.grid.2x2",
@@ -1420,7 +1401,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.80";
+    if (!ver.length) ver = @"1.3.81";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1789,6 +1770,8 @@ static NSDictionary *JBSSliderSpec(NSString *action) {
         return @{@"key": @"HandleHotWidth", @"min": @12, @"max": @96, @"step": @4, @"def": @24};
     if ([action isEqualToString:@"rowHeightSlider"])
         return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
+    if ([action isEqualToString:@"panelPerPageSlider"])
+        return @{@"key": @"PanelPerPage", @"min": @4, @"max": @20, @"step": @1, @"def": @6};
     return nil;
 }
 

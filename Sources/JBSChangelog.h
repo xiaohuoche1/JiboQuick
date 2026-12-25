@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.80"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.81"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -121,6 +121,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.80", @"n": @[@"放宽匹配门限：真机日志里 dy=112 mad=17、dy=81 mad=14 都是真滑动却被打回，现在能接",
                                   @"被拒的帧不再当锚点，丢掉的那一段不会再永久缺失",
                                   @"快滑时连续拒帧会临时放大单帧搜索范围，追得上你的手指"]},
+        @{@"v": @"1.3.81", @"n": @[@"位移估计加了一路「跟上一帧比」，手滑快了不再整段对不上（以前 dy=232 mad=56 连拒 33 帧）",
+                                  @"抓屏重复返回同一张旧图时不再空耗，直接跳过等下一张",
+                                  @"手停 2 秒就出图；出图、编码、存相册全在后台，横幅一收就能继续用手机",
+                                  @"存好会提醒「长截图已存到相册 · 共 N 段」",
+                                  @"「每页显示行数」从排序弹窗里挪到设置页独立分组「面板分页」，最多 20 行"]},
     ];
 }
 

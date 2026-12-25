@@ -74,7 +74,7 @@ void JBSShowUpdateNotesNow(void);
  * 设置页拖放就是重写这一串；运行时不认识的 ident 直接丢掉，缺的补在后面，
  * 所以老用户升级上来（没有这个键）看到的就是原来的顺序。 */
 NSArray<NSString *> *JBSPanelOrderedIdents(NSArray<NSString *> *idents);
-/* 每页显示几行：4~10，默认 6。面板一行行往下排，超过就翻页。
+/* 每页显示几行：4~20，默认 6。面板一行行往下排，超过就翻页。
  * 必须写成 static inline：设置页（Preferences 进程）也要读这个数，
  * 而 JBSCommon.m 只编进桌面 dylib —— 声明成外部函数的话，
  * 设置包 dlopen 时会报 symbol not found（1.3.53 就是栽在这上面）。
@@ -88,7 +88,7 @@ static inline NSInteger JBSPanelPerPage(void) {
         CFRelease(v);
     }
     if (n < 4) n = 4;
-    if (n > 10) n = 10;
+    if (n > 20) n = 20;
     return n;
 }
 /* 设置页里那个可拖放列表用的一行标题；不认识的 ident 返回 ident 本身。 */

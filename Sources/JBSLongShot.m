@@ -30,7 +30,7 @@ extern void JBSToastShow(NSString *text);
 #define JBSLS_MinOverlap    8
 #define JBSLS_MaxFrames     60
 #define JBSLS_Countdown     3
-#define JBSLS_StillSeconds  8.0       /* 画面连续多久没变才算滑完了（微信里停下来看消息很容易超 4 秒） */
+#define JBSLS_StillSeconds  2.0       /* 手指停住 2 秒就算滑完（再慢就等不起，宁可早点出图） */
 #define JBSLS_MinFrames     3         /* 至少接进这么多帧才允许自动收尾（否则只等手动完成/超时） */
 #define JBSLS_MoveDiff      0.8       /* 帧差超过它算"在动" */
 #define JBSLS_CandidateGap  0.14      /* 最多约 7 帧/秒进拼接 */
@@ -371,6 +371,14 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSInteger anchorFineW;
 @property (nonatomic, assign) NSInteger anchorFineH;
 @property (nonatomic, strong) NSData *anchorCoarse;
+/* 上一帧（每帧都换）：只用来判断"画面还动没动"。
+ * anchor 在拒帧时故意不更新，拿它判静止会把"早就不动了"当成"一直在变"。 */
+@property (nonatomic, strong) NSData *prevFine;
+@property (nonatomic, assign) NSInteger prevFineW;
+@property (nonatomic, assign) NSInteger prevFineH;
+@property (nonatomic, strong) NSData *prevCoarse;
+@property (nonatomic, assign) NSInteger prevCoarseW;
+@property (nonatomic, assign) NSInteger prevCoarseH;
 @property (nonatomic, assign) NSInteger anchorCoarseW;
 @property (nonatomic, assign) NSInteger anchorCoarseH;
 @property (nonatomic, assign) NSTimeInterval lastFeedAt;
@@ -550,7 +558,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     /* 横幅留在状态栏那一格里：拼接时每帧顶部 59pt 整块裁掉，
      * 所以它不会进长图，但用户能一直看到进度、随时点「完成」。 */
     self.countLabel.text = @"●";
-    self.tipLabel.text = @"用手指一直往上滑页面\n停手 8 秒自动出图，点「完成」立刻出图";
+    self.tipLabel.text = @"用手指一直往上滑页面\n停手 2 秒自动出图，点「完成」立刻出图";
     JBSHapticImpact(1);
 
     __weak typeof(self) weakSelf = self;
@@ -640,67 +648,97 @@ static JBSLongShotSession *gJBSLongShot = nil;
 
     JBSLSGray fp = {self.anchorFineW, self.anchorFineH, self.anchorFine};
     JBSLSGray cp = {self.anchorCoarseW, self.anchorCoarseH, self.anchorCoarse};
+    BOOL hasPrev = (self.prevFine && self.prevCoarse &&
+                    self.prevFineW == fineC.w && self.prevFineH == fineC.h);
+    JBSLSGray pv = {self.prevFineW, self.prevFineH, self.prevFine};
+    JBSLSGray pc = {self.prevCoarseW, self.prevCoarseH, self.prevCoarse};
 
-    /* 整体差异太小就不做位移估计：省算力，也避免把压缩噪点当成滑动 */
-    double mad0 = JBSLSMAD(fp.px.bytes, fineC.px.bytes, fp.w, fp.h, 0, 1e9);
-    double dyFine = 0;
-    double mad = mad0;
-    if (mad0 > 0.25) dyFine = JBSLSEstimateDyFine(fp, fineC, cp, coarseC, &mad);
-
-    if (fabs(dyFine) >= 2.5) {
-        self.moved = YES;
-        self.lastMoveAt = now;
+    /* 1) 先看"跟上一帧差多少"。这一项身兼两职：
+     *    (a) 判静止 —— 必须用相邻帧，anchor 在拒帧时不更新，拿它比会把
+     *        "用户早就不动了"判成"一直在变"；
+     *    (b) 挡重复旧图 —— 1.3.80 真机同一张旧图连拒 69 帧，把 mismatchRun
+     *        推到 69，直到 45 秒超时才收，看着就是"根本没识别到滑动"。 */
+    double madPrev = -1;
+    if (hasPrev) madPrev = JBSLSMAD(pv.px.bytes, fineC.px.bytes, pv.w, pv.h, 0, 1e9);
+    if (madPrev >= 0 && madPrev < 0.20) {
+        /* 跟上一帧一模一样：重复旧图或手停住了。不估计、不累 mismatchRun。 */
+        [self checkStillAndTimeout:now];
+        return;
     }
-    /* 静止判定看的是"画面本身有没有变"（mad0 是同位置整帧差异），
-     * 而不是"有没有成功追加"：用户滑得很慢、或者滑动量不够一帧时不会追加，
-     * 旧逻辑在这里会误判成静止，刚开就自己收尾了，看着就像"没识别滑动"。 */
-    if (mad0 < 0.35) {
-        if (self.stillSince <= 0) self.stillSince = now;
-    } else {
+    if (madPrev >= 0.20) {
         self.stillSince = 0;
         self.lastMoveAt = now;
+    } else if (self.stillSince <= 0) {
+        self.stillSince = now;
     }
-    if (dyFine > 3.0) {
-        double scale = (double)CGImageGetHeight(cg) / (double)fineC.h;
-        NSInteger newRows = (NSInteger)lround(dyFine * scale);
-        /* mad 是细图上的平均绝对差：匹配可信时一般 <5。
-         * 之前卡 12 太严——真机 09:40 那次 dy=112.5 mad=17.0、dy=81 mad=13.8
-         * 都是真实滑动却被拒，最后只接 2 帧。改成两档：
-         *   mad<=14 直接收；14<mad<=26 只收"位移不大"的帧（防止整屏错配）；
-         *   mad>26 基本就是换了画面，丢掉。 */
-        double rowsCap = (double)CGImageGetHeight(cg) * 0.35;
-        BOOL madOk = (mad <= 14.0) || (mad <= 26.0 && (double)newRows <= rowsCap);
-        if (!madOk || (double)newRows > (double)CGImageGetHeight(cg) * gJBSLSMaxRatio) {
-            self.mismatchRun += 1;
-            JBSQuickLog(@"长截图：跳过这帧 dy=%.1f mad=%.2f（对不上，连续 %ld 帧）",
-                        dyFine, mad, (long)self.mismatchRun);
-            /* 连续对不上多半是用户中途切了 App、或者页面整体换了：
-             * 再等下去也拼不出东西，直接收尾并告诉他原因。 */
-            if (self.mismatchRun >= 8 && self.frames <= 1) {
-                self.gaveUp = YES;
-                dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
-                return;
-            }
-        } else if (newRows > 0) {
+
+    /* 2) 两路同时估位移：
+     *    A 跟"最后一个成功接进画布的帧"比 —— 没有累积误差，但手一滑快了就追不上；
+     *    B 跟"上一帧"比 —— 永远只隔一帧，最容易匹配，代价是误差会累积。
+     *    以前只有 A，滑快一点就全军覆没（真机 dy=232 mad=56 连拒 33 帧）。 */
+    double mad0 = JBSLSMAD(fp.px.bytes, fineC.px.bytes, fp.w, fp.h, 0, 1e9);
+    double dyA = 0, madA = mad0;
+    if (mad0 > 0.25) dyA = JBSLSEstimateDyFine(fp, fineC, cp, coarseC, &madA);
+
+    double dyB = 0, madB = 1e9;
+    if (hasPrev && madPrev > 0.25) dyB = JBSLSEstimateDyFine(pv, fineC, pc, coarseC, &madB);
+
+    double dyUse = 0, madUse = 1e9;
+    BOOL fromPrev = NO;
+    if (dyA > 3.0 && madA <= 20.0) {
+        dyUse = dyA; madUse = madA;
+    } else if (dyB > 3.0 && madB <= 18.0) {
+        dyUse = dyB; madUse = madB; fromPrev = YES;
+    }
+
+    double srcH = (double)CGImageGetHeight(cg);
+    NSInteger newRows = (dyUse > 3.0) ? (NSInteger)lround(dyUse * srcH / (double)fineC.h) : 0;
+    BOOL ok = (newRows > 0 && (double)newRows <= srcH * gJBSLSMaxRatio);
+
+    if (ok) {
+        self.mismatchRun = 0;
+        self.moved = YES;
+        self.lastMoveAt = now;
+        JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行（%s，距上帧 %.0fms）",
+                    dyUse, madUse, (long)newRows, fromPrev ? "相邻帧" : "锚点",
+                    (self.lastAcceptedAt > 0 ? (now - self.lastAcceptedAt) * 1000.0 : 0));
+        self.lastAcceptedAt = now;
+        [self appendImage:cg newSrcRows:newRows fullFrame:NO];
+        NSInteger gotFrames = self.frames;
+        NSInteger gotPx = self.written;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.gaveUp && gotFrames > 1)
+                self.tipLabel.text = [NSString stringWithFormat:
+                    @"已接 %ld 段 · 高度 %ld px\n继续滑，停手 2 秒自动出图",
+                    (long)gotFrames, (long)gotPx];
+        });
+    } else {
+        self.mismatchRun += 1;
+        JBSQuickLog(@"长截图：跳过这帧 A(dy=%.1f mad=%.2f) B(dy=%.1f mad=%.2f)，连续 %ld 帧",
+                    dyA, madA, dyB, madB, (long)self.mismatchRun);
+        /* 两路都追不上：中间那段已经被甩过去了，别死等到 45 秒——
+         * 直接从这里重新锚定，宁可有一处接缝，也别只剩十几段。 */
+        if (self.mismatchRun >= 10) {
+            JBSQuickLog(@"长截图：连续 %ld 帧对不上，跳过中间那段，从这里重新接着接",
+                        (long)self.mismatchRun);
             self.mismatchRun = 0;
-            JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行（距上帧 %.0fms）",
-                        dyFine, mad, (long)newRows,
-                        (self.lastAcceptedAt > 0 ? (now - self.lastAcceptedAt) * 1000.0 : 0));
-            self.lastAcceptedAt = now;
-            [self appendImage:cg newSrcRows:newRows fullFrame:NO];
-            NSInteger gotFrames = self.frames;
-            NSInteger gotPx = self.written;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!self.gaveUp && gotFrames > 1)
-                    self.tipLabel.text = [NSString stringWithFormat:
-                        @"已接 %ld 段 · 高度 %ld px\n继续滑，停手 8 秒自动出图", (long)gotFrames, (long)gotPx];
-            });
+        } else if (self.mismatchRun >= 6 && self.frames <= 1) {
+            self.gaveUp = YES;
+            dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
+            return;
         }
     }
 
-    /* 当前帧成为下一帧的锚点，但被拒的帧不当锚点：
-     * 拒了就说明这帧跟上一帧对不上，若还把它当锚点，被丢掉的那一段内容
-     * 就永远补不回来了（真机表现就是"接到一半后面整段没了"）。 */
+    /* 上一帧：每帧都换（判静止、当 B 通道参考） */
+    self.prevFine = fineC.px;
+    self.prevFineW = fineC.w;
+    self.prevFineH = fineC.h;
+    self.prevCoarse = coarseC.px;
+    self.prevCoarseW = coarseC.w;
+    self.prevCoarseH = coarseC.h;
+
+    /* 锚点只在"这帧可信"时更新：用了相邻帧兜底的（fromPrev）也重锚，
+     * 因为锚点已经旧到追不上了。 */
     if (self.mismatchRun == 0) {
         self.anchorFine = fineC.px;
         self.anchorFineW = fineC.w;
@@ -710,9 +748,15 @@ static JBSLongShotSession *gJBSLongShot = nil;
         self.anchorCoarseH = coarseC.h;
     }
 
+    [self checkStillAndTimeout:now];
+}
+
+/* 静止 2 秒 / 总时长超时 都在这里判：两处（重复帧早退、正常走完）共用 */
+- (void)checkStillAndTimeout:(NSTimeInterval)now {
+    if (self.finishing) return;
     if (self.stillSince > 0 && self.frames >= JBSLS_MinFrames &&
         now - self.stillSince >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：画面 %.1fs 没变（已接 %ld 帧），收尾",
+        JBSQuickLog(@"长截图：手停 %.1fs（已接 %ld 帧），出图",
                     now - self.stillSince, (long)self.frames);
         dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
         return;
@@ -997,41 +1041,52 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         [JBScreenRecorder.shared stopCaptureWithHandler:^(NSError *e) {}];
     }
 
-    /* 等拼接队列把手上那帧画完，再从画布取图 */
-    __block UIImage *out = nil;
+    /* 先把画布从拼接队列手里接过来（只是指针搬运，不等出图），
+     * 然后立刻 teardown 收掉横幅、恢复短柄——用户马上就能继续操作。
+     * 出图、编 PNG、写相册全部在后台线程做，不再占着主线程。 */
+    __block CGContextRef canvas = NULL;
     __block NSInteger written = 0;
     __block NSInteger frames = 0;
     __block NSInteger feeds = 0;
+    __block BOOL gaveUp = NO;
     dispatch_sync(self.workQueue, ^{
+        canvas = self.canvas;   /* 直接搬走所有权，teardown 时不再释放 */
+        self.canvas = NULL;
         written = self.written;
         frames = self.frames;
         feeds = self.feedCount;
-        if (written < 40 || !self.canvas) return;
-        CGImageRef full = CGBitmapContextCreateImage(self.canvas);
-        if (!full) return;
-        CGRect crop = CGRectMake(0, 0, JBSLS_OutWidth, written);
-        CGImageRef part = CGImageCreateWithImageInRect(full, crop);
-        if (part) {
-            out = [UIImage imageWithCGImage:part scale:1.0 orientation:UIImageOrientationUp];
-            CGImageRelease(part);
-        }
-        CGImageRelease(full);
+        gaveUp = self.gaveUp;
     });
     [self cleanupSystemShots];
     [self teardown];
 
-    if (!out) {
+    if (!canvas || written < 40) {
+        if (canvas) CGContextRelease(canvas);
         JBSQuickLog(@"长截图：没拼出内容（%ld px）", (long)written);
         JBSToastShow(@"长截图没拼出内容，再试一次");
         return;
     }
-    if (frames <= 1) {
-        JBSQuickLog(@"长截图：只接进 %ld 帧%s", (long)frames,
-                    self.gaveUp ? "（画面变化太大）" : "（没检测到滑动）");
-        JBSToastShow(self.gaveUp ? @"画面变化太大（切 App / 转场会这样）\n这张只有 1 屏，已存相册；停在要截的页面再试"
-                                 : @"没检测到滑动：手指往上滑页面\n这张只有 1 屏，已存相册");
-    }
+
+    /* 后台出图：主线程这里彻底撒手 */
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        CGImageRef full = CGBitmapContextCreateImage(canvas);
+        CGContextRelease(canvas);
+        UIImage *out = nil;
+        if (full) {
+            CGRect crop = CGRectMake(0, 0, JBSLS_OutWidth, written);
+            CGImageRef part = CGImageCreateWithImageInRect(full, crop);
+            if (part) {
+                out = [UIImage imageWithCGImage:part scale:1.0 orientation:UIImageOrientationUp];
+                CGImageRelease(part);
+            }
+            CGImageRelease(full);
+        }
+        if (!out) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                JBSToastShow(@"长截图出图失败，再试一次");
+            });
+            return;
+        }
         NSString *dir = @"/var/mobile/Library/JiboQuick/shots";
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
                                                  attributes:nil error:NULL];
@@ -1042,11 +1097,15 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         NSData *png = UIImagePNGRepresentation(out);
         BOOL wrote = png && [png writeToFile:path atomically:YES];
         UIImageWriteToSavedPhotosAlbum(out, nil, NULL, NULL);
-        JBSQuickLog(@"长截图：保存 %@（收到 %ld 帧，接入 %ld 帧）写入=%d",
+        JBSQuickLog(@"长截图：保存 %@（收到 %ld 帧，接入 %ld 帧，后台完成）写入=%d",
                     path, (long)feeds, (long)frames, wrote);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (frames <= 1) return;
-            JBSToastShow(@"长截图已保存到相册");
+            if (frames <= 1) {
+                JBSToastShow(gaveUp ? @"画面变化太大（切 App / 转场会这样）\n这张只有 1 屏，已存相册"
+                                    : @"没检测到滑动：手指往上滑页面\n这张只有 1 屏，已存相册");
+                return;
+            }
+            JBSToastShow([NSString stringWithFormat:@"长截图已存到相册 · 共 %ld 段", (long)frames]);
         });
     });
 }
@@ -1066,6 +1125,8 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     self.anchorFine = nil;
     self.anchorCoarse = nil;
     self.anchorFineW = self.anchorFineH = 0;
+    self.prevFine = nil;
+    self.prevFineW = self.prevFineH = 0;
     self.anchorCoarseW = self.anchorCoarseH = 0;
     self.written = 0;
     self.frames = 0;
