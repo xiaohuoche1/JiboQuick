@@ -121,9 +121,9 @@ static int JBLS2RGBAFromCGImage(CGImageRef img, JLSRGBA *out) {
         CGColorSpaceRelease(cs);
         return -1;
     }
-    /* 翻转 CTM，让内存第 0 行对应图像顶部（否则整张长图会上下颠倒） */
-    CGContextTranslateCTM(ctx, 0, (CGFloat)th);
-    CGContextScaleCTM(ctx, 1, -1);
+    /* 不翻转 CTM：iOS 的 CGBitmapContext 缓冲是自上而下的，
+     * 直接 DrawImage 出来第 0 行就是屏幕顶部。1.3.82 首版多翻了一次，
+     * 真机出来的长图整张上下颠倒（用户截图证实），这里去掉。 */
     CGContextSetInterpolationQuality(ctx, kCGInterpolationLow);
     CGContextDrawImage(ctx, CGRectMake(0, 0, (CGFloat)tw, (CGFloat)th), img);
     CGContextRelease(ctx);
@@ -142,13 +142,19 @@ static int JBLS2RGBAFromCGImage(CGImageRef img, JLSRGBA *out) {
 @interface JBSLS2Session : NSObject
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) UILabel *tip;
+@property (nonatomic, strong) UILabel *countLabel;
+@property (nonatomic, strong) UIView *bar;
 @property (nonatomic, strong) UIButton *doneBtn;
 @property (nonatomic, assign) JLSStitchCore *core;
 @property (nonatomic, strong) dispatch_queue_t q;
-@property (nonatomic, strong) dispatch_source_t timer;
+@property (nonatomic, strong) NSTimer *timer;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) NSInteger pushed;
 @property (nonatomic, assign) NSInteger emptyGrab;
+@property (nonatomic, assign) NSInteger rgbaFail;
+@property (nonatomic, assign) NSTimeInterval recStart;
+@property (nonatomic, assign) NSTimeInterval lastBeatLog;
+@property (nonatomic, assign) NSInteger beats;
 @property (nonatomic, assign) BOOL finishing;
 @end
 
@@ -171,71 +177,183 @@ static JBSLS2Session *gLS2 = nil;
     JLSStitchCoreBegin(self.core, JLSMonotonic());
     [self updateTip];
 
-    __weak typeof(self) weakSelf = self;
-    self.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self.q);
-    dispatch_source_set_timer(self.timer,
-                              dispatch_time(DISPATCH_TIME_NOW, 0),
-                              (uint64_t)(JLS_TICK * NSEC_PER_SEC),
-                              (uint64_t)(0.005 * NSEC_PER_SEC));
-    dispatch_source_set_event_handler(self.timer, ^{ [weakSelf tick]; });
-    dispatch_resume(self.timer);
-    JBSQuickLog(@"长截图2：启动（算法层 JiboLongShot 1.0.0，帧源=抓屏 720 宽）");
+    /* 抓屏必须跑在主线程：CARenderServerRenderDisplay 从后台线程调会死等
+     * 渲染服务器（1.3.82 首版就是这样，开录后一拍都不再返回，会话永远挂着）。
+     * 主线程只做"抓屏 + 缩到 720 宽"，重活（灰度/位移估计/拼接）丢给 self.q。 */
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:0.08
+                                                  target:self
+                                                selector:@selector(pulse)
+                                                userInfo:nil
+                                                 repeats:YES];
+    JBSQuickLog(@"长截图2：启动（算法层 JiboLongShot 1.0.0，帧源=主线程抓屏 720 宽）");
 }
 
 - (void)buildBar {
-    UIWindow *w = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    w.windowLevel = 1000;
+    /* 必须挂在当前前台活跃的 UIWindowScene 上：只 init 一个无 scene 的 UIWindow，
+     * 在 iOS 16 的 SpringBoard 里 hidden=NO 也不会出现在屏幕上（就是"点了没提示"）。 */
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (s.activationState != UISceneActivationStateForegroundActive) continue;
+        scene = (UIWindowScene *)s;
+        break;
+    }
+    UIWindow *w = scene ? [[UIWindow alloc] initWithWindowScene:scene]
+                        : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    w.windowLevel = UIWindowLevelAlert - 10.0;
     w.backgroundColor = UIColor.clearColor;
-    w.rootViewController = [UIViewController new];
-    w.hidden = NO;
-    self.window = w;
 
-    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w.bounds.size.width, 54)];
-    bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.82];
-    [w addSubview:bar];
+    UIViewController *root = [UIViewController new];
+    root.view.backgroundColor = UIColor.clearColor;
+    UIView *host = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    host.backgroundColor = UIColor.clearColor;
+    root.view = host;
+    w.rootViewController = root;
 
-    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(14, 6, w.bounds.size.width - 14 - 78, 42)];
+    CGFloat sw = UIScreen.mainScreen.bounds.size.width;
+    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, sw, 54)];
+    bar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.94];
+    [host addSubview:bar];
+
+    UILabel *count = [[UILabel alloc] initWithFrame:CGRectMake(12, 0, 46, 54)];
+    count.textColor = [UIColor colorWithRed:0.25 green:0.75 blue:0.95 alpha:1.0];
+    count.font = [UIFont monospacedDigitSystemFontOfSize:26 weight:UIFontWeightBold];
+    count.textAlignment = NSTextAlignmentCenter;
+    count.text = @"2";
+    [bar addSubview:count];
+
+    UILabel *tip = [[UILabel alloc] initWithFrame:CGRectMake(64, 4, sw - 64 - 126, 46)];
     tip.numberOfLines = 2;
-    tip.font = [UIFont systemFontOfSize:12.5];
+    tip.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
     tip.textColor = UIColor.whiteColor;
-    tip.text = @"长截图准备中";
+    tip.text = @"长截图准备中，倒计时后开始";
     [bar addSubview:tip];
-    self.tip = tip;
 
     UIButton *done = [UIButton buttonWithType:UIButtonTypeSystem];
-    done.frame = CGRectMake(w.bounds.size.width - 70, 8, 62, 38);
+    done.frame = CGRectMake(sw - 118, 0, 56, 54);
     [done setTitle:@"完成" forState:UIControlStateNormal];
-    done.titleLabel.font = [UIFont boldSystemFontOfSize:15];
+    done.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    [done setTitleColor:[UIColor colorWithRed:0.25 green:0.75 blue:0.95 alpha:1.0]
+               forState:UIControlStateNormal];
     [done addTarget:self action:@selector(doneTapped) forControlEvents:UIControlEventTouchUpInside];
     [bar addSubview:done];
+
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
+    cancel.frame = CGRectMake(sw - 60, 0, 54, 54);
+    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:13];
+    [cancel setTitleColor:[UIColor colorWithWhite:0.72 alpha:1.0] forState:UIControlStateNormal];
+    [cancel addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
+    [bar addSubview:cancel];
+
+    w.hidden = NO;
+    self.window = w;
+    self.bar = bar;
+    self.countLabel = count;
+    self.tip = tip;
     self.doneBtn = done;
 }
 
-- (void)tick {
-    if (self.finishing || !self.core) return;
-    double now = JLSMonotonic();
+- (void)cancelTapped {
+    JBSQuickLog(@"长截图2：用户取消");
+    if (self.core) {
+        self.finishing = YES;
+        JLSStitchCoreCancel(self.core);
+        JLSStitchCoreFree(self.core);
+        free(self.core);
+        self.core = NULL;
+    }
+    [self closeUI];
+    gLS2 = nil;
+    JBSToastShow(@"长截图已取消");
+}
 
-    /* 倒计时结束才取帧：倒计时期间画面是静止的，喂进去只会让静止计时提前起跑 */
-    if (JLSStitchCoreCountdown(self.core, now) <= 0) {
+- (void)closeUI {
+    if (self.timer) { [self.timer invalidate]; self.timer = nil; }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.window.hidden = YES;
+        self.window = nil;
+        self.bar = nil;
+        self.countLabel = nil;
+        self.tip = nil;
+        self.doneBtn = nil;
+    });
+}
+
+- (void)pulse {
+    if (self.finishing || !self.core) return;
+    /* 倒计时结束、开录之后才开始抓帧 */
+    if (self.core->flow.state != JLSStateCountdown) {
         CGImageRef cg = JBLS2GrabScreen();
         if (cg) {
             JLSRGBA f;
             memset(&f, 0, sizeof f);
             if (JBLS2RGBAFromCGImage(cg, &f) == 0) {
-                /* PushLatest 接管这块内存，之后不能 free */
-                JLSQueuePushLatest(&f);
+                JLSQueuePushLatest(&f);   /* 接管内存，之后不能 free */
                 self.pushed += 1;
+            } else {
+                self.rgbaFail += 1;
+                if (self.rgbaFail == 1) JBSQuickLog(@"长截图2：CGImage 转 RGBA 失败");
             }
             CGImageRelease(cg);
         } else {
             self.emptyGrab += 1;
-            if (self.emptyGrab == 3) JBSQuickLog(@"长截图2：抓屏连续拿不到图");
+            if (self.emptyGrab == 1) JBSQuickLog(@"长截图2：抓屏拿不到图");
         }
     }
+    if (self.core && self.countLabel) {
+        int cd = JLSStitchCoreCountdown(self.core, JLSMonotonic());
+        self.countLabel.text = cd > 0 ? [NSString stringWithFormat:@"%d", cd] : @"●";
+    }
+    dispatch_async(self.q, ^{ [self tickOnQueue]; });
+}
 
+- (void)tickOnQueue {
+    if (self.finishing || !self.core) return;
+    double now = JLSMonotonic();
+    self.beats += 1;
+
+    int rowsBefore = self.core ? self.core->stitcher.rows : 0;
     int done = JLSStitchCoreTick(self.core, now);
+    if (self.core && self.core->stitcher.rows != rowsBefore) {
+        JBSQuickLog(@"长截图2：接进 %d 行（累计 %d 行，画布宽 %d）",
+                    self.core->stitcher.rows - rowsBefore,
+                    self.core->stitcher.rows, self.core->stitcher.w);
+    }
     [self updateTip];
-    if (done) [self finishWithCore];
+
+    /* 每秒打一条心跳：状态/帧数/已拼行/画面差，卡住时一眼看出卡在哪一步 */
+    if (now - self.lastBeatLog >= 1.0) {
+        self.lastBeatLog = now;
+        JBSQuickLog(@"长截图2：拍=%ld 状态=%d 推帧=%ld 空抓=%ld 转换失败=%ld 拼=%d 行 画布=%dx%d",
+                    (long)self.beats, self.core ? (int)self.core->flow.state : -1,
+                    (long)self.pushed, (long)self.emptyGrab, (long)self.rgbaFail,
+                    self.core ? self.core->stitcher.rows : 0,
+                    self.core ? self.core->stitcher.w : 0,
+                    self.core ? self.core->stitcher.rows : 0);
+    }
+
+    if (done) { [self finishWithCore]; return; }
+
+    /* 兜底 1：开录后 8 秒一帧都没拼进画布 → 说明通道没通，别挂在那儿 */
+    if (self.recStart > 0) {
+        double el = now - self.recStart;
+        if (self.core && self.core->stitcher.rows == 0 && el > 8.0) {
+            JBSQuickLog(@"长截图2：开录 %.0fs 一帧都没接进画布（推帧=%ld 空抓=%ld），收工",
+                        el, (long)self.pushed, (long)self.emptyGrab);
+            JLSStitchCoreStopNow(self.core, now);
+            [self finishWithCore];
+            return;
+        }
+        /* 兜底 2：总时长 45 秒强制收尾，绝不允许挂在会话里 */
+        if (el > 45.0) {
+            JBSQuickLog(@"长截图2：超过 45 秒，强制收尾（拼 %d 行）",
+                        self.core ? self.core->stitcher.rows : 0);
+            JLSStitchCoreStopNow(self.core, now);
+            [self finishWithCore];
+            return;
+        }
+    }
 }
 
 - (void)updateTip {
@@ -258,19 +376,12 @@ static JBSLS2Session *gLS2 = nil;
 - (void)finishWithCore {
     if (self.finishing) return;
     self.finishing = YES;
-    if (self.timer) { dispatch_source_cancel(self.timer); self.timer = nil; }
+    [self closeUI];
     JLSHostCaptureStop();
 
     JLSStitchCore *c = self.core;
     self.core = NULL;
     gLS2 = nil;
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        self.window.hidden = YES;
-        self.window = nil;
-        self.tip = nil;
-        self.doneBtn = nil;
-    });
 
     if (!c) return;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -295,8 +406,9 @@ static JBSLS2Session *gLS2 = nil;
             if (img) UIImageWriteToSavedPhotosAlbum(img, nil, NULL, NULL);
             free(png);
         }
-        JBSQuickLog(@"长截图2：收尾 ok=%d 画布=%dx%d 推帧=%ld 写入=%d 路径=%@",
-                    ok, w, rows, (long)self.pushed, wrote, path ?: @"(无)");
+        JBSQuickLog(@"长截图2：收尾 ok=%d 画布=%dx%d 推帧=%ld 空抓=%ld 转换失败=%ld 写入=%d 路径=%@",
+                    ok, w, rows, (long)self.pushed, (long)self.emptyGrab,
+                    (long)self.rgbaFail, wrote, path ?: @"(无)");
         int finishedOk = ok == 0;
         dispatch_async(dispatch_get_main_queue(), ^{
             JBSToastShow(finishedOk
@@ -316,6 +428,7 @@ static JBSLS2Session *gLS2 = nil;
 void JLSHostCaptureStart(void) {
     if (!gLS2) return;
     gLS2.capturing = YES;
+    gLS2.recStart = JLSMonotonic();
     JBSQuickLog(@"长截图2：开录（帧源=抓屏，ReplayKit 在 SpringBoard 里不出帧，不启用）");
 }
 
