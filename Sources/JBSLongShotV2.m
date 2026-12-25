@@ -176,7 +176,9 @@ static JBSLS2Session *gLS2 = nil;
     /* 抓屏是 720 宽，帧高按屏比换算；顶部 7.5% 盖住状态栏和横幅，底部 3.5% 盖住 Home 条 */
     CGSize pt = UIScreen.mainScreen.bounds.size;
     int fh = (int)lround(720.0 * pt.height / MAX(pt.width, 1.0));
-    JLSStitchCoreSetInsets(self.core, (int)lround(fh * 0.075), (int)lround(fh * 0.035));
+    /* 顶部 11.5%：横幅(54pt) + 状态栏都要落进裁掉区，否则横幅上的倒计时、
+     * "请滑动页面"这些字每帧都在变，diff 永远判定"画面在动"，滑完不停 */
+    JLSStitchCoreSetInsets(self.core, (int)lround(fh * 0.115), (int)lround(fh * 0.045));
 
     [self buildBar];
     JLSStitchCoreBegin(self.core, JLSMonotonic());
@@ -296,6 +298,12 @@ static JBSLS2Session *gLS2 = nil;
     if (self.finishing || !self.core) return;
 
     if (self.core->flow.state == JLSStateCountdown) {
+        int cd = JLSFlowCountdownInt(&self.core->flow, JLSMonotonic());
+        NSString *cdText = cd > 0 ? [NSString stringWithFormat:@"%d", cd] : @"";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.finishing || !self.countLabel) return;
+            if (cdText.length) self.countLabel.text = cdText;
+        });
         [self tickOnQueue];
         return;
     }
@@ -370,6 +378,11 @@ static JBSLS2Session *gLS2 = nil;
                     (long)(self.core ? self.core->capture.frameCount : 0),
                     (long)self.pushed, (long)self.emptyGrab,
                     self.core ? self.core->stitcher.rows : 0);
+        if (self.core) {
+            JBSQuickLog(@"长截图2：  diff=%.2f 静止=%.1fs 动过=%d 帧入=%d",
+                        self.core->lastDiff, self.core->flow.stillAccum,
+                        self.core->flow.seenMotion, self.core->stitcher.framesIn);
+        }
     }
 
     if (done) { [self finishWithCore]; return; }

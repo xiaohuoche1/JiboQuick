@@ -33,7 +33,8 @@ typedef struct {
     double   recordStartT;    /* 真正开始录屏的时刻 */
 
     double   stillAccum;      /* 连续静止累计（秒） */
-    double   motionAccum;     /* 累计"动"的时长，用于"是否发生过滚动" */
+    double   motionAccum;
+    double   lastTickT;       /* 上一拍时刻，用来算真实 dt */     /* 累计"动"的时长，用于"是否发生过滚动" */
 
     int      seenMotion;      /* 已经动过（可以开始计静止） */
     int      haveFirstFrame;  /* 收到第一帧内容 */

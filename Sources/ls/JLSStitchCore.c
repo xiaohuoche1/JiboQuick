@@ -208,10 +208,9 @@ const char *JLSStitchCoreStatus(JLSStitchCore *c, double now) {
     if (!c) return "";
     if (c->finished) return c->statusText;
     const char *s = JLSFlowStatusText(&c->flow);
-    if (c->flow.state == JLSStateRecording && c->stitcher.rows > 0) {
-        snprintf(c->statusText, sizeof c->statusText, "%s（已拼 %d 行）", s, c->stitcher.rows);
-        return c->statusText;
-    }
+    /* 横幅不再显示"已拼 N 行"：这行数字每帧都在变，横幅自身就成了画面上
+     * 一直在动的区域，静止判定会被它顶成"还在动"（滑完也不停）。
+     * 行数改到日志里看。 */
     snprintf(c->statusText, sizeof c->statusText, "%s", s);
     return c->statusText;
 }

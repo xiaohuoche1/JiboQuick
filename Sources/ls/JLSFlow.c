@@ -50,6 +50,11 @@ unsigned JLSFlowTick(JLSFlow *f, double now, double diff, int hasFrame) {
     if (!f) return 0;
     unsigned ev = 0;
 
+    /* 真实 dt：驱动是 80ms 一拍，写死 0.05 会让"静止 2 秒"实际拖到 3 秒以上 */
+    double dt = (f->lastTickT > 0) ? (now - f->lastTickT) : JLS_TICK;
+    if (dt <= 0 || dt > 0.5) dt = JLS_TICK;
+    f->lastTickT = now;
+
     switch (f->state) {
 
     case JLSStateCountdown: {
@@ -78,7 +83,7 @@ unsigned JLSFlowTick(JLSFlow *f, double now, double diff, int hasFrame) {
                 /* 画面在动：重置静止计时 */
                 f->stillAccum = 0;
                 f->lastSeenMotionT = now;
-                f->motionAccum += JLS_TICK;
+                f->motionAccum += dt;
                 if (!f->seenMotion && f->motionAccum >= 0.1) {
                     f->seenMotion = 1;
                     ev |= JLS_EV_UI_TICK;
@@ -86,7 +91,7 @@ unsigned JLSFlowTick(JLSFlow *f, double now, double diff, int hasFrame) {
             } else {
                 /* 画面静止：过了 grace 才累计，避免开录瞬间误判 */
                 if (elapsed >= f->graceSeconds) {
-                    f->stillAccum += JLS_TICK;
+                    f->stillAccum += dt;
                 }
             }
             f->haveFirstFrame = 1;
