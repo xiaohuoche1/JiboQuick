@@ -1164,6 +1164,45 @@ static NSString *JBSLightModeName(NSString *v) {
     return [v isEqualToString:@"custom"] ? @"取色器" : @"七彩色";
 }
 
+/* 边框自定义颜色的存取：偏好里存 6 位十六进制字符串，设置页用它显示色块、
+ * 取色器用它做初始颜色。 */
+static NSString *JBSLightHexValue(void) {
+    id v = JBSPrefValue(@"BorderLightColor", nil);
+    NSString *h = [v isKindOfClass:NSString.class] ? v : @"";
+    h = [h stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([h hasPrefix:@"#"]) h = [h substringFromIndex:1];
+    if (h.length == 3) {
+        h = [NSString stringWithFormat:@"%c%c%c%c%c%c",
+             [h characterAtIndex:0], [h characterAtIndex:0],
+             [h characterAtIndex:1], [h characterAtIndex:1],
+             [h characterAtIndex:2], [h characterAtIndex:2]];
+    }
+    return h.length == 6 ? [h uppercaseString] : @"FF3B30";
+}
+
+static UIColor *JBSColorFromHexValue(NSString *hex, UIColor *fallback) {
+    unsigned int v = 0;
+    if (!hex.length) return fallback;
+    NSScanner *sc = [NSScanner scannerWithString:hex];
+    if (![sc scanHexInt:&v]) return fallback;
+    return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                           green:((v >> 8) & 0xFF) / 255.0
+                            blue:(v & 0xFF) / 255.0
+                           alpha:1.0];
+}
+
+static NSString *JBSHexFromColor(UIColor *c) {
+    CGFloat r = 1, g = 0, b = 0, a = 1;
+    if (![c getRed:&r green:&g blue:&b alpha:&a]) {
+        CGFloat w = 1;
+        if ([c getWhite:&w alpha:&a]) { r = g = b = w; }
+    }
+    return [NSString stringWithFormat:@"%02X%02X%02X",
+            (int)lround(MAX(0.0, MIN(1.0, r)) * 255.0),
+            (int)lround(MAX(0.0, MIN(1.0, g)) * 255.0),
+            (int)lround(MAX(0.0, MIN(1.0, b)) * 255.0)];
+}
+
 @implementation JBSQuickPrefsController
 
 /* ------------------------------------------------------------------
@@ -1413,7 +1452,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.93";
+    if (!ver.length) ver = @"1.3.94";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1578,6 +1617,15 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
         } else if ([it[@"action"] isEqualToString:@"pickBorderLightColorMode"]) {
             id v = JBSPrefValue(@"BorderLightColorMode", nil);
             cell.detailTextLabel.text = JBSLightModeName([v isKindOfClass:NSString.class] ? v : nil);
+        } else if ([it[@"action"] isEqualToString:@"pickBorderLightColor"]) {
+            NSString *hex = JBSLightHexValue();
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"#%@", hex];
+            UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 22, 22)];
+            dot.backgroundColor = JBSColorFromHexValue(hex, UIColor.systemRedColor);
+            dot.layer.cornerRadius = 11;
+            dot.layer.borderWidth = 0.5;
+            dot.layer.borderColor = UIColor.tertiaryLabelColor.CGColor;
+            cell.accessoryView = dot;
         }
     }
     return cell;
@@ -2118,6 +2166,47 @@ static NSString *gJBSLightPrefKey;
     JBSPrefsLog(@"边框跑马灯 %@ → %@", gJBSLightPrefKey, value);
     [self jbsDismissOverlay];
     if (gJBSTable) [gJBSTable reloadData];
+}
+
+- (void)jbsStoreLightColor:(UIColor *)color {
+    if (!color) return;
+    NSString *hex = JBSHexFromColor(color);
+    JBSPrefStore(@"BorderLightColor", hex);
+    /* 挑完颜色就把配色方式切到「自选」，不然挑了半天还是七彩色，看着像没生效 */
+    JBSPrefStore(@"BorderLightColorMode", @"custom");
+    JBSPrefsLog(@"边框自定义颜色 = #%@", hex);
+    if (gJBSTable) [gJBSTable reloadData];
+}
+
+- (void)pickBorderLightColor:(id)sender {
+    JBSPrefsLog(@"动作 pickBorderLightColor 开始");
+    @try {
+        if (@available(iOS 14.0, *)) {
+            UIColorPickerViewController *p = [[UIColorPickerViewController alloc] init];
+            p.selectedColor = JBSColorFromHexValue(JBSLightHexValue(), UIColor.systemRedColor);
+            p.supportsAlpha = NO;
+            p.delegate = (id<UIColorPickerViewControllerDelegate>)self;
+            [self presentViewController:p animated:YES completion:nil];
+            return;
+        }
+        /* 老系统没有系统取色器，退回手填十六进制 */
+        [self jbsEditTextRow:@{@"key": @"BorderLightColor",
+                               @"label": @"边框自定义颜色",
+                               @"placeholder": @"#1A1A1A",
+                               @"hint": @"6 位十六进制，带不带 # 都行"}];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickBorderLightColor 抛异常：%@ %@", e.name, e.reason);
+    }
+}
+
+/* 拖动过程中就写盘：手指一松回桌面立刻是新颜色 */
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)vc {
+    [self jbsStoreLightColor:vc.selectedColor];
+}
+
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)vc {
+    [self jbsStoreLightColor:vc.selectedColor];
+    [vc dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)pickBorderLightStyle:(id)sender {

@@ -183,52 +183,6 @@
 			<string>pickHandleColor</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>彩色边框跑马灯</string>
-			<key>key</key>
-			<string>BorderLight</string>
-			<key>default</key>
-			<true/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>边框动画样式（跑马灯光 / 爆闪）</string>
-			<key>action</key>
-			<string>pickBorderLightStyle</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>边框配色方式（七彩色 / 取色器）</string>
-			<key>action</key>
-			<string>pickBorderLightColorMode</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>边框自定义颜色（#RRGGBB）</string>
-			<key>key</key>
-			<string>BorderLightColor</string>
-			<key>default</key>
-			<string></string>
-			<key>placeholder</key>
-			<string>#1A1A1A</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>hint</key>
-			<string>6 位十六进制，带不带 # 都行。配色方式选「取色器」时就用这个颜色。</string>
-		</dict>
-		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
@@ -256,7 +210,7 @@
 			<key>label</key>
 			<string>快捷面板样式</string>
 			<key>footerText</key>
-			<string>面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。36～60 都是实际生效的厚度，往左更紧凑、往右更好点。「面板主题」有 9 款：深色玻璃 / 液态玻璃 / 纯黑 OLED / 浅色磨砂 / 跟随短柄色 / 霓虹描边 / 日落琥珀 / 雾紫星夜 / 穿越火线怀旧频道。</string>
+			<string>面板是贴边的一条圆角卡片，行高决定每行的厚薄与整条面板的长短。36～60 都是实际生效的厚度，往左更紧凑、往右更好点。「面板主题」有 9 款：深色玻璃 / 液态玻璃 / 纯黑 OLED / 浅色磨砂 / 跟随短柄色 / 霓虹描边 / 日落琥珀 / 雾紫星夜 / 穿越火线怀旧频道。「面板彩色边框跑马灯」就是围着这张卡片四周的光：跑马灯光是四分之一圈沿边框转，爆闪是整条一亮一灭；配色可选七彩色循环，也可以点「边框自定义颜色」用系统取色器自己挑。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -313,6 +267,44 @@
 			<string>面板主题</string>
 			<key>action</key>
 			<string>pickPanelTheme</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>面板彩色边框跑马灯</string>
+			<key>key</key>
+			<string>BorderLight</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>边框动画样式（跑马灯光 / 爆闪）</string>
+			<key>action</key>
+			<string>pickBorderLightStyle</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>边框配色方式（七彩色 / 自选）</string>
+			<key>action</key>
+			<string>pickBorderLightColorMode</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>边框自定义颜色（取色器自选）</string>
+			<key>action</key>
+			<string>pickBorderLightColor</string>
 		</dict>
 		<dict>
 			<key>cell</key>

@@ -96,6 +96,33 @@ static UIColor *JBSRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r / 255.0 green:g / 255.0 blue:b / 255.0 alpha:a];
 }
 
+/* 面板边框跑马灯用的两个小工具：颜色值读成字符串、#RRGGBB 解析成色。 */
+static NSString *JBSBorderLightStr(NSString *key, NSString *fallback) {
+    NSString *v = JBSQuickPrefString(key, nil);
+    return v.length ? v : fallback;
+}
+
+static UIColor *JBSBorderLightHex(NSString *hex, UIColor *fallback) {
+    if (!hex.length) return fallback;
+    NSString *h = [hex stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([h hasPrefix:@"#"]) h = [h substringFromIndex:1];
+    if (h.length == 3) {
+        h = [NSString stringWithFormat:@"%c%c%c%c%c%c",
+             [h characterAtIndex:0], [h characterAtIndex:0],
+             [h characterAtIndex:1], [h characterAtIndex:1],
+             [h characterAtIndex:2], [h characterAtIndex:2]];
+    }
+    if (h.length != 6) return fallback;
+    unsigned int v = 0;
+    NSScanner *sc = [NSScanner scannerWithString:h];
+    if (![sc scanHexInt:&v]) return fallback;
+    return [UIColor colorWithRed:((v >> 16) & 0xFF) / 255.0
+                           green:((v >> 8) & 0xFF) / 255.0
+                            blue:(v & 0xFF) / 255.0
+                           alpha:1.0];
+}
+
 static UIColor *JBSPanelThemeFill(NSInteger t) {
     switch (t) {
         case 1:  return JBSRGB(214, 230, 255, 0.30);                  /* 液态玻璃 */
@@ -978,6 +1005,85 @@ static void JBSBuildPlateTexture(UIView *plate) {
                 (long)(self.page + 1), (long)self.pageCount, (unsigned long)_count);
 }
 
+/* 面板卡片四周的光：跑马灯光（虚线转圈）/ 爆闪（整条一亮一灭）。
+ * 画在卡片自己身上，跟着面板尺寸重排；关掉开关就整层移除。 */
+- (void)refreshPanelBorderLight {
+    UIView *panel = _panel;
+    if (!panel) return;
+    CAShapeLayer *layer = (CAShapeLayer *)[panel.layer valueForKey:@"jbsPanelLight"];
+    if (![layer isKindOfClass:CAShapeLayer.class]) layer = nil;
+
+    BOOL on = JBSPrefBool(@"BorderLight", YES);
+    CGRect b = panel.bounds;
+    if (!on || b.size.width < 20.0 || b.size.height < 20.0) {
+        if (layer) { [layer removeAllAnimations]; [layer removeFromSuperlayer]; }
+        return;
+    }
+
+    CGFloat inset = 1.5;
+    CGRect box = CGRectInset(b, inset, inset);
+    if (box.size.width <= 4.0 || box.size.height <= 4.0) return;
+    /* 半径 clamp 到短边一半以内：超了 CGPathAddRoundedRect 会 assert（老坑） */
+    CGFloat radius = MIN(panel.layer.cornerRadius - inset,
+                         MIN(box.size.width, box.size.height) / 2.0);
+    radius = MAX(0.0, radius);
+
+    if (!layer) {
+        layer = [CAShapeLayer layer];
+        layer.fillColor = UIColor.clearColor.CGColor;
+        layer.lineWidth = 2.0;
+        layer.lineCap = kCALineCapRound;
+        layer.lineJoin = kCALineJoinRound;
+        [panel.layer setValue:layer forKey:@"jbsPanelLight"];
+    }
+    layer.frame = b;
+    layer.path = [UIBezierPath bezierPathWithRoundedRect:box cornerRadius:radius].CGPath;
+    [layer removeAllAnimations];
+    [panel.layer addSublayer:layer];   /* 每次重排重挂一遍，保证压在最上层 */
+
+    UIColor *base = JBSBorderLightHex(JBSBorderLightStr(@"BorderLightColor", @""),
+                                      JBSRGB(255, 59, 48, 1.0));
+    NSString *style = JBSBorderLightStr(@"BorderLightStyle", @"marquee");
+    BOOL rainbow = [JBSBorderLightStr(@"BorderLightColorMode", @"rainbow")
+                    isEqualToString:@"rainbow"];
+    UIColor *solid = rainbow ? JBSRGB(255, 59, 48, 1.0) : base;
+    layer.strokeColor = solid.CGColor;
+
+    CGFloat per = 2.0 * (box.size.width + box.size.height);
+    if ([style isEqualToString:@"flash"]) {
+        layer.lineDashPattern = nil;
+        layer.opacity = 1.0;
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        a.fromValue = @1.0;
+        a.toValue = @0.15;
+        a.duration = 0.55;
+        a.autoreverses = YES;
+        a.repeatCount = INFINITY;
+        [layer addAnimation:a forKey:@"jbsPanelFlash"];
+    } else {
+        CGFloat arc = per * 0.25;
+        layer.lineDashPattern = @[@(arc), @(per - arc)];
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"lineDashPhase"];
+        spin.fromValue = @0.0;
+        spin.toValue = @(-per);
+        spin.duration = 2.4;
+        spin.repeatCount = INFINITY;
+        spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [layer addAnimation:spin forKey:@"jbsPanelSpin"];
+    }
+
+    if (rainbow) {
+        NSArray *hexes = @[@"FF3B30", @"FF9500", @"FFCC00", @"34C759", @"5AC8FA", @"007AFF", @"AF52DE"];
+        NSMutableArray *colors = [NSMutableArray array];
+        for (NSString *h in hexes) [colors addObject:(id)JBSBorderLightHex(h, solid).CGColor];
+        CAKeyframeAnimation *ca = [CAKeyframeAnimation animationWithKeyPath:@"strokeColor"];
+        ca.values = colors;
+        ca.duration = 4.0;
+        ca.repeatCount = INFINITY;
+        [layer addAnimation:ca forKey:@"jbsPanelRainbow"];
+    }
+}
+
 /* 把偏好里的主题落到面板与每一行上。呼出时、尺寸变化后都走一次。 */
 - (void)applyPanelTheme {
     NSInteger t = JBSPanelThemeIndex();
@@ -1039,6 +1145,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
                                                         : [UIColor colorWithWhite:1 alpha:0.50];
         [self updatePager];
     }
+
+    [self refreshPanelBorderLight];
 }
 
 /* 计算所有条目落点并写进 _centers。任何尺寸变化都调这个。 */
@@ -1086,6 +1194,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
         _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
     }
+
+    [self refreshPanelBorderLight];
 }
 
 - (void)relayoutWithAnchor:(CGPoint)anchor edgeRight:(BOOL)edgeRight
