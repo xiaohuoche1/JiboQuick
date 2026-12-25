@@ -30,7 +30,8 @@ extern void JBSToastShow(NSString *text);
 #define JBSLS_MinOverlap    8
 #define JBSLS_MaxFrames     60
 #define JBSLS_Countdown     3
-#define JBSLS_StillSeconds  2.0       /* 屏幕停多久算结束 */
+#define JBSLS_StillSeconds  4.0       /* 画面连续多久没变才算滑完了 */
+#define JBSLS_MinFrames     2         /* 至少接进这么多帧才允许自动收尾 */
 #define JBSLS_MoveDiff      0.8       /* 帧差超过它算"在动" */
 #define JBSLS_CandidateGap  0.14      /* 最多约 7 帧/秒进拼接 */
 #define JBSLS_MaxSeconds    45.0
@@ -370,6 +371,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSInteger anchorCoarseH;
 @property (nonatomic, assign) NSTimeInterval lastFeedAt;
 @property (nonatomic, assign) BOOL moved;
+@property (nonatomic, assign) NSTimeInterval stillSince;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) BOOL finishing;
 @property (nonatomic, assign) NSTimeInterval beganAt;
@@ -416,12 +418,10 @@ static JBSLongShotSession *gJBSLongShot = nil;
                                         (size_t)JBSLS_OutWidth * 4, cs,
                                         kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(cs);
-    if (self.canvas) {
-        /* 画布翻转成"y 向下增长"：拼进来的每一帧按 written 往下接，
-         * 取图时从 (0,0) 开始拿，顺序和方向就不用再倒一次。 */
-        CGContextTranslateCTM(self.canvas, 0, (CGFloat)self.canvasHeight);
-        CGContextScaleCTM(self.canvas, 1.0, -1.0);
-    }
+    /* 画布保持 CGBitmapContext 原生坐标系（y 向上、图像第 0 行在顶部）。
+     * 翻转 CTM 会把每一帧图像本身也倒着画进来，之前拼出来的长图上下颠倒就是
+     * 这个原因。正确做法是不翻转，让新帧从画布顶部往下排：
+     * 第 N 帧的 y = 画布高 - 已写高度 - 本帧高度。 */
     if (!self.canvas) {
         JBSQuickLog(@"长截图：累积画布建不起来");
         [self teardown];
@@ -584,11 +584,6 @@ static JBSLongShotSession *gJBSLongShot = nil;
         [self startPollingFallback];
         return;
     }
-    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：兜底判定屏已静止，收尾");
-        [self finish];
-        return;
-    }
     if (now - self.beganAt > JBSLS_MaxSeconds) {
         JBSQuickLog(@"长截图：兜底超时，收尾");
         [self finish];
@@ -626,6 +621,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
         self.anchorCoarseH = coarseC.h;
         [self appendImage:cg newSrcRows:(NSInteger)CGImageGetHeight(cg) fullFrame:YES];
         self.lastMoveAt = now;
+        self.stillSince = 0;
         JBSQuickLog(@"长截图：首帧入画布 %zux%zu", CGImageGetWidth(cg), CGImageGetHeight(cg));
         return;
     }
@@ -641,6 +637,15 @@ static JBSLongShotSession *gJBSLongShot = nil;
 
     if (fabs(dyFine) >= 2.5) {
         self.moved = YES;
+        self.lastMoveAt = now;
+    }
+    /* 静止判定看的是"画面本身有没有变"（mad0 是同位置整帧差异），
+     * 而不是"有没有成功追加"：用户滑得很慢、或者滑动量不够一帧时不会追加，
+     * 旧逻辑在这里会误判成静止，刚开就自己收尾了，看着就像"没识别滑动"。 */
+    if (mad0 < 0.35) {
+        if (self.stillSince <= 0) self.stillSince = now;
+    } else {
+        self.stillSince = 0;
         self.lastMoveAt = now;
     }
     if (dyFine > 3.0) {
@@ -665,8 +670,10 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.anchorCoarseW = coarseC.w;
     self.anchorCoarseH = coarseC.h;
 
-    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：屏静止 %.1fs，收尾", now - self.lastMoveAt);
+    if (self.stillSince > 0 && self.frames >= JBSLS_MinFrames &&
+        now - self.stillSince >= JBSLS_StillSeconds) {
+        JBSQuickLog(@"长截图：画面 %.1fs 没变（已接 %ld 帧），收尾",
+                    now - self.stillSince, (long)self.frames);
         dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
         return;
     }
@@ -724,7 +731,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
     CGRect sub = CGRectMake(0, (CGFloat)((NSInteger)bodyH - takeSrc), (CGFloat)bodyW,
                             (CGFloat)takeSrc);
     CGImageRef piece = CGImageCreateWithImageInRect(use, sub);
-    CGRect dst = CGRectMake(0, (CGFloat)self.written, JBSLS_OutWidth, (CGFloat)takePx);
+    CGRect dst = CGRectMake(0, (CGFloat)(self.canvasHeight - self.written - takePx),
+                            JBSLS_OutWidth, (CGFloat)takePx);
     CGContextDrawImage(self.canvas, dst, piece ? piece : use);
     if (piece) CGImageRelease(piece);
     self.written += takePx;
@@ -909,10 +917,6 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     }
     JBSQuickTriggerSystemShot();
 
-    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：屏静止 %.1fs（系统截图模式），收尾", now - self.lastMoveAt);
-        [self finish];
-    }
 }
 
 /* 自己触发系统截的那几张图用完就删，别污染用户相册 */

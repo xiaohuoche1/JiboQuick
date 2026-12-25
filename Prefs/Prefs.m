@@ -1338,6 +1338,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"activateLicense": @"key.fill",
             @"showSponsor": @"heart.fill",
             @"joinQQGroup": @"person.2.fill",
+            @"openAuthorRepo": @"shippingbox.fill",
             @"reloadPanel": @"arrow.clockwise",
         };
         NSString *s = m[action];
@@ -1419,7 +1420,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.75";
+    if (!ver.length) ver = @"1.3.76";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -3017,6 +3018,48 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }
+}
+
+/* 作者源：一点直接交给装的越狱商店去添加，用户不用自己敲地址。
+ * Sileo 认 sileo://source/<地址>，Zebra 认 zbra://sources/add/<地址>，
+ * Cydia 只认分享链。三个挨个试，谁装了谁接住。
+ * 注意不能用 canOpenURL 判断：Preferences 进程没声明 scheme 白名单，它会一律返回 NO，
+ * 所以直接发，靠 openURL 的完成回调知道到底成没成。 */
+- (void)openAuthorRepo:(id)sender {
+    JBSPrefsLog(@"动作 openAuthorRepo 开始");
+    NSString *repo = @"https://xiaohuoche1.github.io/jibo-repo/";
+    NSArray<NSString *> *links = @[
+        [@"sileo://source/" stringByAppendingString:repo],
+        [@"zbra://sources/add/" stringByAppendingString:repo],
+        [@"cydia://url/https://cydia.saurik.com/api/share#?source=" stringByAppendingString:repo],
+    ];
+    [self jbsTryStoreLink:links index:0 repo:repo];
+}
+
+- (void)jbsTryStoreLink:(NSArray<NSString *> *)links index:(NSInteger)i repo:(NSString *)repo {
+    UIApplication *app = UIApplication.sharedApplication;
+    if (i >= (NSInteger)links.count || !app) {
+        JBSPrefsLog(@"作者源：没找到能接这个链接的商店");
+        message(self, [@"这台机上没找到 Sileo / Zebra / Cydia。\n源地址：\n"
+                       stringByAppendingString:repo]);
+        return;
+    }
+    NSString *link = links[i];
+    NSURL *url = [NSURL URLWithString:link];
+    SEL open = sel_registerName("openURL:options:completionHandler:");
+    if (!url || ![app respondsToSelector:open]) return;
+    JBSPrefsLog(@"作者源：试 %@", [link componentsSeparatedByString:@":"].firstObject);
+    __weak typeof(self) weakSelf = self;
+    ((void (*)(id, SEL, id, id, id))objc_msgSend)(app, open, url, @{},
+        ^(BOOL ok) {
+            if (ok) {
+                JBSPrefsLog(@"作者源：已交给商店添加");
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf jbsTryStoreLink:links index:i + 1 repo:repo];
+            });
+        });
 }
 
 /* 配置导入导出：真正干活的是 jbsImpl_copyConfig: / jbsImpl_importConfig:，

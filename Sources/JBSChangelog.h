@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.75"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.76"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -105,6 +105,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.75", @"n": @[@"长截图每接一帧都记下位移和吻合度，拼错时一眼能看出是哪一帧的问题",
                                   @"对不上的帧直接跳过，不再把重复内容接进长图（滑太快时最明显）",
                                   @"收尾日志不再打两遍"]},
+        @{@"v": @"1.3.76", @"n": @[@"修长截图出来上下颠倒：画布坐标系用反了，每帧被倒着画进去",
+                                  @"修「刚打开就自己停」：改成看画面本身有没有变化来判静止，不再是滑动一停就收尾",
+                                  @"要接满 2 帧、且画面连续 4 秒没变化才会自动收尾；中途慢慢滑不会被误判",
+                                  @"滑完不想等就直接点「完成」，45 秒也会自动结束",
+                                  @"设置页「加入 QQ 群」下面新增「添加作者源（Sileo）」：点一下就交给商店添加，不用手敲地址"]},
     ];
 }
 

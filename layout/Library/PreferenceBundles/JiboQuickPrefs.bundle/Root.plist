@@ -854,7 +854,7 @@
 			<key>label</key>
 			<string>说明与帮助</string>
 			<key>footerText</key>
-			<string>季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。</string>
+			<string>季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686；源：xiaohuoche1.github.io/jibo-repo。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -903,6 +903,14 @@
 			<string>加入 QQ 群 934601686</string>
 			<key>action</key>
 			<string>joinQQGroup</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>添加作者源（Sileo）</string>
+			<key>action</key>
+			<string>openAuthorRepo</string>
 		</dict>
 	</array>
 </dict>

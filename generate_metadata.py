@@ -213,13 +213,14 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '查看运行日志', 'action': 'showLog'},
 
     {'cell': 'PSGroupCell', 'label': '说明与帮助',
-     'footerText': '季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686。'},
+     'footerText': '季伯快捷 · 由 季伯腾 制作。赞助后输入激活码启用全部功能；QQ群：934601686；源：xiaohuoche1.github.io/jibo-repo。'},
     {'cell': 'PSButtonCell', 'label': '导出配置（复制到剪贴板）', 'action': 'copyConfig'},
     {'cell': 'PSButtonCell', 'label': '导入配置（从剪贴板粘贴）', 'action': 'importConfig'},
     {'cell': 'PSButtonCell', 'label': '使用说明', 'action': 'showGuide'},
     {'cell': 'PSButtonCell', 'label': '输入激活码', 'action': 'activateLicense'},
     {'cell': 'PSButtonCell', 'label': '支持作者（赞助 / 反馈）', 'action': 'showSponsor'},
     {'cell': 'PSButtonCell', 'label': '加入 QQ 群 934601686', 'action': 'joinQQGroup'},
+    {'cell': 'PSButtonCell', 'label': '添加作者源（Sileo）', 'action': 'openAuthorRepo'},
 ]
 
 add_plist(BUNDLE_DIR + '/Root.plist', {'title': '季伯快捷', 'items': ROOT_ITEMS})
