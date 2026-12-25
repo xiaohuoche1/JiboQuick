@@ -113,8 +113,8 @@ static double JBSLSMAD(const uint8_t *prev, const uint8_t *cur, NSInteger w, NSI
 static double JBSLSEstimateCoarse(JBSLSGray p, JBSLSGray c, double *outMad) {
     if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
     NSInteger w = p.w, h = p.h;
-    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.28));
-    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.72));
+    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.18));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.82));
     const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
     double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
     double bestMad = mad0;
@@ -134,8 +134,8 @@ static double JBSLSEstimateCoarse(JBSLSGray p, JBSLSGray c, double *outMad) {
 static double JBSLSRefine(JBSLSGray p, JBSLSGray c, double guess, NSInteger band, double *outMad) {
     if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
     NSInteger w = p.w, h = p.h;
-    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.28));
-    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.72));
+    NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.18));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.82));
     const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
     double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
     NSInteger lo = MAX(-maxDy, (NSInteger)lround(guess) - band);
@@ -604,7 +604,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     }
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     /* 最多约 8 帧/秒：估计一次要缩两级灰度，60fps 全算纯属浪费 */
-    if (self.anchorFine && now - self.lastFeedAt < 0.12) return;
+    if (self.anchorFine && now - self.lastFeedAt < 0.06) return;
     self.lastFeedAt = now;
 
     JBSLSGray fineC = JBSLSGrayMake(cg, 720);
@@ -769,12 +769,12 @@ static JBSLongShotSession *gJBSLongShot = nil;
     self.anchorCoarse = nil;
     self.bar.hidden = YES;          /* 抓屏抓的是屏幕合成，横幅必须先撤 */
     [self.pollTimer invalidate];
-    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.30
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.10
                                                       target:self
                                                     selector:@selector(pollScreen)
                                                     userInfo:nil
                                                      repeats:YES];
-    JBSQuickLog(@"长截图：已切到抓屏模式（0.3 秒一帧）");
+    JBSQuickLog(@"长截图：已切到抓屏模式（0.1 秒一帧）");
 }
 
 - (void)pollScreen {
