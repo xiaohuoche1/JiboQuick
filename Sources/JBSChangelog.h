@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.82"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.83"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -130,6 +130,12 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"帧源改成抓屏（720 宽、0.05 秒一拍），SpringBoard 里录屏通道本来就不出帧，现在不再白等",
                                   @"2 秒倒计时 → 手指上滑 → 手停 2 秒自动出图，出图、编码、存相册全在后台",
                                   @"存好会提醒「长截图已存到相册 · 宽×高」"]},
+        @{@"v": @"1.3.83", @"n": @[@"长截图：驱动换成定时源，滑动手势不再把抓屏饿停（之前滑着抓屏就断，滑完也不会停）",
+                                  @"长截图：底部固定输入栏（微信「文件/照片/拍摄…」那条）整块裁出画面，长图不再一遍遍重复输入栏",
+                                  @"长截图：顶部裁剪放到 11.5%，横幅和状态栏不进拼接内容，静止判定不再被自己顶成「还在动」",
+                                  @"长截图：画布 3 秒没新增就直接收尾，滑到底不用再点「完成」；倒计时数字走完自动消失",
+                                  @"长截图：灰度列抽样加密一倍，微信这类小字密集的页面错位明显减少",
+                                  @"面板：每页显示行数放到 20 行也不再注销（环视图栈数组越界已修，屏幕放不下会自动按实际行数分页）"]},
     ];
 }
 

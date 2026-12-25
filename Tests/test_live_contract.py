@@ -153,6 +153,74 @@ def main():
                       'concealed-type filter must run BEFORE reading pasteboard.string, '
                       'otherwise the sensitive content is already read and shown in the prompt')
 
+    # ---- 9) 长截图新内核（JiboLongShot 1.0.0 移植）的硬约束
+    ls2 = SRC / 'JBSLongShotV2.m'
+    core = SRC / 'ls' / 'JLSStitchCore.c'
+    cfg = SRC / 'ls' / 'JLSConfig.h'
+    stitch = SRC / 'ls' / 'JLStitch.c'
+    check(ls2.exists(), 'JBSLongShotV2.m missing')
+    check(core.exists(), 'ls/JLSStitchCore.c missing')
+    check(cfg.exists(), 'ls/JLSConfig.h missing')
+    check(stitch.exists(), 'ls/JLStitch.c missing')
+
+    if ls2.exists():
+        v2 = ls2.read_text()
+        v2nc = strip_comments(v2)
+        # 驱动必须是 dispatch_source：NSTimer 挂主线程 default mode，
+        # SpringBoard 进 tracking 模式就停摆（滑着滑着抓屏全断、滑完不停）
+        check('DISPATCH_SOURCE_TYPE_TIMER' in v2nc,
+              'longshot driver must be a dispatch_source timer; NSTimer on the main runloop '
+              'gets starved while the user is scrolling and the session never stops')
+        check('scheduledTimerWithTimeInterval' not in v2nc,
+              'longshot must not drive capture with NSTimer (runloop-mode starvation)')
+        # 抓屏只能在主线程：CARenderServerRenderDisplay 从后台线程调会死等渲染服务器
+        check('CARenderServerRenderDisplay' in v2nc,
+              'screen grab implementation missing')
+        check('dispatch_get_main_queue' in v2nc,
+              'screen grab must be dispatched to the main queue')
+        # 采集不能塞回算法队列：JLSCaptureStart 会阻塞调用线程
+        if core.exists():
+            c = strip_comments(core.read_text())
+            check('JLSCaptureStart' not in c,
+                  'JLSStitchCore must not call JLSCaptureStart from the tick path: '
+                  'ReplayKit startCapture blocks the caller and freezes the whole pipeline')
+            check('JLSHostCaptureStart' in c,
+                  'capture must be started through the host hook')
+        # 会话结束不能 free 结构体（采集线程可能还握着指针）
+        check(re.search(r'\bfree\s*\(\s*c\s*\)\s*;', v2nc) is None,
+              'JBSLongShotV2 must not free() the core struct: the capture queue may still hold it')
+        # 顶部要盖住横幅、底部要盖住固定输入栏，否则静止判定被自己顶成"还在动"
+        m_top = re.search(r'JLSStitchCoreSetInsets\([^;]*?\(int\)lround\(fh \* ([0-9.]+)\)', v2nc)
+        check(m_top is not None, 'insets must be computed from frame height')
+        if m_top:
+            check(float(m_top.group(1)) >= 0.10,
+                  'top inset must cover the capture banner + status bar (>=10% of frame height)')
+        m_bot = re.search(r'JLSStitchCoreSetInsets\([^;]*?,\s*\(int\)lround\(fh \* ([0.0-9.]+)\)\s*\)', v2nc)
+        if m_bot:
+            check(float(m_bot.group(1)) >= 0.09,
+                  'bottom inset must cover the fixed input bar (WeChat) + home indicator (>=9%)')
+        # 必须有一条"画布不再增长"的兜底，不依赖像素 diff
+        check('lastRows' in v2nc,
+              'longshot needs a "canvas stopped growing" fallback so it always ends by itself')
+
+    if cfg.exists():
+        cc = strip_comments(cfg.read_text())
+        m = re.search(r'#define\s+JLS_TRACK_COL_STEP\s+(\d+)', cc)
+        check(m is not None and int(m.group(1)) <= 2,
+              'JLS_TRACK_COL_STEP must be <=2: sampling every 4th column blurs small text '
+              '(WeChat) and the row-profile picks the wrong shift')
+        m = re.search(r'#define\s+JLS_MAX_CANVAS_ROWS\s+(\d+)', cc)
+        check(m is not None and int(m.group(1)) <= 16000,
+              'JLS_MAX_CANVAS_ROWS must stay <=16000 (720x4B/row => 46MB ceiling in SpringBoard)')
+        m = re.search(r'#define\s+JLS_MAX_SHIFT_RATIO\s+([0-9.]+)', cc)
+        check(m is not None and float(m.group(1)) <= 0.50,
+              'JLS_MAX_SHIFT_RATIO must stay <=0.5, otherwise one flick duplicates a whole screen')
+
+    if stitch.exists():
+        st = strip_comments(stitch.read_text())
+        check('frame->w != st->w' in st,
+              'stitcher must reject frames whose width differs from the canvas')
+
     print(f'live contract: checks={checks} failures={len(fails)}')
     for x in fails:
         print('  FAIL:', x)
