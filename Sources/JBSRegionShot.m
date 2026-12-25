@@ -253,43 +253,89 @@ static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSStri
 static NSString *const kJBSOCRDir = @"/var/mobile/Library/JiboQuick/ocr";
 static NSString *const kJBSOCRRequestNotify = @"com.jiboteng.quick/ocr.request";
 
+/* 前台 App 的数据容器（它自己沙盒里，写进去它一定能读）。
+ * 这是 1.3.95 的关键：注入 App 的 dylib 跑在 App 沙盒里，
+ * 读写 /var/mobile/Library/... 会被拒，所以老方案 App 侧根本读不到请求。 */
+static NSString *JBSFrontAppContainer(void) {
+    Class cls = objc_getClass("LSApplicationWorkspace");
+    if (!cls) return nil;
+    SEL defSel = NSSelectorFromString(@"defaultWorkspace");
+    if (![cls respondsToSelector:defSel]) return nil;
+    id ws = ((id (*)(id, SEL))objc_msgSend)((id)cls, defSel);
+    if (!ws) return nil;
+    SEL frontSel = NSSelectorFromString(@"frontmostApplication");
+    if (![ws respondsToSelector:frontSel]) return nil;
+    id app = ((id (*)(id, SEL))objc_msgSend)(ws, frontSel);
+    if (!app) return nil;
+    SEL urlSel = NSSelectorFromString(@"dataContainerURL");
+    if (![app respondsToSelector:urlSel]) return nil;
+    id url = ((id (*)(id, SEL))objc_msgSend)(app, urlSel);
+    if (![url isKindOfClass:NSURL.class]) return nil;
+    NSString *path = ((NSURL *)url).path;
+    return path.length ? path : nil;
+}
+
+/* 请求写这几个目录：前台 App 容器（首选，沙盒里也读得到）+ 老的共享目录 */
+static NSArray<NSString *> *JBSOCRRequestDirs(void) {
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    NSString *container = JBSFrontAppContainer();
+    if (container.length) {
+        [dirs addObject:[container stringByAppendingPathComponent:@"Library/JiboQuick/ocr"]];
+    }
+    [dirs addObject:kJBSOCRDir];
+    return dirs;
+}
+
 static NSString *JBSOCRPost(UIImage *img) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    [fm createDirectoryAtPath:kJBSOCRDir withIntermediateDirectories:YES attributes:nil error:NULL];
     NSData *png = UIImagePNGRepresentation(img);
     if (!png.length) return nil;
     NSString *ident = [NSString stringWithFormat:@"%.0f-%d",
                        [NSDate date].timeIntervalSince1970 * 1000.0, (int)getpid()];
-    NSString *pngPath = [kJBSOCRDir stringByAppendingPathComponent:@"req.png"];
-    NSString *idPath = [kJBSOCRDir stringByAppendingPathComponent:@"req.id"];
-    if (![png writeToFile:pngPath atomically:YES]) return nil;
-    if (![[ident dataUsingEncoding:NSUTF8StringEncoding] writeToFile:idPath atomically:YES]) return nil;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray<NSString *> *written = [NSMutableArray array];
+    for (NSString *dir in JBSOCRRequestDirs()) {
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *pngPath = [dir stringByAppendingPathComponent:@"req.png"];
+        NSString *idPath = [dir stringByAppendingPathComponent:@"req.id"];
+        if ([png writeToFile:pngPath atomically:YES]
+            && [[ident dataUsingEncoding:NSUTF8StringEncoding] writeToFile:idPath atomically:YES]) {
+            [written addObject:dir];
+        }
+    }
+    if (!written.count) return nil;
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          (__bridge CFStringRef)kJBSOCRRequestNotify,
                                          NULL, NULL, true);
-    JBSQuickLog(@"区域截图：取字请求已发出 %@ 图=%ld 字节", ident, (long)png.length);
+    JBSQuickLog(@"区域截图：取字请求已发出 %@ 图=%ld 字节 目录=%lu（前台容器=%@）",
+                ident, (long)png.length, (unsigned long)written.count,
+                written.firstObject);
     return ident;
 }
 
 /* 轮询结果文件；resolved=NO 表示这段时间里没人应答（去做本地兜底）。 */
 static void JBSOCRPoll(NSString *ident, NSTimeInterval deadline, void (^done)(NSString *text, BOOL resolved)) {
-    NSString *txt = [kJBSOCRDir stringByAppendingPathComponent:
-                     [NSString stringWithFormat:@"res-%@.txt", ident]];
-    NSString *fail = [kJBSOCRDir stringByAppendingPathComponent:
-                      [NSString stringWithFormat:@"res-%@.fail", ident]];
     NSFileManager *fm = NSFileManager.defaultManager;
-    if ([fm fileExistsAtPath:txt]) {
-        NSString *t = [NSString stringWithContentsOfFile:txt encoding:NSUTF8StringEncoding error:NULL];
-        [fm removeItemAtPath:txt error:NULL];
-        JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字", (unsigned long)t.length);
-        if (done) done(t ?: @"", YES);
-        return;
-    }
-    if ([fm fileExistsAtPath:fail]) {
-        [fm removeItemAtPath:fail error:NULL];
-        JBSQuickLog(@"区域截图：App 侧取字失败（框架报错）");
-        if (done) done(nil, YES);
-        return;
+    for (NSString *dir in JBSOCRRequestDirs()) {
+        NSString *txt = [dir stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"res-%@.txt", ident]];
+        NSString *fail = [dir stringByAppendingPathComponent:
+                          [NSString stringWithFormat:@"res-%@.fail", ident]];
+        if ([fm fileExistsAtPath:txt]) {
+            NSString *t = [NSString stringWithContentsOfFile:txt encoding:NSUTF8StringEncoding error:NULL];
+            [fm removeItemAtPath:txt error:NULL];
+            JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字（%@）",
+                        (unsigned long)t.length, dir);
+            if (done) done(t ?: @"", YES);
+            return;
+        }
+        if ([fm fileExistsAtPath:fail]) {
+            NSString *why = [NSString stringWithContentsOfFile:fail
+                                                     encoding:NSUTF8StringEncoding error:NULL];
+            [fm removeItemAtPath:fail error:NULL];
+            JBSQuickLog(@"区域截图：App 侧取字失败：%@", why.length ? why : @"框架没给原因");
+            if (done) done(nil, YES);
+            return;
+        }
     }
     if ([NSDate date].timeIntervalSince1970 >= deadline) {
         if (done) done(nil, NO);
@@ -549,6 +595,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     UIView *_dim;
     UIView *_box;
     UIView *_toolbar;
+    UIView *_dragPad;          /* 框内那块透明"抓手"：按住就能整块拖 */
     UILabel *_sizeLabel;
     UILabel *_hint;
     CGPoint _origin;          /* 拖画时的起点 */
@@ -664,6 +711,19 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     forControlEvents:UIControlEventTouchUpInside];
         [_toolbar addSubview:b];
     }
+
+    /* 框内抓手：一张透明视图盖住选框内部，自己带 pan。
+     * 以前靠外层 pan 判"点在框里"再挪，小框上总被四角判定吃掉，
+     * 表现就是"框里按住推不动"。现在改成有东西真的接住这根手指。 */
+    _dragPad = [[UIView alloc] initWithFrame:CGRectZero];
+    _dragPad.backgroundColor = UIColor.clearColor;
+    _dragPad.hidden = YES;
+    UIPanGestureRecognizer *padPan = [[UIPanGestureRecognizer alloc]
+                                      initWithTarget:self action:@selector(padPanned:)];
+    padPan.minimumNumberOfTouches = 1;
+    padPan.maximumNumberOfTouches = 1;
+    [_dragPad addGestureRecognizer:padPan];
+    [self.view insertSubview:_dragPad belowSubview:_toolbar];
 }
 
 - (void)updateDimMask:(CGRect)hole {
@@ -704,6 +764,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     [self layoutHandles];
     [self layoutSizeLabel];
     [self layoutToolbar];
+    [self layoutDragPad];
 }
 
 - (void)layoutHandles {
@@ -771,6 +832,51 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
         JBSToolButton *tb = (JBSToolButton *)b;
         tb.glyph.frame = CGRectMake(round((slot - 24.0) / 2.0), 7.0, 24.0, 24.0);
         tb.caption.frame = CGRectMake(0, 35.0, slot, 14.0);
+    }
+}
+
+/* 抓手范围：选框内部、避开四角那条判定带，太小的框干脆不铺（免得连角都抓不到） */
+- (void)layoutDragPad {
+    if (!_dragPad) return;
+    if (!_selected || CGRectIsEmpty(_boxRect)) { _dragPad.hidden = YES; return; }
+    CGFloat tol = MIN(20.0, MAX(8.0, MIN(_boxRect.size.width, _boxRect.size.height) / 4.0)) + 2.0;
+    CGRect pad = CGRectInset(_boxRect, tol, tol);
+    if (pad.size.width < 14.0 || pad.size.height < 14.0) { _dragPad.hidden = YES; return; }
+    _dragPad.frame = pad;
+    _dragPad.hidden = NO;
+    [self.view bringSubviewToFront:_dragPad];
+    if (_toolbar && !_toolbar.hidden) [self.view bringSubviewToFront:_toolbar];
+}
+
+- (void)padPanned:(UIPanGestureRecognizer *)pan {
+    if (_finished || _busy) return;
+    CGPoint p = [pan locationInView:self.view];
+    CGSize size = self.view.bounds.size;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _mode = JBSShotModeMove;
+        _touchStart = p;
+        _startRect = _boxRect;
+        JBSQuickLog(@"区域截图：框内拖动开始 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
+        CGRect box = CGRectOffset(_startRect, dx, dy);
+        if (box.origin.x < 0) box.origin.x = 0;
+        if (box.origin.y < 0) box.origin.y = 0;
+        if (CGRectGetMaxX(box) > size.width) box.origin.x = size.width - box.size.width;
+        if (CGRectGetMaxY(box) > size.height) box.origin.y = size.height - box.size.height;
+        [self applyBox:box];
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateEnded ||
+        pan.state == UIGestureRecognizerStateCancelled) {
+        _mode = JBSShotModeNone;
+        JBSQuickLog(@"区域截图：框内拖动结束 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
     }
 }
 
@@ -952,6 +1058,8 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
             }
             UIPasteboard.generalPasteboard.string = t;
             JBSQuickLog(@"区域截图：识别完成 %lu 字", (unsigned long)t.length);
+            /* 识别成功就收工：浮层自动关掉、短柄还回来，别让用户自己再点关闭 */
+            [self closeAfterAction];
             JBSToastShow([NSString stringWithFormat:@"已复制 %lu 字",
                           (unsigned long)t.length]);
         });
@@ -993,8 +1101,15 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
                 (long)llround(img.size.width), (long)llround(img.size.height),
                 wrote ? @"成功" : @"失败", wrote, path);
     /* 相册那条在 SpringBoard 里不保证成功，别写"已存相册"这种没验证的话 */
+    [self closeAfterAction];
     JBSToastShow(wrote ? @"已保存一份，也复制到剪贴板" : @"图片已复制到剪贴板");
+}
+
+/* 识别 / 保存做完都走这里：关浮层 + 还回短柄，只做一次 */
+- (void)closeAfterAction {
+    if (_finished) return;
     _finished = YES;
+    JBSQuickLog(@"区域截图：动作完成，自动关闭浮层");
     [self closeUIKeepHandleHidden];
     [[JBSQuickController shared] restoreHandleAfterRegionShot];
 }

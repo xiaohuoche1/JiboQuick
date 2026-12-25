@@ -180,50 +180,106 @@ static void JBSPasteNow(int attempt) {
 
 #pragma mark - 取字 worker
 
+/* App 沙盒里能读写的两个地方：自己的容器（请求也在这里）和老的共享目录。
+ * 老方案只走 /var/mobile/Library/...，App 沙盒读写都被拒，于是永远"没应答"，
+ * 桌面侧只能退回本进程 Fast 档 —— 表现就是汉字认不出、只出来拉丁字母。 */
+static NSArray<NSString *> *JBSOCRAppDirs(void) {
+    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
+    NSString *home = NSHomeDirectory();
+    if (home.length) {
+        [dirs addObject:[home stringByAppendingPathComponent:@"Library/JiboQuick/ocr"]];
+    }
+    [dirs addObject:kJBSOCRDir];
+    return dirs;
+}
+
 static void JBSOCRWriteResult(NSString *ident, NSString *text, BOOL ok) {
-    NSString *dir = kJBSOCRDir;
     NSString *name = ok ? [NSString stringWithFormat:@"res-%@.txt", ident]
                         : [NSString stringWithFormat:@"res-%@.fail", ident];
-    NSString *path = [dir stringByAppendingPathComponent:name];
     NSData *data = [(text ?: @"") dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data];
-    [data writeToFile:path atomically:YES];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSUInteger wrote = 0;
+    for (NSString *dir in JBSOCRAppDirs()) {
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        if ([data writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES]) wrote++;
+    }
+    NSLog(@"[JiboPaste] OCR 结果 %@ 写入 %lu 个目录", ok ? @"成功" : @"失败", (unsigned long)wrote);
     JBSAppPost(kJBSOCRDone);
 }
 
-static void JBSOCRRun(void) {
-    NSString *dir = kJBSOCRDir;
-    NSString *ident = [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"req.id"]
-                                                encoding:NSUTF8StringEncoding error:NULL];
-    ident = [ident stringByTrimmingCharactersInSet:
-             NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (!ident.length) return;
-    NSData *png = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"req.png"]];
-    UIImage *img = png ? [UIImage imageWithData:png] : nil;
-    if (!img.CGImage) { JBSOCRWriteResult(ident, nil, NO); return; }
-
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *out = nil;
-        BOOL ok = NO;
-        @try {
-            VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage
-                                                                              options:@{}];
-            VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
-            req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-            req.usesLanguageCorrection = YES;
-            if (@available(iOS 13.0, *)) req.recognitionLanguages = @[@"zh-Hans", @"en-US"];
-            NSError *err = nil;
-            [h performRequests:@[req] error:&err];
-            if (!err) {
+/* 跑一次中文识别。语言必须显式给 zh-Hans：不给就按系统默认的拉丁模型走，
+ * 汉字会被硬认成字母（用户看到的就是"只能识别英文"）。 */
+static NSString *JBSOCRRecognize(UIImage *img, NSString **outErr) {
+    NSString *err = nil;
+    NSArray<NSNumber *> *revisions = @[@3, @2];
+    for (NSNumber *revNum in revisions) {
+        NSInteger rev = revNum.integerValue;
+        /* rev3（iOS 16 起才有）中文提升明显；老系统只跑 rev2。
+         * 这个文件用老工具链链不上 __isOSVersionAtLeast，@available 会链接失败。 */
+        if (rev == 3 && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 16) continue;
+        for (NSNumber *langMode in @[@0, @1]) {
+            @try {
+                VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage
+                                                                                  options:@{}];
+                VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+                req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+                req.usesLanguageCorrection = YES;
+                if (![req respondsToSelector:@selector(setRevision:)]) break;
+                req.revision = (NSUInteger)rev;
+                if (langMode.integerValue == 0) {
+                    req.recognitionLanguages = @[@"zh-Hans", @"zh-Hant", @"en-US"];
+                }
+                NSError *e = nil;
+                [h performRequests:@[req] error:&e];
+                if (e) { err = e.localizedDescription ?: @"框架报错"; continue; }
                 NSMutableArray<NSString *> *lines = [NSMutableArray array];
                 for (VNRecognizedTextObservation *obs in req.results) {
                     VNRecognizedText *best = [[obs topCandidates:1] firstObject];
                     if (best.string.length) [lines addObject:best.string];
                 }
-                out = [lines componentsJoinedByString:@"\n"];
-                ok = YES;
+                NSLog(@"[JiboPaste] OCR rev=%ld 语言=%@ 行=%lu",
+                      (long)rev, langMode.integerValue == 0 ? @"中英" : @"默认",
+                      (unsigned long)lines.count);
+                return [lines componentsJoinedByString:@"\n"];
+            } @catch (id e) {
+                err = [e description] ?: @"异常";
             }
-        } @catch (id e) { ok = NO; }
-        JBSOCRWriteResult(ident, out, ok);
+        }
+    }
+    if (outErr) *outErr = err;
+    return nil;
+}
+
+static void JBSOCRRun(void) {
+    NSString *ident = nil, *dir = nil;
+    for (NSString *d in JBSOCRAppDirs()) {
+        NSString *raw = [NSString stringWithContentsOfFile:
+                         [d stringByAppendingPathComponent:@"req.id"]
+                                                  encoding:NSUTF8StringEncoding error:NULL];
+        raw = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (raw.length) { ident = raw; dir = d; break; }
+    }
+    if (!ident.length) {
+        NSLog(@"[JiboPaste] OCR 通知到了，但没找到 req.id（沙盒里读不到请求）");
+        return;
+    }
+    NSData *png = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"req.png"]];
+    UIImage *img = png ? [UIImage imageWithData:png] : nil;
+    if (!img.CGImage) {
+        NSLog(@"[JiboPaste] OCR 请求图读不出来 dir=%@", dir);
+        JBSOCRWriteResult(ident, @"请求图读不出来", NO);
+        return;
+    }
+    NSLog(@"[JiboPaste] OCR 开始 %@ %.0fx%.0f dir=%@", ident, img.size.width, img.size.height, dir);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *err = nil;
+        NSString *out = nil;
+        @try { out = JBSOCRRecognize(img, &err); } @catch (id e) { err = [e description]; }
+        if (out != nil) {
+            JBSOCRWriteResult(ident, out, YES);
+        } else {
+            JBSOCRWriteResult(ident, err.length ? err : @"识别没跑通", NO);
+        }
     });
 }
 
