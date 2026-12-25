@@ -374,6 +374,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSTimeInterval stillSince;
 @property (nonatomic, assign) NSInteger mismatchRun;
 @property (nonatomic, assign) BOOL gaveUp;
+@property (nonatomic, assign) NSTimeInterval lastAcceptedAt;
+@property (nonatomic, assign) NSInteger feedCount;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) BOOL finishing;
 @property (nonatomic, assign) NSTimeInterval beganAt;
@@ -513,7 +515,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
         return;
     }
     self.countLabel.text = [NSString stringWithFormat:@"%ld", (long)self.countdownLeft];
-    self.tipLabel.text = @"长截图准备中\n向上滑页面，停 2 秒自动结束";
+    self.tipLabel.text = @"长截图准备中\n倒计时结束后用手指往上滑";
     self.countdownLeft -= 1;
     if (self.countdownLeft <= 0) [self beginCapture];
 }
@@ -544,7 +546,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     /* 横幅留在状态栏那一格里：拼接时每帧顶部 59pt 整块裁掉，
      * 所以它不会进长图，但用户能一直看到进度、随时点「完成」。 */
     self.countLabel.text = @"●";
-    self.tipLabel.text = @"录屏中 · 向上滑页面\n停 2 秒自动结束";
+    self.tipLabel.text = @"用手指一直往上滑页面\n停手 4 秒自动出图，或点「完成」";
     JBSHapticImpact(1);
 
     __weak typeof(self) weakSelf = self;
@@ -606,6 +608,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     /* 最多约 8 帧/秒：估计一次要缩两级灰度，60fps 全算纯属浪费 */
     if (self.anchorFine && now - self.lastFeedAt < 0.06) return;
     self.lastFeedAt = now;
+    self.feedCount += 1;
 
     JBSLSGray fineC = JBSLSGrayMake(cg, 720);
     JBSLSGray coarseC = JBSLSGrayMake(cg, 144);
@@ -669,7 +672,10 @@ static JBSLongShotSession *gJBSLongShot = nil;
             }
         } else if (newRows > 0) {
             self.mismatchRun = 0;
-            JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行", dyFine, mad, (long)newRows);
+            JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行（距上帧 %.0fms）",
+                        dyFine, mad, (long)newRows,
+                        (self.lastAcceptedAt > 0 ? (now - self.lastAcceptedAt) * 1000.0 : 0));
+            self.lastAcceptedAt = now;
             [self appendImage:cg newSrcRows:newRows fullFrame:NO];
         }
     }
@@ -774,6 +780,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
                                                     selector:@selector(pollScreen)
                                                     userInfo:nil
                                                      repeats:YES];
+    self.tipLabel.text = @"用手指一直往上滑页面\n停手 4 秒自动出图，或点「完成」";
     JBSQuickLog(@"长截图：已切到抓屏模式（0.1 秒一帧）");
 }
 
@@ -972,9 +979,11 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
     __block UIImage *out = nil;
     __block NSInteger written = 0;
     __block NSInteger frames = 0;
+    __block NSInteger feeds = 0;
     dispatch_sync(self.workQueue, ^{
         written = self.written;
         frames = self.frames;
+        feeds = self.feedCount;
         if (written < 40 || !self.canvas) return;
         CGImageRef full = CGBitmapContextCreateImage(self.canvas);
         if (!full) return;
@@ -1011,7 +1020,8 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         NSData *png = UIImagePNGRepresentation(out);
         BOOL wrote = png && [png writeToFile:path atomically:YES];
         UIImageWriteToSavedPhotosAlbum(out, nil, NULL, NULL);
-        JBSQuickLog(@"长截图：保存 %@（%ld 帧）写入=%d", path, (long)frames, wrote);
+        JBSQuickLog(@"长截图：保存 %@（收到 %ld 帧，接入 %ld 帧）写入=%d",
+                    path, (long)feeds, (long)frames, wrote);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (frames <= 1) return;
             JBSToastShow(@"长截图已保存到相册");

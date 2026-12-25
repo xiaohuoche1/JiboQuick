@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.78"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.79"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -116,6 +116,8 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.78", @"n": @[@"长截图采样从 0.3 秒一帧提到 0.1 秒一帧：一屏滑过去也不会整段漏掉",
                                   @"可匹配的位移范围放宽，快速滑动时不容易整帧被判“对不上”",
                                   @"慢速滑动时接进来的高度更准，长图不会再几乎和单屏一样长"]},
+        @{@"v": @"1.3.79", @"n": @[@"横幅把操作写清楚：用手指一直往上滑页面，停手 4 秒自动出图（不会自己滚）",
+                                  @"每接一帧顺便记下距上一帧多少毫秒，帧率不够时一眼看得出"]},
     ];
 }
 
