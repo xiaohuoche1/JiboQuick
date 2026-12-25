@@ -343,12 +343,35 @@ static NSString *JBSOCRDaemonPost(UIImage *img) {
     return ident;
 }
 
+/* 把守护进程自己的日志尾巴抄进插件日志：用户只发插件日志就能看到对面发生了什么 */
+static void JBSOCRDaemonDumpTail(void) {
+    NSString *p = [kJBSOCRDaemonDir stringByAppendingPathComponent:@"daemon.log"];
+    NSString *all = [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL];
+    if (!all.length) { JBSQuickLog(@"区域截图：守护进程日志为空/不存在（%@）", p); return; }
+    NSArray<NSString *> *lines = [all componentsSeparatedByString:@"\n"];
+    NSUInteger n = lines.count;
+    NSUInteger from = n > 6 ? n - 6 : 0;
+    for (NSUInteger i = from; i < n; i++) {
+        if (lines[i].length) JBSQuickLog(@"守护进程日志| %@", lines[i]);
+    }
+}
+
 static void JBSOCRDaemonPoll(NSString *ident, NSTimeInterval deadline,
                              void (^done)(NSString *text, BOOL resolved)) {
     NSString *path = [kJBSOCRDaemonDir stringByAppendingPathComponent:
                       [NSString stringWithFormat:@"res-%@.txt", ident]];
     NSString *body = [NSString stringWithContentsOfFile:path
                                                encoding:NSUTF8StringEncoding error:NULL];
+    static NSString *loggedBusyFor = nil;
+    if (!body) {
+        NSString *busy = [kJBSOCRDaemonDir stringByAppendingPathComponent:
+                          [NSString stringWithFormat:@"busy-%@.txt", ident]];
+        if ([loggedBusyFor isEqualToString:ident] == NO &&
+            [[NSFileManager defaultManager] fileExistsAtPath:busy]) {
+            loggedBusyFor = ident;
+            JBSQuickLog(@"区域截图：守护进程已接单 %@（正在识别）", ident);
+        }
+    }
     if (body) {
         [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
         if ([body hasPrefix:@"ERR:"]) {
@@ -361,7 +384,8 @@ static void JBSOCRDaemonPoll(NSString *ident, NSTimeInterval deadline,
         return;
     }
     if ([NSDate date].timeIntervalSince1970 >= deadline) {
-        JBSQuickLog(@"区域截图：守护进程 3.5 秒没应答（没装守护进程？）");
+        JBSQuickLog(@"区域截图：守护进程没应答（等不到 res-%@.txt）", ident);
+        JBSOCRDaemonDumpTail();
         if (done) done(nil, NO);
         return;
     }

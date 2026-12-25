@@ -157,6 +157,8 @@ static void JQScanOnce(void) {
         if (![name hasPrefix:@"req-"] || ![name hasSuffix:@".png"]) continue;
         NSString *path = [kJQOCRDir stringByAppendingPathComponent:name];
         NSString *ident = [name substringWithRange:NSMakeRange(4, name.length - 8)];
+        /* 先落一个「已接单」标记：桌面据此区分"进程没跑"和"跑了但识别中途崩" */
+        JQWriteResult(kJQOCRDir, [NSString stringWithFormat:@"busy-%@.txt", ident], @"1");
         NSString *err = nil;
         NSString *text = nil;
         @try {
