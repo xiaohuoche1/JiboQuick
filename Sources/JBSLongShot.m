@@ -30,8 +30,8 @@ extern void JBSToastShow(NSString *text);
 #define JBSLS_MinOverlap    8
 #define JBSLS_MaxFrames     60
 #define JBSLS_Countdown     3
-#define JBSLS_StillSeconds  4.0       /* 画面连续多久没变才算滑完了 */
-#define JBSLS_MinFrames     2         /* 至少接进这么多帧才允许自动收尾 */
+#define JBSLS_StillSeconds  8.0       /* 画面连续多久没变才算滑完了（微信里停下来看消息很容易超 4 秒） */
+#define JBSLS_MinFrames     3         /* 至少接进这么多帧才允许自动收尾（否则只等手动完成/超时） */
 #define JBSLS_MoveDiff      0.8       /* 帧差超过它算"在动" */
 #define JBSLS_CandidateGap  0.14      /* 最多约 7 帧/秒进拼接 */
 #define JBSLS_MaxSeconds    45.0
@@ -109,12 +109,16 @@ static double JBSLSMAD(const uint8_t *prev, const uint8_t *cur, NSInteger w, NSI
     return n ? (double)sum / (double)n : 1e9;
 }
 
+/* 单帧允许的最大位移比例（相对一屏）。快速韩动时连续拒帧会把它临时放大，
+ * 否则 anchor 不动、位移越滚越大，永远是"对不上"，长图就停在几帧。 */
+static double gJBSLSMaxRatio = 0.42;
+
 /* 粗分辨率：从 0 向两侧按步长扫一遍，先定大致位置 */
 static double JBSLSEstimateCoarse(JBSLSGray p, JBSLSGray c, double *outMad) {
     if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
     NSInteger w = p.w, h = p.h;
     NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.18));
-    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.82));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * gJBSLSMaxRatio));
     const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
     double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
     double bestMad = mad0;
@@ -135,7 +139,7 @@ static double JBSLSRefine(JBSLSGray p, JBSLSGray c, double guess, NSInteger band
     if (!p.px || !c.px || p.w != c.w || p.h != c.h) return 0;
     NSInteger w = p.w, h = p.h;
     NSInteger minOverlap = MAX(10, (NSInteger)(h * 0.18));
-    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * 0.82));
+    NSInteger maxDy = MIN(h - minOverlap, (NSInteger)(h * gJBSLSMaxRatio));
     const uint8_t *pp = p.px.bytes, *cp = c.px.bytes;
     double mad0 = JBSLSMAD(pp, cp, w, h, 0, 1e9);
     NSInteger lo = MAX(-maxDy, (NSInteger)lround(guess) - band);
@@ -546,7 +550,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     /* 横幅留在状态栏那一格里：拼接时每帧顶部 59pt 整块裁掉，
      * 所以它不会进长图，但用户能一直看到进度、随时点「完成」。 */
     self.countLabel.text = @"●";
-    self.tipLabel.text = @"用手指一直往上滑页面\n停手 4 秒自动出图，或点「完成」";
+    self.tipLabel.text = @"用手指一直往上滑页面\n停手 8 秒自动出图，点「完成」立刻出图";
     JBSHapticImpact(1);
 
     __weak typeof(self) weakSelf = self;
@@ -584,7 +588,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (self.finishing || !self.capturing) return;
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
     if (!self.polling && self.frames == 0 && now - self.beganAt > 1.8) {
-        JBSQuickLog(@"长截图：录屏 1.8 秒没来帧，改用逐帧抓屏");
+        JBSQuickLog(@"长截图：取图通道就绪（SpringBoard 里始终走抓屏，与录屏无关，不是失败）");
         [self startPollingFallback];
         return;
     }
@@ -631,6 +635,9 @@ static JBSLongShotSession *gJBSLongShot = nil;
         return;
     }
 
+    /* 连续拒帧说明手滑得比搜索范围快：临时放大单帧上限，追上为止 */
+    gJBSLSMaxRatio = MIN(0.82, 0.42 + self.mismatchRun * 0.10);
+
     JBSLSGray fp = {self.anchorFineW, self.anchorFineH, self.anchorFine};
     JBSLSGray cp = {self.anchorCoarseW, self.anchorCoarseH, self.anchorCoarse};
 
@@ -656,10 +663,14 @@ static JBSLongShotSession *gJBSLongShot = nil;
     if (dyFine > 3.0) {
         double scale = (double)CGImageGetHeight(cg) / (double)fineC.h;
         NSInteger newRows = (NSInteger)lround(dyFine * scale);
-        /* mad 是细图上的平均绝对差：匹配可信时一般 <5，>8 说明这一帧跟上一帧
-         * 根本对不上（滑太快、页面重绘、或者卡在两张不同页面之间），
-         * 宁可丢这一帧，也不要把一段重复内容接进长图。 */
-        if (mad > 12.0) {
+        /* mad 是细图上的平均绝对差：匹配可信时一般 <5。
+         * 之前卡 12 太严——真机 09:40 那次 dy=112.5 mad=17.0、dy=81 mad=13.8
+         * 都是真实滑动却被拒，最后只接 2 帧。改成两档：
+         *   mad<=14 直接收；14<mad<=26 只收"位移不大"的帧（防止整屏错配）；
+         *   mad>26 基本就是换了画面，丢掉。 */
+        double rowsCap = (double)CGImageGetHeight(cg) * 0.35;
+        BOOL madOk = (mad <= 14.0) || (mad <= 26.0 && (double)newRows <= rowsCap);
+        if (!madOk || (double)newRows > (double)CGImageGetHeight(cg) * gJBSLSMaxRatio) {
             self.mismatchRun += 1;
             JBSQuickLog(@"长截图：跳过这帧 dy=%.1f mad=%.2f（对不上，连续 %ld 帧）",
                         dyFine, mad, (long)self.mismatchRun);
@@ -677,16 +688,27 @@ static JBSLongShotSession *gJBSLongShot = nil;
                         (self.lastAcceptedAt > 0 ? (now - self.lastAcceptedAt) * 1000.0 : 0));
             self.lastAcceptedAt = now;
             [self appendImage:cg newSrcRows:newRows fullFrame:NO];
+            NSInteger gotFrames = self.frames;
+            NSInteger gotPx = self.written;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!self.gaveUp && gotFrames > 1)
+                    self.tipLabel.text = [NSString stringWithFormat:
+                        @"已接 %ld 段 · 高度 %ld px\n继续滑，停手 8 秒自动出图", (long)gotFrames, (long)gotPx];
+            });
         }
     }
 
-    /* 当前帧成为下一帧的锚点 */
-    self.anchorFine = fineC.px;
-    self.anchorFineW = fineC.w;
-    self.anchorFineH = fineC.h;
-    self.anchorCoarse = coarseC.px;
-    self.anchorCoarseW = coarseC.w;
-    self.anchorCoarseH = coarseC.h;
+    /* 当前帧成为下一帧的锚点，但被拒的帧不当锚点：
+     * 拒了就说明这帧跟上一帧对不上，若还把它当锚点，被丢掉的那一段内容
+     * 就永远补不回来了（真机表现就是"接到一半后面整段没了"）。 */
+    if (self.mismatchRun == 0) {
+        self.anchorFine = fineC.px;
+        self.anchorFineW = fineC.w;
+        self.anchorFineH = fineC.h;
+        self.anchorCoarse = coarseC.px;
+        self.anchorCoarseW = coarseC.w;
+        self.anchorCoarseH = coarseC.h;
+    }
 
     if (self.stillSince > 0 && self.frames >= JBSLS_MinFrames &&
         now - self.stillSince >= JBSLS_StillSeconds) {
@@ -780,7 +802,7 @@ static JBSLongShotSession *gJBSLongShot = nil;
                                                     selector:@selector(pollScreen)
                                                     userInfo:nil
                                                      repeats:YES];
-    self.tipLabel.text = @"用手指一直往上滑页面\n停手 4 秒自动出图，或点「完成」";
+    self.tipLabel.text = @"用手指一直往上滑页面\n停手 8 秒自动出图，点「完成」立刻出图";
     JBSQuickLog(@"长截图：已切到抓屏模式（0.1 秒一帧）");
 }
 
