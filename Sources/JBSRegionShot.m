@@ -20,6 +20,9 @@
 #import <dlfcn.h>
 #import <QuartzCore/QuartzCore.h>
 #import <Vision/Vision.h>
+#include <spawn.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #import <IOSurface/IOSurfaceRef.h>
 
 #pragma mark - 取图
