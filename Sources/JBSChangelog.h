@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.88"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.89"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -155,6 +155,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.88", @"n": @[@"更新赞助说明：2026-12-25 起定价五块，已购买的不会涨价，后续照常更新维护",
                                   @"软件源详情页同步补上新功能说明（自定义槽位五个、长按浮成悬浮小窗）",
                                   @"功能与设置项与 1.3.87 完全一致，只是介绍与文案更新"]},
+        @{@"v": @"1.3.89", @"n": @[@"修「轻扫呼出后点了没反应／面板一闪就没」：环刚弹出 0.28 秒内点空白不再算取消",
+                                  @"环展开期间短柄不再抢触摸，不会出现「收环→又被同一根手指轻扫呼出」的连环闪",
+                                  @"气泡命中容差从 6pt 放到 14pt，另外 46pt 内取最近的一行兜底，点在两行缝里也能选中",
+                                  @"修「开着录屏时手柄断触、不灵敏」：录制状态改成缓存读，不再每次同步询问系统录屏服务把主线程拖住"]},
     ];
 }
 

@@ -64,6 +64,11 @@ static void JBLogLine(NSString *fmt, ...) {
 @property (nonatomic, assign) BOOL camWanted;
 @property (nonatomic, copy, readwrite, nullable) NSError *lastError;
 @property (nonatomic, copy, nullable) void (^captureHandler)(CMSampleBufferRef, RPSampleBufferType, BOOL *);
+/* 录制状态缓存。isRecording 是同步问 replayd 的调用，录制中 replayd 正忙着
+ * 编码，这一问能把主线程卡几十毫秒 —— 环展开/刷新状态时读它，手感就是
+ * "点了半天没反应"。状态变更有 delegate 回调，起停也都有回调，够用来刷新。 */
+@property (nonatomic, assign) BOOL recKnown;
+@property (nonatomic, assign) BOOL recCached;
 @end
 
 @implementation JBScreenRecorder
@@ -144,7 +149,7 @@ static void JBLogLine(NSString *fmt, ...) {
 
 #pragma mark - 状态
 
-- (BOOL)isRecording {
+- (BOOL)_probeIsRecording {
     __block BOOL r = NO;
     void (^probe)(void) = ^{
         SEL sel = sel_registerName("isRecording");
@@ -154,6 +159,21 @@ static void JBLogLine(NSString *fmt, ...) {
     };
     if ([NSThread isMainThread]) probe(); else dispatch_sync(dispatch_get_main_queue(), probe);
     return r;
+}
+
+- (BOOL)isRecording {
+    /* 有缓存就用缓存，只在第一次或状态回调没来时探一次。
+     * 录制中探一次要等 replayd 回话，主线程被拖住，短柄/环的手势就丢。 */
+    if (self.recKnown) return self.recCached;
+    BOOL r = [self _probeIsRecording];
+    self.recCached = r;
+    self.recKnown = YES;
+    return r;
+}
+
+- (void)_setRecordingCache:(BOOL)on {
+    self.recCached = on;
+    self.recKnown = YES;
 }
 
 - (BOOL)microphoneEnabled { return self.micWanted; }
@@ -213,6 +233,7 @@ static void JBLogLine(NSString *fmt, ...) {
             if (error) {
                 JBLog(@"开始系统录屏失败: %@", error.localizedDescription);
             } else {
+                [self2 _setRecordingCache:YES];
                 JBLog(@"系统录屏已开始 mic=%d", microphone);
                 // 控制中心那条路是：recorder 启动成功后由 RPControlCenterClient
                 // 通知 angel 画红条/起倒计时。我们复刻同一套：
@@ -252,6 +273,7 @@ static void JBLogLine(NSString *fmt, ...) {
         __strong typeof(weakSelf) self2 = weakSelf;
         dispatch_async(dispatch_get_main_queue(), ^{
             self2.lastError = error;
+            if (!error) [self2 _setRecordingCache:NO];
             JBLog(@"系统录屏已停止 err=%@", error.localizedDescription);
             // 与 CC 一致：先让 angel 收红条，再发 stopRecordingCalled
             if ([JBAngel shared].connected) {
@@ -278,6 +300,7 @@ static void JBLogLine(NSString *fmt, ...) {
         __strong typeof(weakSelf) s = weakSelf;
         dispatch_async(dispatch_get_main_queue(), ^{
             s.lastError = error;
+            if (!error) [s _setRecordingCache:YES];
             JBLog(@"startRecording 完成 err=%@", error.localizedDescription);
             if (handler) handler(error);
         });
@@ -296,6 +319,7 @@ static void JBLogLine(NSString *fmt, ...) {
         __strong typeof(weakSelf) s = weakSelf;
         dispatch_async(dispatch_get_main_queue(), ^{
             s.lastError = error;
+            if (!error) [s _setRecordingCache:NO];
             JBLog(@"stopRecording 完成 vc=%@ err=%@", vc, error.localizedDescription);
             if (handler) handler(nil, error);
         });
@@ -332,7 +356,7 @@ static void JBLogLine(NSString *fmt, ...) {
         },
         ^(NSError *error) {
             if (error) JBLog(@"startCapture 失败: %@", error);
-            else JBLog(@"采集已开始");
+            else { [weakSelf _setRecordingCache:YES]; JBLog(@"采集已开始"); }
         });
 }
 
@@ -373,7 +397,10 @@ static void JBLogLine(NSString *fmt, ...) {
 #pragma mark - JBRPrivateDelegate
 
 - (void)screenRecorderDidUpdateState:(RPScreenRecorder *)recorder {
-    JBLog(@"状态变更 recording=%d", [self isRecording]);
+    /* 状态刚变，这一次探是值的（之后都读缓存） */
+    self.recCached = [self _probeIsRecording];
+    self.recKnown = YES;
+    JBLog(@"状态变更 recording=%d", self.recCached);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"JiboRecordStateChanged" object:nil];
 }
 

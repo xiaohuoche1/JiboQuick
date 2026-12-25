@@ -1197,6 +1197,10 @@ static BOOL JBSDeviceLocked(void) {
     }];
     /* 展开即读一次系统状态：手电开着、已静音、正在录屏那几行会亮起来 */
     [ring refreshActiveStates];
+    /* 环开着的时候短柄不再收触摸：轻扫呼出时手指还在屏上，短柄的 pan/tap
+     * 会继续跟着这根手指跑，日志里就是"命中空白 → 收环 → 又轻扫呼出"连环闪。
+     * 收起时在 dismissRingCompletion 里恢复。 */
+    self.hotView.userInteractionEnabled = NO;
     JBSHapticImpact(0);
     JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
                 (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");
@@ -1207,6 +1211,8 @@ static BOOL JBSDeviceLocked(void) {
 }
 
 - (void)dismissRingCompletion:(void (^)(void))completion {
+    /* 短柄在展开期间是关着的，收起必须无条件恢复，否则短柄永久点不动 */
+    self.hotView.userInteractionEnabled = YES;
     JBSRingView *ring = self.ring;
     UIWindow *w = self.ringWindow;
     self.ring = nil;

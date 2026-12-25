@@ -649,7 +649,11 @@ static void JBSBuildPlateTexture(UIView *plate) {
 @end
 
 
-@implementation JBSRingView
+@implementation JBSRingView {
+    /* 完全展开的时刻（CACurrentMediaTime）。轻扫呼出时手指还按在屏上，
+     * 抬手那一下会被当成"点空白"，用它做 0.28s 宽限。 */
+    NSTimeInterval _revealAt;
+}
 
 /* NS_UNAVAILABLE 只是"对外不可用"，实现仍然必须给出 ——
  * 否则 -Wincomplete-implementation 会在 -Werror 下把构建打掉。
@@ -1117,6 +1121,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
             return;
         }
         self.didReveal = YES;
+        _revealAt = CACurrentMediaTime();
         CGFloat dir = self.edgeRight ? 1.0 : -1.0;
 
         self.dim.alpha = 0.0;
@@ -1202,7 +1207,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
     for (JBSRingItemView *iv in self.itemViews) {
         /* 命中区按气泡本身算，但往外放 6pt —— 手指不会正好点在圆心，
          * 而且标题在气泡下面，点标题也该算选中。 */
-        CGRect bubble = CGRectInset(iv.bubble.frame, -6, -6);
+        CGRect bubble = CGRectInset(iv.bubble.frame, -14, -14);
         bubble = [iv convertRect:bubble toView:self];
         CGRect withTitle = CGRectUnion(bubble, [iv convertRect:iv.titleLabel.frame toView:self]);
         if (!CGRectContainsPoint(withTitle, point)) continue;
@@ -1210,6 +1215,15 @@ static void JBSBuildPlateTexture(UIView *plate) {
         CGFloat dx = point.x - c.x, dy = point.y - c.y;
         CGFloat d = sqrt(dx * dx + dy * dy);
         if (d < bestDist) { bestDist = d; best = iv; }
+    }
+    if (best) return best;
+    /* 兜底：手指落在两行之间的缝里、或气泡边缘外一点点，取 46pt 内最近的那个。
+     * 以前这里直接返回 nil，表现是"明明看着点上了，面板却整个收掉"。 */
+    for (JBSRingItemView *iv in self.itemViews) {
+        CGPoint c = iv.center;
+        CGFloat dx = point.x - c.x, dy = point.y - c.y;
+        CGFloat d = sqrt(dx * dx + dy * dy);
+        if (d <= 46.0 && d < bestDist) { bestDist = d; best = iv; }
     }
     return best;
 }
@@ -1255,6 +1269,13 @@ static void JBSBuildPlateTexture(UIView *plate) {
     JBSQuickLog(@"环：点击 (%.0f,%.0f) 命中=%@", p.x, p.y,
                 hit ? ((JBSRingItemView *)hit).action.identifier : @"空白");
     if (!hit) {
+        /* 刚弹出来那一瞬间的抬手不算"取消"：轻扫呼出时手指还按在屏幕上，
+         * 抬手就会被当成点空白，面板一闪就没（真机日志里连着出现"命中=空白 →
+         * 立刻又轻扫呼出"）。给 0.28s 宽限，之后点空白才当取消。 */
+        if (_revealAt > 0 && CACurrentMediaTime() - _revealAt < 0.28) {
+            JBSQuickLog(@"环：展开宽限内点空白，忽略");
+            return;
+        }
         /* 点空白 = 取消。这个反馈很重要：用户点歪了要知道是"关掉了"。 */
         if (self.onCancel) self.onCancel();
         return;
