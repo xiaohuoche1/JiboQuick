@@ -35,13 +35,32 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBScreenRecorder.m \
                   Sources/JBAngel.m \
                   Sources/JBSNotice.m \
-                  Sources/JBSSplitBridge.m
+                  Sources/JBSSplitBridge.m \
+                  Sources/split/Globals.m \
+                  Sources/split/GraceSplit01.m \
+                  Sources/split/GraceSplit02.m \
+                  Sources/split/GraceSplit03.m \
+                  Sources/split/GraceSplit04.m \
+                  Sources/split/GraceSplit05.m \
+                  Sources/split/GraceSplit06.m \
+                  Sources/split/GraceSplit07.m \
+                  Sources/split/GraceSplit08.m \
+                  Sources/split/GraceSplit09.m \
+                  Sources/split/GraceSplit10.m \
+                  Sources/split/GraceSplit11.m \
+                  Sources/split/GraceSplit12.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
-JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface
+JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface CoreImage
 JiboQuick_LIBRARIES = sqlite3 z
-JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions -ISources/ls \
+JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions -ISources/ls -ISources/split \
                    -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
+                   -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function \
+                   -Wno-error=sign-compare -Wno-sign-compare \
+                   -Wno-unused-but-set-global -Wno-arc-retain-cycles -Wno-error=arc-performSelector-leaks \
+                   -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration \
+                   -Wno-error=deprecated-declarations -Wno-error=nontrivial-memaccess \
+                   -Wno-error=unused-result -Wno-error=unknown-warning-option -Wno-unknown-warning-option \
                   
 JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 

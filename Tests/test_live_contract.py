@@ -247,19 +247,18 @@ def _ball_hot_band():
           'hitTest must measure distance in screen space')
 
 def _split_bridge():
-    """自定义槽位的长按小窗走季伯分屏的符号，不搬代码。
-    三条底线：不 dlopen 出 constructor（必须 RTLD_NOLOAD）、找不到符号安静回退、
-    分屏未加载时不能弹窗（桌面弹窗会被短柄窗口吃掉点击）。"""
+    """悬浮小窗：内建引擎 + 外部分屏优先。
+    底线：内建引擎随包编译、统一 jqs 前缀（与季伯分屏同进程不撞类名）、
+    没有 constructor/+load（不能一注入就动 scene）、外部分屏必须 RTLD_NOLOAD、桌面不弹窗。"""
     b = SRC / 'JBSSplitBridge.m'
     check(b.exists(), 'JBSSplitBridge.m must exist')
     if not b.exists():
         return
     src = b.read_text()
-    check('dlsym' in src and 'gsOpenFloatWindow' in src,
-          'bridge must resolve gsOpenFloatWindow by dlsym')
-    check('RTLD_NOLOAD' in src,
-          'bridge must open the split dylib with RTLD_NOLOAD (re-running its constructor '
-          'would re-init the split state machine inside SpringBoard)')
+    check('jqsOpenFloatWindow' in src and 'GraceSplit.h' in src,
+          'bridge must call the bundled engine (jqsOpenFloatWindow) so it works without JiboSplit installed')
+    check('gsOpenFloatWindow' in src and 'RTLD_NOLOAD' in src,
+          'bridge must still prefer an installed JiboSplit via dlsym RTLD_NOLOAD')
     check('UIAlertController' not in src and 'JBSAlert' not in src,
           'bridge must not show dialogs in SpringBoard; fall back to full screen instead')
     c = (SRC / 'JBSQuickController.m').read_text()
@@ -267,6 +266,25 @@ def _split_bridge():
           'long-press handler must route custom slots to the floating window')
     check('SlotLongPressFloat' in c,
           'long-press floating window must obey the SlotLongPressFloat switch')
+    check('JBSSplitCloseFloat' in c,
+          'long-pressing an already floating slot must close it (toggle)')
+
+    split = SRC / 'split'
+    check(split.is_dir(), 'Sources/split must exist (bundled float engine)')
+    if split.is_dir():
+        names = sorted(p.name for p in split.glob('*.m'))
+        check(len(names) >= 13, 'bundled engine must ship all grace sources: %s' % names)
+        raw = ''.join(p.read_text(errors='ignore') for p in split.glob('*.m'))
+        raw += (split / 'GraceSplit.h').read_text(errors='ignore')
+        check('__attribute__((constructor' not in raw,
+              'bundled engine must not self-install at load time (no constructor)')
+        check('+ (void)load' not in raw and '+ (void) initialize' not in raw,
+              'bundled engine must not swizzle from +load')
+        import re as _re
+        bad = _re.findall(r'\b_G[0-9a-fA-F]{8}\b', raw)
+        check(not bad, 'bundled engine classes must be renamed off _G* to avoid clashing with JiboSplit: %s' % bad[:3])
+        bad2 = _re.findall(r'^void gsOpenFloatWindow', raw, _re.M)
+        check(not bad2, 'bundled engine entry must be renamed (jqs*) so both tweaks can coexist')
 
 if __name__ == '__main__':
     sys.exit(main())

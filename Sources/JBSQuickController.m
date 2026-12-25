@@ -1128,14 +1128,14 @@ static BOOL JBSDeviceLocked(void) {
             JBSQuickLog(@"环：长按 %@ -> 悬浮小窗 %@", a.identifier, bid.length ? bid : @"(无 bundle id)");
             if (bid.length) {
                 [s dismissRingCompletion:^{
-                    if (JBSSplitOpenFloat(bid, a.title)) return;
-                    JBSQuickLog(@"环：分屏不可用，长按改全屏打开 %@", bid);
-                    if (!a.handler) return;
-                    a.handler();
-                    if (!JBSSplitAvailable()) {
-                        JBSHapticNotify(NO);
-                        JBSQuickLog(@"环：建议装季伯分屏才能用小窗");
+                    /* 已经浮着同一个 App：再长按就是关掉它，跟系统小窗的习惯一致 */
+                    if (JBSSplitHasFloat(bid)) {
+                        JBSSplitCloseFloat(bid);
+                        return;
                     }
+                    if (JBSSplitOpenFloat(bid, a.title)) return;
+                    JBSQuickLog(@"环：小窗打不开，长按改全屏打开 %@", bid);
+                    if (a.handler) a.handler();
                 }];
                 return;
             }

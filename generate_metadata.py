@@ -167,9 +167,9 @@ ROOT_ITEMS = [
                    '名称留空就显示「自定义一」到「自定义五」。'
                    '上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），'
                    '点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。'
-                   '装了季伯分屏的话，槽位还能两段式：点一下全屏打开，长按浮成小窗。'
-                   '没装分屏时长按还是全屏打开，不会报错。'},
-    b({'label': '长按槽位用悬浮小窗（需装季伯分屏）', 'key': 'SlotLongPressFloat', 'default': True}),
+                   '槽位还能两段式：点一下全屏打开，长按浮成小窗（小窗直接浮在桌面上，再长按同一个槽位就关掉）。'
+                   '小窗引擎是本插件自带的，不需要装别的插件；如果同时装了季伯分屏，会优先用它的那一套。'},
+    b({'label': '长按槽位用悬浮小窗（再长按关闭）', 'key': 'SlotLongPressFloat', 'default': True}),
     b({'label': '面板展开时预启动（更快）', 'key': 'PrewarmCustom', 'default': True}),
     b({'label': '启用自定义槽一', 'key': 'ActionCustom1', 'default': False}),
     {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',

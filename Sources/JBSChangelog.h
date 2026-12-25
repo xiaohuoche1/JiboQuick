@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.86"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.87"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -148,6 +148,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.86", @"n": @[@"自定义槽位两段式：点一下全屏打开，长按交给季伯分屏浮成悬浮小窗（不搬分屏代码，直接调它已验证的入口）",
                                   @"没装季伯分屏、或槽位填的是 URL 链接时，长按自动还是全屏打开，不报错不弹框",
                                   @"设置 → 自定义槽位里多一个「长按槽位用悬浮小窗」开关，默认开，不想要可以关掉"]},
+        @{@"v": @"1.3.87", @"n": @[@"悬浮小窗内建：不再需要装季伯分屏，长按自定义槽位就能把 App 浮到桌面上",
+                                  @"小窗可拖动、可拖角缩放、左上角 ✕ 关闭；再长按同一个槽位也会关掉它",
+                                  @"同时装了季伯分屏时优先走它的实现（避免两套 scene 钩子抢同一个方法），没装就用自带的",
+                                  @"槽位填 URL 链接的没有 bundle id，长按仍按老行为走"]},
     ];
 }
 

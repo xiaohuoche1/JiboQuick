@@ -5,17 +5,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/* 季伯分屏（com.jiboteng.split）的悬浮小窗，不搬它那一万六千行代码，
- * 直接在同一个 SpringBoard 进程里按符号调它已经有验证的入口：
- *   void gsOpenFloatWindow(CGPoint spot, NSString *bundleId, void (^done)(NSString *error));
- * 两个插件同时只装一个时也能用：找不到符号就返回 NO，让调用方回退全屏打开。 */
+/* 悬浮小窗。两套实现，按可用性挑一套，同一时刻只会有一套装钩子：
+ *   1) 装了季伯分屏（com.jiboteng.split）→ 直接调它的 gsOpenFloatWindow，
+ *      避免两个 dylib 抢同一个 scene settings 的 IMP；
+ *   2) 没装 → 用本插件内建的引擎（Sources/split/，从季伯分屏移植过来，
+ *      符号统一加了 jqs 前缀，与分屏同时存在也不会撞类名）。
+ * 两边都失败才回退全屏打开。 */
 
-/* 分屏是否在本进程里加载好（符号能找到）。 */
 BOOL JBSSplitAvailable(void);
-
-/* 把某个 App 以悬浮小窗浮起来。返回 NO 表示分屏没装/没加载/参数不合法，
- * 调用方应当回退到原来的全屏打开，不要当成错误弹窗。 */
 BOOL JBSSplitOpenFloat(NSString *bundleId, NSString *_Nullable title);
+/* 这个 bundle 的小窗是否开着 */
+BOOL JBSSplitHasFloat(NSString *bundleId);
+/* 关掉这个 bundle 的小窗（没有就返回 NO） */
+BOOL JBSSplitCloseFloat(NSString *bundleId);
 
 NS_ASSUME_NONNULL_END
 
