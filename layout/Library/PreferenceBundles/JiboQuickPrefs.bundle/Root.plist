@@ -40,7 +40,7 @@
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>呼出样式（短柄 / 悬浮球）</string>
+			<string>呼出样式（短柄 / 球 / 胶囊 / 圆点 / 箭头 / 幽灵）</string>
 			<key>action</key>
 			<string>pickHandleStyle</string>
 		</dict>
@@ -63,6 +63,48 @@
 			<integer>2</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.quick</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>有未读通知时短柄呼吸</string>
+			<key>key</key>
+			<string>NotifyBreathe</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>面板里显示通知入口</string>
+			<key>key</key>
+			<string>NotifyRow</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>联动季伯边框跑马灯</string>
+			<key>key</key>
+			<string>MarqueeLink</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
 			<key>label</key>

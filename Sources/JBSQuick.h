@@ -24,6 +24,9 @@ void JBSHapticNotify(BOOL ok);
 NSString *JBSFrontBundleId(void);
 /* bundle id 对应的 App 显示名，查不到返回 nil */
 NSString *JBSAppDisplayName(NSString *bundleId);
+
+/* 季伯边框跑马灯联动：环展开亮一圈，收起熄灭（没装跑马灯时是空操作） */
+void JBSMarqueePulse(BOOL on);
 BOOL JBSQuickPrefBool(NSString *key, BOOL fallback);
 NSInteger JBSQuickPrefInt(NSString *key, NSInteger fallback);
 NSString * _Nullable JBSQuickPrefString(NSString *key, NSString * _Nullable fallback);

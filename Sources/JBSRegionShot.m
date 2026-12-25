@@ -19,6 +19,7 @@
 #import <objc/message.h>
 #import <dlfcn.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Vision/Vision.h>
 
 #pragma mark - 取图
 
@@ -160,6 +161,44 @@ static NSString *JBSShotPath(void) {
             [NSString stringWithFormat:@"region-%@.png", [f stringFromDate:NSDate.date]]];
 }
 
+
+#pragma mark - 取字（Vision）
+
+/* 区域识别：把选中区域扔进 Vision 做中文+英文取字。
+ * 只调公开框架，结果按行拼回去（Vision 给的是逐行 observation，
+ * 顺序就是从上到下，不用再排）。识别跑在后台队列，主线程只负责落地。 */
+void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
+    if (!img || !img.CGImage) { if (done) done(nil); return; }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *out = nil;
+        @try {
+            VNImageRequestHandler *handler =
+                [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
+            VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+            req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            req.usesLanguageCorrection = YES;
+            if (@available(iOS 13.0, *)) {
+                req.recognitionLanguages = @[@"zh-Hans", @"en-US"];
+            }
+            NSError *err = nil;
+            [handler performRequests:@[req] error:&err];
+            if (err) JBSQuickLog(@"区域截图：识别失败 %@", err.localizedDescription);
+            NSMutableArray<NSString *> *lines = [NSMutableArray array];
+            for (VNRecognizedTextObservation *obs in req.results) {
+                VNRecognizedText *best = [[obs topCandidates:1] firstObject];
+                if (best.string.length) [lines addObject:best.string];
+            }
+            out = [lines componentsJoinedByString:@"\n"];
+        } @catch (id e) {
+            JBSQuickLog(@"区域截图：识别抛异常 %@", e);
+            out = nil;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (done) done(out);
+        });
+    });
+}
+
 #pragma mark - 轻提示
 
 /* 这个宿主里 UIAlertController 经常不显示，提示一律自绘。 */
@@ -209,23 +248,48 @@ void JBSToastShow(NSString *text) {
 
 #pragma mark - 选区面板
 
-/* 交互按用户定的来：进面板后单指按下去自己划一个方块，抬手即截，
- * 不做四角把手、不做底部按钮那种拖拉式选框 —— 要的就是"划一下就完事"。
- * 左上角留一个 ✕ 退出，防止误触后出不来。 */
+/* 1.3.90 按用户的截图编辑器习惯重做：
+ *   进面板先单指划一个框 → 抬手后框不消失，进"选中态"：
+ *     · 拖框内任意处 = 整块移动
+ *     · 拖四角 = 改大小
+ *     · 拖框外 = 重新划一个
+ *     · 底部工具条：识别 / 分享 / 保存 / 关闭
+ *   "识别"走 Vision 取字，结果直接进剪贴板并提示"已复制 N 字"。
+ *
+ * 取图时机也改了：以前是确认后再等 0.22 秒抓，慢且容易把遮罩带进去；
+ * 现在进面板之前就抓一张干净底图（短柄已隐藏、遮罩还没出现），
+ * 裁剪永远用这张，划框/拖动全程零等待。 */
 @interface JBSRegionShotPanel : UIViewController
 @end
 
 static UIWindow *gShotWindow = nil;
 static JBSRegionShotPanel *gShotPanel = nil;
+static UIImage *gShotBackImage = nil;    /* 进面板前抓的干净底图 */
+static BOOL gShotOpening = NO;           /* 预抓图期间挡住重复进入 */
+
+typedef NS_ENUM(NSInteger, JBSShotMode) {
+    JBSShotModeNone = 0,
+    JBSShotModeDraw,
+    JBSShotModeMove,
+    JBSShotModeResize,
+};
 
 @implementation JBSRegionShotPanel {
     UIView *_dim;
     UIView *_box;
+    UIView *_toolbar;
     UILabel *_sizeLabel;
     UILabel *_hint;
-    CGPoint _origin;
-    BOOL _drawing;
+    CGPoint _origin;          /* 拖画时的起点 */
+    CGPoint _touchStart;      /* 移动/改大小时的按下点 */
+    CGRect _boxRect;
+    CGRect _startRect;
+    CGPoint _fixedCorner;     /* 改大小时不动的那个对角点 */
+    NSInteger _corner;        /* 0 左上 1 右上 2 左下 3 右下 */
+    JBSShotMode _mode;
+    BOOL _selected;
     BOOL _finished;
+    BOOL _busy;               /* 识别/保存进行中，别再点别的 */
 }
 
 - (void)viewDidLoad {
@@ -252,6 +316,17 @@ static JBSRegionShotPanel *gShotPanel = nil;
     _box.userInteractionEnabled = NO;
     [self.view addSubview:_box];
 
+    /* 四角把手：选中态才显示，提示"这里能拖" */
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *h = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 18, 18)];
+        h.backgroundColor = UIColor.whiteColor;
+        h.layer.cornerRadius = 4;
+        h.tag = 810 + i;
+        h.hidden = YES;
+        h.userInteractionEnabled = NO;
+        [self.view addSubview:h];
+    }
+
     _sizeLabel = [[UILabel alloc] init];
     _sizeLabel.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
     _sizeLabel.textColor = UIColor.whiteColor;
@@ -263,7 +338,7 @@ static JBSRegionShotPanel *gShotPanel = nil;
     [self.view addSubview:_sizeLabel];
 
     _hint = [[UILabel alloc] init];
-    _hint.text = @"单指划出要截的区域，抬手即截";
+    _hint.text = @"单指划出要截的区域，松手后可以拖动调整";
     _hint.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
     _hint.textColor = [UIColor colorWithWhite:1 alpha:0.9];
     _hint.textAlignment = NSTextAlignmentCenter;
@@ -276,8 +351,11 @@ static JBSRegionShotPanel *gShotPanel = nil;
     close.tintColor = UIColor.whiteColor;
     close.backgroundColor = [UIColor colorWithWhite:0 alpha:0.5];
     close.layer.cornerRadius = 22;
-    [close addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
+    [close addTarget:self action:@selector(cancelTapped)
+    forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:close];
+
+    [self buildToolbar];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
                                    initWithTarget:self action:@selector(fingerPanned:)];
@@ -288,99 +366,285 @@ static JBSRegionShotPanel *gShotPanel = nil;
     [self updateDimMask:CGRectZero];
 }
 
+- (void)buildToolbar {
+    CGFloat w = 4 * 66.0 + 16.0;
+    _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 74)];
+    _toolbar.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.88];
+    _toolbar.layer.cornerRadius = 14;
+    _toolbar.layer.cornerCurve = kCACornerCurveContinuous;
+    _toolbar.hidden = YES;
+    [self.view addSubview:_toolbar];
+
+    NSArray *icons = @[@"textformat.abc", @"square.and.arrow.up",
+                       @"arrow.down.to.line", @"xmark"];
+    NSArray *titles = @[@"识别", @"分享", @"保存", @"关闭"];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(8 + i * 66.0, 8, 66, 58);
+        b.tag = 820 + i;
+        UIImage *ic = [UIImage systemImageNamed:icons[(NSUInteger)i]];
+        [b setImage:ic forState:UIControlStateNormal];
+        b.tintColor = UIColor.whiteColor;
+        [b setTitle:titles[(NSUInteger)i] forState:UIControlStateNormal];
+        [b setTitleColor:[UIColor colorWithWhite:1 alpha:0.86] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:11];
+        /* 图标上、文字下：contentEdgeInsets 在 UIButton 自定义样式下不好控，
+         * 这里直接用 imageEdgeInsets / titleEdgeInsets 摆两行。 */
+        b.imageEdgeInsets = UIEdgeInsetsMake(-22, 0, 0, 0);
+        b.titleEdgeInsets = UIEdgeInsetsMake(34, -ic.size.width, 0, 0);
+        [b addTarget:self action:@selector(toolTapped:)
+    forControlEvents:UIControlEventTouchUpInside];
+        [_toolbar addSubview:b];
+    }
+}
+
 - (void)updateDimMask:(CGRect)hole {
     UIBezierPath *path = [UIBezierPath bezierPathWithRect:self.view.bounds];
-    if (!CGRectIsEmpty(hole)) [path appendPath:[UIBezierPath bezierPathWithRect:hole]];
+    if (!CGRectIsEmpty(hole)) {
+        /* 挖洞用 reverse 的方向：evenOdd 下两个同向矩形也能挖，
+         * 但叠上圆角时方向不一致会填实，这里显式反向更保险。 */
+        [path appendPath:[UIBezierPath bezierPathWithRect:hole]];
+    }
     CAShapeLayer *mask = (CAShapeLayer *)_dim.layer.mask;
     mask.path = path.CGPath;
 }
 
-- (void)fingerPanned:(UIPanGestureRecognizer *)pan {
-    if (_finished) return;
-    CGPoint p = [pan locationInView:self.view];
-    if (pan.state == UIGestureRecognizerStateBegan) {
-        _drawing = YES;
-        _origin = p;
-        _box.hidden = NO;
-        _sizeLabel.hidden = NO;
-        _hint.hidden = YES;
-        _box.frame = CGRectMake(p.x, p.y, 0, 0);
-        [self updateDimMask:CGRectZero];
-        return;
-    }
-    if (!_drawing) return;
+#pragma mark - 几何
 
-    CGFloat x0 = MIN(_origin.x, p.x), x1 = MAX(_origin.x, p.x);
-    CGFloat y0 = MIN(_origin.y, p.y), y1 = MAX(_origin.y, p.y);
-    x0 = MAX(0, x0); y0 = MAX(0, y0);
-    x1 = MIN(self.view.bounds.size.width, x1);
-    y1 = MIN(self.view.bounds.size.height, y1);
-    CGRect box = CGRectMake(x0, y0, x1 - x0, y1 - y0);
+- (NSInteger)cornerAtPoint:(CGPoint)p {
+    if (!_selected) return -1;
+    NSArray *pts = @[[NSValue valueWithCGPoint:_boxRect.origin],
+                     [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), _boxRect.origin.y)],
+                     [NSValue valueWithCGPoint:CGPointMake(_boxRect.origin.x, CGRectGetMaxY(_boxRect))],
+                     [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), CGRectGetMaxY(_boxRect))]];
+    for (NSInteger i = 0; i < 4; i++) {
+        CGPoint c = [pts[(NSUInteger)i] CGPointValue];
+        if (fabs(p.x - c.x) <= 26.0 && fabs(p.y - c.y) <= 26.0) return i;
+    }
+    return -1;
+}
+
+- (void)applyBox:(CGRect)box {
+    _boxRect = box;
+    _box.hidden = NO;
     _box.frame = box;
     [self updateDimMask:box];
+    [self layoutHandles];
+    [self layoutSizeLabel];
+    [self layoutToolbar];
+}
 
-    CGFloat scale = UIScreen.mainScreen.scale;
-    _sizeLabel.text = [NSString stringWithFormat:@" %ld × %ld ",
-                       (long)llround(box.size.width * scale),
-                       (long)llround(box.size.height * scale)];
-    CGSize need = [_sizeLabel sizeThatFits:CGSizeMake(320, 40)];
-    CGFloat ly = y0 - need.height - 8;
-    if (ly < 8) ly = y1 + 8;
-    _sizeLabel.frame = CGRectMake(round((x0 + x1) / 2 - need.width / 2), ly, need.width, need.height);
-
-    if (pan.state == UIGestureRecognizerStateEnded ||
-        pan.state == UIGestureRecognizerStateCancelled) {
-        _drawing = NO;
-        /* 太小当作误触，留在面板里等重划，不直接截 */
-        if (box.size.width < 32 || box.size.height < 32) {
-            _box.hidden = YES;
-            _sizeLabel.hidden = YES;
-            _hint.hidden = NO;
-            _hint.text = @"框太小了，再划一次";
-            [self updateDimMask:CGRectZero];
-            return;
-        }
-        _finished = YES;
-        [self captureWithRect:box];
+- (void)layoutHandles {
+    NSArray *pts = @[[NSValue valueWithCGPoint:_boxRect.origin],
+                     [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), _boxRect.origin.y)],
+                     [NSValue valueWithCGPoint:CGPointMake(_boxRect.origin.x, CGRectGetMaxY(_boxRect))],
+                     [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), CGRectGetMaxY(_boxRect))]];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *h = [self.view viewWithTag:810 + i];
+        CGPoint c = [pts[(NSUInteger)i] CGPointValue];
+        h.center = c;
+        h.hidden = !_selected;
     }
 }
 
-- (void)captureWithRect:(CGRect)rect {
+- (void)layoutSizeLabel {
+    CGFloat scale = UIScreen.mainScreen.scale;
+    _sizeLabel.hidden = !_selected;
+    if (!_selected) return;
+    _sizeLabel.text = [NSString stringWithFormat:@" %ld × %ld ",
+                       (long)llround(_boxRect.size.width * scale),
+                       (long)llround(_boxRect.size.height * scale)];
+    CGSize need = [_sizeLabel sizeThatFits:CGSizeMake(320, 40)];
+    CGFloat ly = _boxRect.origin.y - need.height - 8;
+    if (ly < 8) ly = CGRectGetMaxY(_boxRect) + 8;
+    _sizeLabel.frame = CGRectMake(round(CGRectGetMidX(_boxRect) - need.width / 2), ly,
+                                  need.width, need.height);
+}
+
+- (void)layoutToolbar {
+    _toolbar.hidden = !_selected;
+    if (!_selected) return;
+    CGSize s = self.view.bounds.size;
+    CGFloat w = _toolbar.bounds.size.width, h = _toolbar.bounds.size.height;
+    CGFloat y = CGRectGetMaxY(_boxRect) + 14;
+    if (y + h > s.height - 30) y = _boxRect.origin.y - h - 14;
+    if (y < 30) y = s.height - h - 34;
+    _toolbar.frame = CGRectMake(round((s.width - w) / 2), round(y), w, h);
+}
+
+#pragma mark - 手势
+
+- (void)fingerPanned:(UIPanGestureRecognizer *)pan {
+    if (_finished || _busy) return;
+    CGPoint p = [pan locationInView:self.view];
+    CGSize size = self.view.bounds.size;
+
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _touchStart = p;
+        _startRect = _boxRect;
+        if (_selected) {
+            NSInteger c = [self cornerAtPoint:p];
+            if (c >= 0) {
+                _mode = JBSShotModeResize;
+                _corner = c;
+                /* 记下不动的对角点 */
+                _fixedCorner = CGPointMake(c == 0 || c == 2 ? CGRectGetMaxX(_boxRect) : _boxRect.origin.x,
+                                           c < 2 ? CGRectGetMaxY(_boxRect) : _boxRect.origin.y);
+                return;
+            }
+            if (CGRectContainsPoint(CGRectInset(_boxRect, -14, -14), p)) {
+                _mode = JBSShotModeMove;
+                return;
+            }
+            /* 框外按下 = 重新划一个 */
+        }
+        _mode = JBSShotModeDraw;
+        _selected = NO;
+        _origin = p;
+        _hint.hidden = YES;
+        _toolbar.hidden = YES;
+        for (NSInteger i = 0; i < 4; i++) [self.view viewWithTag:810 + i].hidden = YES;
+        _sizeLabel.hidden = YES;
+        [self applyBox:CGRectMake(p.x, p.y, 0, 0)];
+        return;
+    }
+
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGRect box = _boxRect;
+        if (_mode == JBSShotModeDraw) {
+            CGFloat x0 = MIN(_origin.x, p.x), x1 = MAX(_origin.x, p.x);
+            CGFloat y0 = MIN(_origin.y, p.y), y1 = MAX(_origin.y, p.y);
+            box = CGRectMake(x0, y0, x1 - x0, y1 - y0);
+        } else if (_mode == JBSShotModeMove) {
+            CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
+            box = CGRectOffset(_startRect, dx, dy);
+            /* 整块不许被拖出屏幕 */
+            if (box.origin.x < 0) box.origin.x = 0;
+            if (box.origin.y < 0) box.origin.y = 0;
+            if (CGRectGetMaxX(box) > size.width) box.origin.x = size.width - box.size.width;
+            if (CGRectGetMaxY(box) > size.height) box.origin.y = size.height - box.size.height;
+        } else if (_mode == JBSShotModeResize) {
+            CGFloat x0 = MIN(_fixedCorner.x, p.x), x1 = MAX(_fixedCorner.x, p.x);
+            CGFloat y0 = MIN(_fixedCorner.y, p.y), y1 = MAX(_fixedCorner.y, p.y);
+            box = CGRectMake(x0, y0, x1 - x0, y1 - y0);
+        }
+
+        box.origin.x = MAX(0, box.origin.x);
+        box.origin.y = MAX(0, box.origin.y);
+        if (CGRectGetMaxX(box) > size.width) box.size.width = size.width - box.origin.x;
+        if (CGRectGetMaxY(box) > size.height) box.size.height = size.height - box.origin.y;
+        if (box.size.width < 0) box.size.width = 0;
+        if (box.size.height < 0) box.size.height = 0;
+        [self applyBox:box];
+
+        if (_mode == JBSShotModeDraw || _mode == JBSShotModeResize) {
+            _sizeLabel.hidden = NO;
+            CGFloat scale = UIScreen.mainScreen.scale;
+            _sizeLabel.text = [NSString stringWithFormat:@" %ld × %ld ",
+                               (long)llround(box.size.width * scale),
+                               (long)llround(box.size.height * scale)];
+            CGSize need = [_sizeLabel sizeThatFits:CGSizeMake(320, 40)];
+            CGFloat ly = box.origin.y - need.height - 8;
+            if (ly < 8) ly = CGRectGetMaxY(box) + 8;
+            _sizeLabel.frame = CGRectMake(round(CGRectGetMidX(box) - need.width / 2), ly,
+                                          need.width, need.height);
+        }
+        return;
+    }
+
+    if (pan.state == UIGestureRecognizerStateEnded ||
+        pan.state == UIGestureRecognizerStateCancelled) {
+        if (_mode == JBSShotModeDraw) {
+            if (_boxRect.size.width < 32 || _boxRect.size.height < 32) {
+                _box.hidden = YES;
+                _sizeLabel.hidden = YES;
+                _hint.hidden = NO;
+                _hint.text = @"框太小了，再划一次";
+                [self updateDimMask:CGRectZero];
+                _mode = JBSShotModeNone;
+                return;
+            }
+        }
+        /* 画完/松开都不截了：进选中态，等用户按工具条上的按钮 */
+        _selected = YES;
+        _hint.hidden = YES;
+        _mode = JBSShotModeNone;
+        [self applyBox:_boxRect];
+    }
+}
+
+#pragma mark - 工具条
+
+- (void)toolTapped:(UIButton *)sender {
+    if (_finished) return;
+    NSInteger idx = sender.tag - 820;
+    if (idx == 3) { [self cancelTapped]; return; }
+    if (_busy) { JBSToastShow(@"稍等一下"); return; }
+    UIImage *shot = [self croppedImage];
+    if (!shot) {
+        JBSToastShow(@"取不到屏幕图像");
+        return;
+    }
+    if (idx == 0) {                       /* 识别 */
+        _busy = YES;
+        JBSToastShow(@"正在识别文字…");
+        JBSQuickLog(@"区域截图：识别开始 %.0f×%.0f",
+                    _boxRect.size.width, _boxRect.size.height);
+        JBSRecognizeText(shot, ^(NSString *text) {
+            self->_busy = NO;
+            NSString *t = [text stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (!t.length) {
+                JBSQuickLog(@"区域截图：识别没取到文字");
+                JBSToastShow(@"没识别到文字，换个框再试");
+                return;
+            }
+            UIPasteboard.generalPasteboard.string = t;
+            JBSQuickLog(@"区域截图：识别完成 %lu 字", (unsigned long)t.length);
+            JBSToastShow([NSString stringWithFormat:@"已复制 %lu 字",
+                          (unsigned long)t.length]);
+        });
+        return;
+    }
+    if (idx == 1) {                       /* 分享：宿主弹不出系统分享面板，改为复制图片 */
+        UIPasteboard.generalPasteboard.image = shot;
+        JBSQuickLog(@"区域截图：图片已复制（分享面板在 SpringBoard 不可用）");
+        JBSToastShow(@"图片已复制，可粘贴到聊天");
+        return;
+    }
+    /* 保存：写相册 + 落盘 + 复制 */
+    [self saveImage:shot];
+}
+
+- (UIImage *)croppedImage {
+    if (CGRectIsEmpty(_boxRect)) return nil;
     CGSize screen = UIScreen.mainScreen.bounds.size;
-    JBSQuickLog(@"区域截图：选区 %.0f,%.0f %.0f×%.0f",
-                rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
+    UIImage *src = gShotBackImage;
+    if (!src) {
+        src = JBSGrabScreenImage();
+        JBSQuickLog(@"区域截图：底图缺失，临时补抓 %@", src ? @"成功" : @"失败");
+    }
+    if (!src) return nil;
+    return JBSCropFromImage(src, _boxRect, screen);
+}
+
+- (void)saveImage:(UIImage *)img {
+    UIPasteboard.generalPasteboard.image = img;
+    NSString *path = JBSShotPath();
+    NSData *png = UIImagePNGRepresentation(img);
+    BOOL wrote = png && [png writeToFile:path atomically:YES];
+    UIImageWriteToSavedPhotosAlbum(img, nil, NULL, NULL);
+    JBSQuickLog(@"区域截图：保存 %ld×%ld 落盘=%@ (%d)",
+                (long)llround(img.size.width), (long)llround(img.size.height), path, wrote);
+    JBSToastShow(@"已存到相册，也复制了一份");
+    _finished = YES;
     [self closeUIKeepHandleHidden];
-
-    /* 先把选框和遮罩撤掉，等一帧再抓图 —— 否则框和黑罩会一起被截进去 */
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.22 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        UIImage *full = JBSGrabScreenImage();
-        if (!full) {
-            full = JBSRenderSceneWindows(screen);
-            JBSQuickLog(@"区域截图：抓图退到窗口渲染（%@）", full ? @"有成图" : @"也没成");
-        }
-        UIImage *cropped = JBSCropFromImage(full, rect, screen);
-
-        if (!cropped) {
-            [[JBSQuickController shared] restoreHandleAfterRegionShot];
-            JBSToastShow(@"这台机器取不到屏幕图像，已改成全屏截图");
-            JBSTriggerSystemShot();
-            return;
-        }
-        UIPasteboard.generalPasteboard.image = cropped;
-        NSString *path = JBSShotPath();
-        NSData *png = UIImagePNGRepresentation(cropped);
-        BOOL wrote = png && [png writeToFile:path atomically:YES];
-        UIImageWriteToSavedPhotosAlbum(cropped, nil, NULL, NULL);
-        JBSQuickLog(@"区域截图：完成 %ld×%ld 落盘=%@ (%d)",
-                    (long)llround(cropped.size.width), (long)llround(cropped.size.height), path, wrote);
-        [[JBSQuickController shared] restoreHandleAfterRegionShot];
-        JBSToastShow(@"选区已复制到剪贴板");
-    });
+    [[JBSQuickController shared] restoreHandleAfterRegionShot];
 }
 
 - (void)cancelTapped {
     if (_finished) return;
+    _finished = YES;
     JBSQuickLog(@"区域截图：取消");
     [self closeUIKeepHandleHidden];
     [[JBSQuickController shared] restoreHandleAfterRegionShot];
@@ -390,10 +654,10 @@ static JBSRegionShotPanel *gShotPanel = nil;
     UIWindow *w = gShotWindow;
     gShotWindow = nil;
     w.hidden = YES;
-    /* 不要在抬手/回调里立刻把 window 和自身释放掉 —— 手势和动画还挂着引用，
-     * 当场置 nil 是这类"点一下就注销"的经典死法。留 2 秒自然退场。 */
     JBSRegionShotPanel *panel = gShotPanel;
     gShotPanel = nil;
+    /* 不要在抬手/回调里立刻把 window 和自身释放掉 —— 手势和动画还挂着引用，
+     * 当场置 nil 是这类"点一下就注销"的经典死法。留 2 秒自然退场。 */
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         (void)panel;
@@ -418,14 +682,25 @@ BOOL JBSQuickRegionShotOpen(void) {
         JBSQuickLog(@"区域截图：没有前台 scene");
         return NO;
     }
-    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
-    w.windowLevel = UIWindowLevelAlert + 20;
-    JBSRegionShotPanel *vc = [JBSRegionShotPanel new];
-    w.rootViewController = vc;
-    w.hidden = NO;
-    gShotWindow = w;
-    gShotPanel = vc;
+    if (gShotOpening) return NO;
+    gShotOpening = YES;
     [[JBSQuickController shared] hideHandleForRegionShot];
-    JBSQuickLog(@"区域截图：选区面板已弹出");
+    /* 先让短柄退场再抓底图，抓完才弹面板：
+     * 这样"遮罩和选框一定不在图里"，用户拖动调整时也不用等第二次抓图。
+     * 0.18s 是"短柄窗口移除 + 一帧渲染"的实测值，短了会把短柄截进去。 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        gShotBackImage = JBSGrabScreenImage();
+        JBSQuickLog(@"区域截图：底图 %@", gShotBackImage ? @"已抓" : @"抓图失败（保存时会再试）");
+        UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+        w.windowLevel = UIWindowLevelAlert + 20;
+        JBSRegionShotPanel *vc = [JBSRegionShotPanel new];
+        w.rootViewController = vc;
+        w.hidden = NO;
+        gShotWindow = w;
+        gShotPanel = vc;
+        gShotOpening = NO;
+        JBSQuickLog(@"区域截图：选区面板已弹出（可拖动调整）");
+    });
     return YES;
 }

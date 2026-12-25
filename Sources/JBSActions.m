@@ -14,6 +14,7 @@ void JBSToastShow(NSString *text);
 #include <unistd.h>
 #include <signal.h>
 #import "JBSQuick.h"
+#import "JBSNotifyWatch.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
@@ -1919,6 +1920,27 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
             out = sorted;
             JBSQuickLog(@"动作顺序：按自定义排序 %lu 项", (unsigned long)sorted.count);
         }
+    }
+
+    /* 未读通知入口（1.3.90）：有未读才出现，固定排第一行。
+     * 故意插在排序之后 —— 它是随状态出现/消失的行，混进 ActionOrder 会被
+     * 排到最底下，用户呼出面板第一眼反而看不到。 */
+    NSInteger unread = JBSNotifyUnreadCount();
+    if (unread > 0 && JBSQuickPrefBool(@"NotifyBreathe", YES) &&
+        JBSQuickPrefBool(@"NotifyRow", YES)) {
+        NSString *recent = JBSNotifyMostRecentBundleId();
+        NSString *app = recent.length ? (JBSAppDisplayName(recent) ?: recent) : nil;
+        NSString *title = app.length
+            ? [NSString stringWithFormat:@"通知 %ld 条 · %@", (long)unread, app]
+            : [NSString stringWithFormat:@"通知 %ld 条", (long)unread];
+        JBSQuickAction *note = [JBSQuickAction actionWithIdentifier:@"notify.recent"
+                                                              title:title
+                                                             symbol:@"bell.badge.fill"];
+        note.fallback = @"信";
+        note.handler = ^{
+            if (!JBSNotifyOpenMostRecent()) JBSQuickLog(@"通知：没有可跳转的 App");
+        };
+        [out insertObject:note atIndex:0];
     }
 
     return out;

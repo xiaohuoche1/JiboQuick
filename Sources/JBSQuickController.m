@@ -1,4 +1,5 @@
 #import "JBSQuickController.h"
+#import "JBSNotifyWatch.h"
 
 void JBSShowSponsorNoticeIfNeeded(void);
 
@@ -133,6 +134,7 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 @property(nonatomic) BOOL lockHintShown;   /* 锁定时只提示一次，免得日志刷屏 */
 @property(nonatomic) NSInteger lastChangeCountSeen;
 @property(nonatomic, strong, nullable) NSTimer *hideTimer;   /* 隐藏名单轮询 */
+@property(nonatomic, strong, nullable) NSTimer *notifyTimer;  /* 未读通知呼吸 / 徽标 */
 @property(nonatomic) BOOL hiddenForShot;                     /* 截图期间临时收起短柄 */
 @property(nonatomic) BOOL screenshotHooksInstalled;
 @end
@@ -537,6 +539,62 @@ static BOOL JBSDeviceLocked(void) {
     }];
 }
 
+/* 未读通知：短柄轻微呼吸 + 右上角一个小红点数字。
+ * 数据来自 JBSNotifyWatch 的计数缓存（2 秒的轻轮询，和隐藏名单那种轮询同量级），
+ * 这里只做"要不要动画"的判断，读的是内存变量，不碰任何系统服务。 */
+- (void)refreshNotifyBadge {
+    UIView *bar = self.handleBar;
+    if (!bar) return;
+    NSInteger n = JBSNotifyUnreadCount();
+    BOOL on = JBSQuickPrefBool(@"NotifyBreathe", YES) && n > 0;
+
+    UILabel *badge = (UILabel *)[bar viewWithTag:803];
+    if (!on) {
+        badge.hidden = YES;
+        [bar.layer removeAnimationForKey:@"jbsBreathe"];
+        return;
+    }
+    if (!badge) {
+        badge = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 18, 18)];
+        badge.tag = 803;
+        badge.textAlignment = NSTextAlignmentCenter;
+        badge.font = [UIFont boldSystemFontOfSize:10];
+        badge.textColor = UIColor.whiteColor;
+        badge.backgroundColor = UIColor.systemRedColor;
+        badge.layer.cornerRadius = 9.0;
+        badge.clipsToBounds = YES;
+        badge.userInteractionEnabled = NO;
+        [bar addSubview:badge];
+    }
+    badge.text = n > 9 ? @"9+" : [NSString stringWithFormat:@"%ld", (long)n];
+    CGFloat bw = bar.bounds.size.width;
+    badge.frame = CGRectMake(bw - 12.0, -6.0, 18.0, 18.0);
+    badge.hidden = NO;
+
+    if (![bar.layer animationForKey:@"jbsBreathe"]) {
+        CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        a.fromValue = @(1.0);
+        a.toValue = @(0.55);
+        a.duration = 1.1;
+        a.autoreverses = YES;
+        a.repeatCount = HUGE_VALF;
+        a.timingFunction = [CAMediaTimingFunction functionWithName:
+                            kCAMediaTimingFunctionEaseInEaseOut];
+        [bar.layer addAnimation:a forKey:@"jbsBreathe"];
+        JBSQuickLog(@"通知：有 %ld 条未读，短柄开始呼吸", (long)n);
+    }
+}
+
+- (void)startNotifyTimer {
+    if (self.notifyTimer) return;
+    __weak typeof(self) weak = self;
+    self.notifyTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES
+                                                         block:^(NSTimer *t) {
+        [weak refreshNotifyBadge];
+    }];
+    [self refreshNotifyBadge];
+}
+
 #pragma mark - 短柄
 
 - (void)refreshHandle {
@@ -668,6 +726,7 @@ static BOOL JBSDeviceLocked(void) {
     [self layoutHandle];
     [self updateHandleVisibility];
     [self refreshHideTimer];
+    [self startNotifyTimer];
 }
 
 /* 软注销：把插件自己从头载一次 —— 重读偏好、拆掉旧短柄、重新建窗、
@@ -692,6 +751,8 @@ static BOOL JBSDeviceLocked(void) {
 - (void)teardownHandle {
     [self.hideTimer invalidate];
     self.hideTimer = nil;
+    [self.notifyTimer invalidate];
+    self.notifyTimer = nil;
     [self.ring removeFromSuperview];
     self.ring = nil;
     self.ringWindow.hidden = YES;
@@ -706,7 +767,12 @@ static BOOL JBSDeviceLocked(void) {
 - (void)layoutHandle {
     UIWindow *w = self.handleWindow;
     if (!w || !w.windowScene) return;
-    if (JBSQuickPrefDouble(@"HandleStyle", 0) >= 0.5) {
+    NSInteger style = (NSInteger)llround(JBSQuickPrefDouble(@"HandleStyle", 0));
+    if (style >= 2) {                        /* 胶囊 / 圆点 / 箭头 / 幽灵 */
+        [self layoutAltShape:style];
+        return;
+    }
+    if (style == 1) {                        /* 悬浮球 */
         [self layoutBall];
         return;
     }
@@ -796,6 +862,12 @@ static BOOL JBSDeviceLocked(void) {
         [self.handleBar.layer setValue:nil forKey:@"jbsGrad"];
     }
     /* 同色光晕：短柄像贴着边缘发一条光，夜里辨识度高，也不刺眼 */
+    self.handleBar.layer.borderWidth = 0.5;
+    self.handleBar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.30].CGColor;
+    /* 从别的外形切回竖条时，把箭头那层 shape 摘掉、内芯还原成细条 */
+    for (CALayer *l in [self.handleBar.layer.sublayers copy]) {
+        if ([[l valueForKey:@"jbsTag"] integerValue] == 802) [l removeFromSuperlayer];
+    }
     self.handleBar.layer.shadowColor = barColor.CGColor;
     self.handleBar.layer.shadowOpacity = 0.45;
     self.handleBar.layer.shadowRadius = 8.0;
@@ -807,6 +879,199 @@ static BOOL JBSDeviceLocked(void) {
                                  2.5, MAX(8.0, barH - 18.0 * scale));
         inner.layer.cornerRadius = 1.5;   /* 球模式会把它改成圆点，切回来要还原 */
     }
+    [self refreshNotifyBadge];
+}
+
+/* 1.3.90：胶囊 / 圆点 / 箭头 / 半透明幽灵。
+ * 跟悬浮球共用同一个窗口、同一套手势、同一个「呼出触摸宽度」，
+ * 只换视觉块（handleBar）的形状、透明度与内芯。
+ * 圆点与幽灵照球的做法"贴边露半颗"；胶囊与箭头整块留在屏内。 */
+- (void)layoutAltShape:(NSInteger)style {
+    UIWindow *w = self.handleWindow;
+    if (!w || !w.windowScene) return;
+    CGRect screen = w.windowScene.coordinateSpace.bounds;
+    UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
+    BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+
+    CGFloat scale = MIN(screen.size.width, screen.size.height) / 844.0;
+    scale = MAX(0.90, MIN(1.25, scale));
+
+    CGFloat band = JBSHandleEdgeBand();
+    CGFloat D = JBSQuickPrefDouble(@"BallSize", 44.0);
+    if (D < 28.0) D = 28.0;
+    if (D > 64.0) D = 64.0;
+    CGFloat len = JBSQuickPrefDouble(@"HandleLength", 140.0);
+    len = JBSEdgeLength(len);
+
+    BOOL halfOut = (style == 3 || style == 5);      /* 圆点、幽灵：露半颗 */
+    CGFloat visW = 0, visH = 0;
+    if (style == 2) {                                /* 胶囊：短而胖的竖条 */
+        visW = 14.0 * scale;
+        visH = MIN(len, 240.0);
+    } else if (style == 3) {                         /* 圆点：小实心点 */
+        CGFloat d = D * 0.62;
+        if (d < 16.0) d = 16.0;
+        if (d > 34.0) d = 34.0;
+        visW = visH = d;
+    } else if (style == 4) {                         /* 箭头：尖角朝屏内 */
+        visW = D * 0.66;
+        visH = D;
+    } else {                                         /* 幽灵：整颗但要看不见 */
+        visW = visH = D;
+    }
+
+    if (halfOut) {
+        if (band < visW * 0.5 + 6.0) band = visW * 0.5 + 6.0;
+    }
+    CGFloat hotW = halfOut ? (band + visW * 0.5) : MAX(56.0, band + 32.0);
+    CGFloat hotH = MAX(visH + 24.0, 56.0);
+    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
+                               safe.top, safe.bottom, hotH);
+    self.handleCenterY = cy;
+
+    CGFloat fullX = right ? screen.size.width - hotW : 0.0;
+    CGFloat halfX = right ? screen.size.width - band : -visW * 0.5;
+
+    ((JBSHandleWindow *)w).ballMode = halfOut;
+    ((JBSHandleWindow *)w).ballDiameter = visW;
+
+    CGFloat visX;
+    if (self.dragging) {
+        w.frame = CGRectMake(fullX, 0, hotW, screen.size.height);
+        self.hotView.frame = CGRectMake(0, cy - hotH * 0.5, hotW, hotH);
+        visX = right ? (hotW - visW) : 0.0;
+    } else if (halfOut) {
+        w.frame = CGRectMake(halfX, cy - hotH * 0.5, hotW, hotH);
+        self.hotView.frame = CGRectMake(0, 0, hotW, hotH);
+        visX = right ? (hotW - visW) : 0.0;          /* 块心正好压在屏缘上 */
+    } else {
+        w.frame = CGRectMake(fullX, cy - hotH * 0.5, hotW, hotH);
+        self.hotView.frame = CGRectMake(0, 0, hotW, hotH);
+        visX = right ? (hotW - visW - 3.0) : 3.0;
+    }
+
+    UIView *bar = self.handleBar;
+    if (!bar) return;
+    bar.frame = CGRectMake(visX, (hotH - visH) * 0.5, visW, visH);
+
+    /* 每次重排都把"上一种外形"留下的东西清干净，不然切样式会串味 */
+    CAGradientLayer *gradLayer = (CAGradientLayer *)[bar.layer valueForKey:@"jbsGrad"];
+    if ([gradLayer isKindOfClass:CAGradientLayer.class]) {
+        [gradLayer removeFromSuperlayer];
+        [bar.layer setValue:nil forKey:@"jbsGrad"];
+    }
+    bar.layer.masksToBounds = NO;
+    bar.layer.borderWidth = 0;
+    bar.layer.shadowOffset = CGSizeZero;
+
+    UIColor *c = JBSHandleUIColor();
+    UIView *inner = [bar viewWithTag:801];
+    /* 箭头那层可能是 CALayer 也可能是 UIView，统一按 id 处理：
+     * 两者都有 hidden，交给动态派发，别强转成具体类型。 */
+    UIView *glyph = [bar viewWithTag:802];
+    CALayer *glyphLayer = nil;
+    if (!glyph) {
+        for (CALayer *l in bar.layer.sublayers) {
+            if ([[l valueForKey:@"jbsTag"] integerValue] == 802) { glyphLayer = l; break; }
+        }
+    }
+#define JBS_GLYPH_HIDE() do { glyph.hidden = YES; glyphLayer.hidden = YES; } while (0)
+
+    if (style == 2) {                                /* 胶囊 */
+        bar.backgroundColor = c;
+        bar.layer.cornerRadius = visW * 0.5;
+        bar.layer.cornerCurve = kCACornerCurveContinuous;
+        bar.layer.borderWidth = 0.5;
+        bar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.28].CGColor;
+        bar.layer.shadowColor = c.CGColor;
+        bar.layer.shadowOpacity = 0.42;
+        bar.layer.shadowRadius = 9.0;
+        JBS_GLYPH_HIDE();
+        if (inner) {
+            inner.hidden = NO;
+            inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.40];
+            inner.frame = CGRectMake((visW - 2.5) * 0.5, 8.0,
+                                     2.5, MAX(8.0, visH - 16.0));
+            inner.layer.cornerRadius = 1.25;
+        }
+    } else if (style == 3) {                         /* 圆点 */
+        bar.backgroundColor = [c colorWithAlphaComponent:0.92];
+        bar.layer.cornerRadius = visW * 0.5;
+        bar.layer.cornerCurve = kCACornerCurveContinuous;
+        bar.layer.borderWidth = 1.0;
+        bar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.45].CGColor;
+        bar.layer.shadowColor = c.CGColor;
+        bar.layer.shadowOpacity = 0.45;
+        bar.layer.shadowRadius = 8.0;
+        JBS_GLYPH_HIDE();
+        if (inner) {
+            inner.hidden = NO;
+            CGFloat d2 = visW * 0.26;
+            inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.60];
+            inner.frame = CGRectMake((visW - d2) * 0.5, (visH - d2) * 0.5, d2, d2);
+            inner.layer.cornerRadius = d2 * 0.5;
+        }
+    } else if (style == 4) {                         /* 箭头 */
+        bar.backgroundColor = UIColor.clearColor;
+        bar.layer.cornerRadius = 0;
+        bar.layer.shadowColor = UIColor.clearColor.CGColor;
+        if (inner) inner.hidden = YES;
+        /* 用 CAShapeLayer 画三尖角：尖头朝屏幕内侧。
+         * 用 layer 而不是 UIImage：颜色跟着设置里的短柄色实时变。 */
+        CAShapeLayer *tri = nil;
+        if ([glyphLayer isKindOfClass:CAShapeLayer.class]) tri = (CAShapeLayer *)glyphLayer;
+        if (!tri) {
+            tri = [CAShapeLayer layer];
+            [tri setValue:@(802) forKey:@"jbsTag"];
+            [bar.layer addSublayer:tri];
+        }
+        tri.hidden = NO;
+        tri.frame = CGRectMake(0, 0, visW, visH);
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        if (right) {                                  /* 右边缘：尖朝左（朝屏内） */
+            [path moveToPoint:CGPointMake(visW, 0)];
+            [path addLineToPoint:CGPointMake(visW, visH)];
+            [path addLineToPoint:CGPointMake(0, visH * 0.5)];
+        } else {
+            [path moveToPoint:CGPointMake(0, 0)];
+            [path addLineToPoint:CGPointMake(0, visH)];
+            [path addLineToPoint:CGPointMake(visW, visH * 0.5)];
+        }
+        [path closePath];
+        tri.path = path.CGPath;
+        tri.fillColor = c.CGColor;
+        tri.shadowColor = c.CGColor;
+        tri.shadowOpacity = 0.45;
+        tri.shadowRadius = 8.0;
+        tri.shadowOffset = CGSizeZero;
+        /* shape 层挂在 bar.layer 上，bar 自己的阴影不要重复一层 */
+        bar.layer.shadowOpacity = 0.0;
+    } else {                                          /* 幽灵 */
+        bar.backgroundColor = [c colorWithAlphaComponent:0.16];
+        bar.layer.cornerRadius = visW * 0.5;
+        bar.layer.cornerCurve = kCACornerCurveContinuous;
+        bar.layer.borderWidth = 0.8;
+        bar.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.34].CGColor;
+        bar.layer.shadowOpacity = 0.0;
+        JBS_GLYPH_HIDE();
+        if (inner) {
+            inner.hidden = NO;
+            CGFloat d2 = visW * 0.16;
+            inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.34];
+            inner.frame = CGRectMake((visW - d2) * 0.5, (visH - d2) * 0.5, d2, d2);
+            inner.layer.cornerRadius = d2 * 0.5;
+        }
+    }
+
+    static NSInteger lastStyle = -1;
+    static CGFloat lastW = -1;
+    if (style != lastStyle || fabs(visW - lastW) > 0.5) {
+        lastStyle = style;
+        lastW = visW;
+        JBSQuickLog(@"短柄：外形=%ld 视觉=%.0fx%.0f 带宽=%.0f hotW=%.0f 半隐=%d",
+                    (long)style, visW, visH, band, hotW, (int)halfOut);
+    }
+    [self refreshNotifyBadge];
 }
 
 /* 悬浮球布局：和短柄共用同一个窗口、同一套手势，只换外形。
@@ -905,6 +1170,7 @@ static BOOL JBSDeviceLocked(void) {
                     D, band, hotW, hotH, right ? @"右" : @"左",
                     self.dragging ? @"整颗" : @"半隐");
     }
+    [self refreshNotifyBadge];
 }
 
 #pragma mark - 手势
@@ -1201,6 +1467,8 @@ static BOOL JBSDeviceLocked(void) {
      * 会继续跟着这根手指跑，日志里就是"命中空白 → 收环 → 又轻扫呼出"连环闪。
      * 收起时在 dismissRingCompletion 里恢复。 */
     self.hotView.userInteractionEnabled = NO;
+    /* 联动季伯边框跑马灯：展开亮一圈（用户可在设置里关掉） */
+    JBSMarqueePulse(YES);
     JBSHapticImpact(0);
     JBSQuickLog(@"环：已展开 %lu 个动作 anchor=(%.0f,%.0f) edge=%@",
                 (unsigned long)actions.count, anchor.x, anchor.y, right ? @"右" : @"左");
@@ -1213,6 +1481,7 @@ static BOOL JBSDeviceLocked(void) {
 - (void)dismissRingCompletion:(void (^)(void))completion {
     /* 短柄在展开期间是关着的，收起必须无条件恢复，否则短柄永久点不动 */
     self.hotView.userInteractionEnabled = YES;
+    JBSMarqueePulse(NO);
     JBSRingView *ring = self.ring;
     UIWindow *w = self.ringWindow;
     self.ring = nil;

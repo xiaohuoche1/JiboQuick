@@ -27,7 +27,8 @@ static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
  *  - 不做成独立 App（那要多装一个 bundle，且要处理容器）。
  *  - 也不做键盘 extension（越狱环境没必要，且限制多）。
  *  - 直接在我们自己的私有 UIWindow 里弹一个半屏卡片，数据来自 SQLite。
- * 点一条 = 写回 pasteboard 并收起；左滑 = 固定/删除。
+ * 点一条 = 复制并收起；长按 = 直接粘贴到当前输入框；左滑 = 固定/删除。
+ * 顶部还有一条搜索框，历史多了按内容过滤。
  */
 
 @interface JBSClipPanel : UIView <UITableViewDataSource, UITableViewDelegate>
@@ -37,6 +38,8 @@ static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
 @property(nonatomic, assign) BOOL pinOnly;
 @property(nonatomic, strong) UIButton *allButton;
 @property(nonatomic, strong) UIButton *pinButton;
+@property(nonatomic, strong) UITextField *searchField;
+@property(nonatomic, copy) NSString *query;
 @property(nonatomic, copy) void (^onClose)(void);
 @end
 
@@ -51,7 +54,7 @@ static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
         [self addGestureRecognizer:bg];
 
         CGFloat cardW = MIN(340.0, frame.size.width - 28.0);
-        CGFloat cardH = MIN(460.0, frame.size.height - 120.0);
+        CGFloat cardH = MIN(500.0, frame.size.height - 120.0);
         UIView *card = [[UIView alloc] initWithFrame:CGRectMake((frame.size.width - cardW) / 2,
                                                                (frame.size.height - cardH) / 2,
                                                                cardW, cardH)];
@@ -74,18 +77,44 @@ static void JBSClipPasteAck(CFNotificationCenterRef c, void *o, CFStringRef n,
         [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:close];
 
+        /* 搜索框（1.3.90）：历史一多就只能靠眼睛翻，加一条即时过滤。
+         * 自绘 UITextField 而不是 UISearchBar —— 这个宿主里系统控件偶发不渲染。 */
+        UITextField *search = [[UITextField alloc] initWithFrame:CGRectMake(18, 76, cardW - 36, 34)];
+        search.backgroundColor = [UIColor tertiarySystemFillColor];
+        search.layer.cornerRadius = 9;
+        search.layer.cornerCurve = kCACornerCurveContinuous;
+        search.font = [UIFont systemFontOfSize:14];
+        search.textColor = UIColor.labelColor;
+        search.clearButtonMode = UITextFieldViewModeWhileEditing;
+        search.returnKeyType = UIReturnKeySearch;
+        search.autocorrectionType = UITextAutocorrectionTypeNo;
+        search.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        search.attributedPlaceholder = [[NSAttributedString alloc]
+            initWithString:@"搜索历史内容"
+                attributes:@{NSForegroundColorAttributeName: UIColor.placeholderTextColor,
+                             NSFontAttributeName: [UIFont systemFontOfSize:14]}];
+        /* 左侧留 8pt 空白，不然文字贴着圆角 */
+        UIView *pad0 = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 34)];
+        search.leftView = pad0;
+        search.leftViewMode = UITextFieldViewModeAlways;
+        search.tag = 7003;
+        [search addTarget:self action:@selector(searchChanged:)
+         forControlEvents:UIControlEventEditingChanged];
+        [card addSubview:search];
+        self.searchField = search;
+
         /* 全部 / 收藏 两个自绘小胶囊。不用 UISegmentedControl：
          * 这个宿主里系统控件偶发不渲染，胶囊自己画最省事。 */
         UIButton *all = [self filterButton:@"全部" index:0];
-        all.frame = CGRectMake(18, 42, 66, 28);
+        all.frame = CGRectMake(18, 118, 66, 28);
         [card addSubview:all];
         self.allButton = all;
         UIButton *pin = [self filterButton:@"收藏" index:1];
-        pin.frame = CGRectMake(90, 42, 66, 28);
+        pin.frame = CGRectMake(90, 118, 66, 28);
         [card addSubview:pin];
         self.pinButton = pin;
 
-        UITableView *table = [[UITableView alloc] initWithFrame:CGRectMake(0, 80, cardW, cardH - 80)
+        UITableView *table = [[UITableView alloc] initWithFrame:CGRectMake(0, 154, cardW, cardH - 154)
                                                           style:UITableViewStylePlain];
         table.dataSource = self;
         table.delegate = self;
@@ -159,16 +188,41 @@ forControlEvents:UIControlEventTouchUpInside];
     if (self.onClose) self.onClose();
 }
 
+- (void)searchChanged:(UITextField *)tf {
+    self.query = tf.text;
+    [self reload];
+}
+
 - (void)reload {
     JBSClipStore *store = JBSClipStore.shared;
     /* 两份列表各查各的：收藏不看 hidden，全部不看被移出的收藏。 */
-    self.entries = self.pinOnly ? [store pinnedEntries:200] : [store recentEntries:60];
+    NSArray<JBSClipEntry *> *raw = self.pinOnly ? [store pinnedEntries:200]
+                                               : [store recentEntries:120];
+    /* 搜索在内存里过滤：SQL 那边是分页查询，为了一个即时过滤再走一遍 FTS
+     * 反而容易和"收藏/全部"的 where 打架，条目量也就几百条。 */
+    NSString *q = [self.query stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (q.length) {
+        NSMutableArray<JBSClipEntry *> *hit = [NSMutableArray array];
+        for (JBSClipEntry *e in raw) {
+            NSString *body = e.text ?: @"";
+            NSString *brief = e.preview ?: @"";
+            if ([body rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                [brief rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                [hit addObject:e];
+            }
+        }
+        raw = hit;
+    }
+    self.entries = raw;
     self.emptyLabel.hidden = self.entries.count > 0;
     if (self.pinOnly) {
         self.emptyLabel.text = @"还没有收藏\n左滑任意一条，点「固定」就会留在这里，不会被条数上限淘汰";
     } else if (store.lastCaptureFailed && store.count == 0) {
         /* 拿得到 changeCount、取不到文本：不是用户没复制，是读不到内容 */
         self.emptyLabel.text = @"取不到剪贴板内容\n到「设置 › 季伯快捷」打开「公开读取兜底」后重试";
+    } else if (q.length) {
+        self.emptyLabel.text = @"没有匹配的记录\n换个词试试";
     } else {
         self.emptyLabel.text = @"还没有记录\n复制一段文字就会出现在这里";
     }
@@ -222,18 +276,15 @@ forControlEvents:UIControlEventTouchUpInside];
     return cell;
 }
 
-/* 长按一条：只复制到剪贴板，面板不关 —— 用户可能想连续复制几条。 */
+/* 长按一条：直接粘贴到前台 App 的输入框（轻点只复制，见 didSelectRow）。 */
 - (void)cellLongPressed:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
     CGPoint pt = [g locationInView:self.table];
     NSIndexPath *ip = [self.table indexPathForRowAtPoint:pt];
     if (!ip || ip.row < 0 || ip.row >= (NSInteger)self.entries.count) return;
     JBSClipEntry *e = self.entries[(NSUInteger)ip.row];
-    [JBSClipStore.shared touchEntry:e];
-    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
-    [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
-    JBSToastShow(@"已复制");
-    JBSQuickLog(@"剪贴板：长按复制 id=%lld", e.entryId);
+    JBSQuickLog(@"剪贴板：长按粘贴 id=%lld", e.entryId);
+    [self pasteEntry:e];
 }
 
 /* 轻点一条：写剪贴板 + 让前台 App 自己把内容插进输入框。
@@ -245,10 +296,21 @@ forControlEvents:UIControlEventTouchUpInside];
     JBSClipEntry *e = self.entries[(NSUInteger)indexPath.row];
     if (!e.text.length) return;
 
+    /* 1.3.90 语义对调（按用户要求）：轻点 = 只复制，长按 = 直接粘贴到当前输入框。
+     * 复制是无害动作，粘贴会改别人输入框里的内容，长按更不容易误触。 */
+    [JBSClipStore.shared touchEntry:e];
+    UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
+    [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+    JBSToastShow(@"已复制");
+    JBSQuickLog(@"剪贴板：轻点复制 id=%lld", e.entryId);
+}
+
+/* 长按一条：写剪贴板 + 让前台 App 把内容插进输入框（跨进程走 JiboPaste 那条通知）。 */
+- (void)pasteEntry:(JBSClipEntry *)e {
+    if (!e.text.length) return;
     [JBSClipStore.shared touchEntry:e];      /* 内部会写 UIPasteboard */
     UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
     [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
-
     NSString *front = JBSFrontBundleId();
     BOOL hasApp = (front.length
                    && ![front isEqualToString:@"com.apple.springboard"]

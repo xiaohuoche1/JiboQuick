@@ -1,4 +1,5 @@
 #import "JBSQuick.h"
+#import <dlfcn.h>
 #import "JBSChangelog.h"
 #import <objc/message.h>
 #include <stdarg.h>
@@ -177,7 +178,10 @@ void JBSQuickSeedDefaults(void) {
         {"HandleLength",       @140},
         {"HandleHotWidth",     @24},
         {"SlotLongPressFloat", @YES},
-        {"HandleStyle",        @0},      /* 0=短柄竖条 1=悬浮球 */
+        {"HandleStyle",        @0},      /* 0 竖条 1 悬浮球 2 胶囊 3 圆点 4 箭头 5 幽灵 */
+        {"NotifyBreathe",      @YES},    /* 有未读通知时短柄轻微呼吸 */
+        {"NotifyRow",          @YES},    /* 面板里显示"通知 N 条"入口 */
+        {"MarqueeLink",        @YES},    /* 环展开时让季伯边框跑马灯亮一圈 */
         {"BallSize",           @44},
         {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
@@ -314,6 +318,50 @@ NSString *JBSAppDisplayName(NSString *bundleId) {
         return name;
     }
     return nil;
+}
+
+
+#pragma mark - 季伯跑马灯联动
+
+/* 短柄环展开/收起时，请「季伯边框跑马灯」亮一圈/灭掉。
+ *
+ * 两个插件都注入 SpringBoard，但分属不同 dylib：直接调对方函数要 dlsym 找符号，
+ * 而跑马灯的入口是 ObjC 私有方法，没有稳定符号。所以走 Darwin 通知 + state：
+ *   跑马灯侧 notify_register_check 监听两个名字，state 变了就亮/灭。
+ *
+ * notify_* 符号直接从 libSystem 取，不链 libnotify（省得 roothide 下多一条依赖）；
+ * 拿不到就静默返回 —— 没装跑马灯的用户完全无感，也不会报错。
+ */
+static int gJBMarqueeOnTok = 0;
+static int gJBMarqueeOffTok = 0;
+static uint64_t gJBMarqueeSeq = 0;
+static void *gJBMarqueeReg = NULL, *gJBMarqueeSet = NULL, *gJBMarqueePost = NULL;
+
+void JBSMarqueePulse(BOOL on) {
+    if (!JBSQuickPrefBool(@"MarqueeLink", YES)) return;
+    if (!gJBMarqueeReg) {
+        gJBMarqueeReg = dlsym(RTLD_DEFAULT, "notify_register_check");
+        gJBMarqueeSet = dlsym(RTLD_DEFAULT, "notify_set_state");
+        gJBMarqueePost = dlsym(RTLD_DEFAULT, "notify_post");
+        if (!gJBMarqueeReg || !gJBMarqueeSet || !gJBMarqueePost) {
+            static BOOL warned = NO;
+            if (!warned) { warned = YES; JBSQuickLog(@"跑马灯：notify 符号缺失，联动关闭"); }
+            return;
+        }
+    }
+    const char *name = on ? "com.jiboteng.bordermarquee.flash"
+                          : "com.jiboteng.bordermarquee.flash.off";
+    int *tok = on ? &gJBMarqueeOnTok : &gJBMarqueeOffTok;
+    typedef int (*RegFn)(const char *, int *);
+    typedef int (*SetFn)(int, uint64_t);
+    typedef int (*PostFn)(const char *);
+    if (*tok == 0) {
+        if (((RegFn)gJBMarqueeReg)(name, tok) != 0) return;
+    }
+    gJBMarqueeSeq += 1;
+    ((SetFn)gJBMarqueeSet)(*tok, gJBMarqueeSeq);
+    ((PostFn)gJBMarqueePost)(name);
+    JBSQuickLog(@"跑马灯：%@", on ? @"亮一圈" : @"熄灭");
 }
 
 #pragma mark - 版本与更新内容

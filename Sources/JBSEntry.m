@@ -1,6 +1,7 @@
 #import "JBSQuick.h"
 #import "JBSQuickController.h"
 #import "JBSClipStore.h"
+#import "JBSNotifyWatch.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <sys/sysctl.h>
 
@@ -48,6 +49,9 @@ __attribute__((constructor)) static void JBSQuickLoad(void) {
         }
 
         JBSQuickLog(@"=== 季伯快捷 %@ 载入 ===", JBSPluginVersion());
+
+        /* 未读通知计数：只挂 bulletin 列表的增删两个点，挂不上会自己记日志 */
+        JBSNotifyWatchStart();
 
         /* 立刻（不等 3 秒后的 install）注册 dyld 镜像回调：
          * 录屏入口 RPDaemonProxyHook 的实例是 SpringBoard 启动时自己 new 的，

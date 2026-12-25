@@ -1404,7 +1404,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.89";
+    if (!ver.length) ver = @"1.3.90";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1934,7 +1934,14 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 /* 呼出样式：短柄（原来的竖条）/ 悬浮球。只改外形，点击、轻扫、上下拖动、
  * 长按换边这些交互完全走同一套代码，用户不用重新学。 */
 static NSString *JBSHandleStyleName(NSInteger v) {
-    return (v == 1) ? @"悬浮球（贴边半隐）" : @"短柄（竖条）";
+    switch (v) {
+        case 1: return @"悬浮球（贴边半隐）";
+        case 2: return @"胶囊（短胖竖条）";
+        case 3: return @"圆点（小实心）";
+        case 4: return @"箭头（尖朝屏内）";
+        case 5: return @"幽灵（几乎透明）";
+        default: return @"短柄（竖条）";
+    }
 }
 
 - (void)jbsImpl_pickHandleStyle:(id)sender {
@@ -1952,7 +1959,7 @@ static NSString *JBSHandleStyleName(NSInteger v) {
     y += 26;
 
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
-    sub.text = @"只换外形，点击 / 轻扫 / 拖动 / 换边都一样";
+    sub.text = @"只换外形，点击 / 轻扫 / 拖动 / 换边都一样；圆点与幽灵贴边露半颗";
     sub.font = [UIFont systemFontOfSize:12];
     sub.textColor = UIColor.secondaryLabelColor;
     sub.textAlignment = NSTextAlignmentCenter;
@@ -1961,7 +1968,8 @@ static NSString *JBSHandleStyleName(NSInteger v) {
 
     NSInteger cur = JBSIntPref(@"HandleStyle", 0);
     CGFloat rowH = 46;
-    for (NSInteger i = 0; i < 2; i++) {
+    NSInteger styleCount = 6;   /* 竖条 / 球 / 胶囊 / 圆点 / 箭头 / 幽灵 */
+    for (NSInteger i = 0; i < styleCount; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
         b.frame = CGRectMake(pad, y + i * rowH, cw - pad * 2, rowH - 6);
         b.tag = i;
@@ -1988,7 +1996,7 @@ static NSString *JBSHandleStyleName(NSInteger v) {
     forControlEvents:UIControlEventTouchUpInside];
         [card addSubview:b];
     }
-    y += rowH * 2 + 6;
+    y += rowH * styleCount + 6;
 
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
     close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
