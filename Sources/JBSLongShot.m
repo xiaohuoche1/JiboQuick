@@ -643,10 +643,18 @@ static JBSLongShotSession *gJBSLongShot = nil;
         self.moved = YES;
         self.lastMoveAt = now;
     }
-    if (self.moved && dyFine > 3.0) {
+    if (dyFine > 3.0) {
         double scale = (double)CGImageGetHeight(cg) / (double)fineC.h;
         NSInteger newRows = (NSInteger)lround(dyFine * scale);
-        if (newRows > 0) [self appendImage:cg newSrcRows:newRows fullFrame:NO];
+        /* mad 是细图上的平均绝对差：匹配可信时一般 <5，>8 说明这一帧跟上一帧
+         * 根本对不上（滑太快、页面重绘、或者卡在两张不同页面之间），
+         * 宁可丢这一帧，也不要把一段重复内容接进长图。 */
+        if (mad > 8.5) {
+            JBSQuickLog(@"长截图：跳过这帧 dy=%.1f mad=%.2f（对不上）", dyFine, mad);
+        } else if (newRows > 0) {
+            JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行", dyFine, mad, (long)newRows);
+            [self appendImage:cg newSrcRows:newRows fullFrame:NO];
+        }
     }
 
     /* 当前帧成为下一帧的锚点 */
@@ -781,11 +789,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
     });
 
     NSTimeInterval now = NSDate.date.timeIntervalSince1970;
-    if (self.moved && now - self.lastMoveAt >= JBSLS_StillSeconds) {
-        JBSQuickLog(@"长截图：屏静止 %.1fs（抓屏模式），收尾", now - self.lastMoveAt);
-        [self finish];
-        return;
-    }
+    /* 静止收尾统一由 feedCGImage 判定（它才知道最后一帧什么时候接进来），
+     * 这里只兜总时长，免得两条路径各收一次、日志打两遍。 */
     if (now - self.beganAt > JBSLS_MaxSeconds) {
         JBSQuickLog(@"长截图：抓屏模式超过 %.0f 秒，收尾", JBSLS_MaxSeconds);
         [self finish];
