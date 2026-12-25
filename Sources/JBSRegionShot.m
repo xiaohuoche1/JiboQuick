@@ -209,28 +209,45 @@ static UIImage *JBSOCRPreparedImage(UIImage *img) {
     CGFloat scale = 1.0;
     CGFloat shortSide = MIN(size.width, size.height);
     if (shortSide < 96.0) scale = MIN(4.0, 96.0 / MAX(1.0, shortSide));
-    CGSize out = CGSizeMake(MAX(1.0, round(size.width * scale)),
-                            MAX(1.0, round(size.height * scale)));
-    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
-    fmt.scale = 1.0;
-    fmt.opaque = YES;                    /* 不透明：模型不爱吃带 alpha 的图 */
-    fmt.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
-    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:out format:fmt];
-    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        [[UIColor whiteColor] setFill];
-        UIRectFill(CGRectMake(0, 0, out.width, out.height));
-        [img drawInRect:CGRectMake(0, 0, out.width, out.height)];
-    }];
+    size_t w = (size_t)MAX(1.0, round(size.width * scale));
+    size_t h = (size_t)MAX(1.0, round(size.height * scale));
+    if (w > 4096) { h = h * 4096 / w; w = 4096; }
+    if (h > 4096) { w = w * 4096 / h; h = 4096; }
+    /* 自己建位图上下文：位深 8、无 alpha（NoneSkipLast）。
+     * 用 UIGraphicsImageRenderer 就算 opaque=YES，出来的 CGImage 仍是 alpha=6（premultipliedLast），
+     * 而 Accurate 档的神经网络对带 alpha 的图会直接报 Error computing NN outputs。 */
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, 0, cs,
+        (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return nil;
+    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+    CGContextFillRect(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h));
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+    UIGraphicsPushContext(ctx);
+    [img drawInRect:CGRectMake(0, 0, (CGFloat)w, (CGFloat)h)];
+    UIGraphicsPopContext();
+    CGImageRef cg = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!cg) return nil;
+    UIImage *out = [UIImage imageWithCGImage:cg scale:1.0 orientation:UIImageOrientationUp];
+    CGImageRelease(cg);
+    return out;
 }
 
-/* 跑一次识别；出错时把错误描述带出去，返回 nil。没有字时返回空串。 */
+/* 跑一次识别；出错时把错误描述带出去，返回 nil。没有字时返回空串。
+ * revision 必须能显式指定：iOS 16 上默认是 rev3，rev3 的中文模型在部分机型上没落地，
+ * 一 perform 就报 Error computing NN outputs；退回 rev2 往往就正常。 */
 static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSString *> *langs,
-                                   NSString **errOut) {
+                                   NSInteger revision, NSString **errOut) {
     NSError *err = nil;
     VNImageRequestHandler *handler =
         [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
     if (!handler) { if (errOut) *errOut = @"handler 建不起来"; return nil; }
     VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+    if (revision > 0) {
+        @try { req.revision = (NSUInteger)revision; } @catch (id e) {}
+    }
     req.recognitionLevel = (VNRequestTextRecognitionLevel)level;
     req.usesLanguageCorrection = (level == VNRequestTextRecognitionLevelAccurate);
     if (langs.count) req.recognitionLanguages = langs;
@@ -291,18 +308,26 @@ static void JBSOCRPollPasteboard(NSTimeInterval deadline,
                    dispatch_get_main_queue(), ^{ JBSOCRPollPasteboard(deadline, done); });
 }
 
-/* 本进程兜底：Accurate 先试（万一宿主允许），Failed 再用 Fast。
- * 顺序不能反 —— Fast 不支持中文，先跑会把汉字认成乱码直接返回。 */
-static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
+/* 本进程识别。顺序按"能不能出汉字"排，不按档位排：
+ *   rev2 + zh（最稳，老中文模型随系统内置）
+ *   rev3 + zh（iOS16 默认新版，模型缺失时会 NN outputs 报错）
+ *   rev2 默认语言
+ *   Fast（不支持中文，只兜英文/数字）
+ * 返回 text（无字时是空串），hadError 表示四次里有几次真抛错。 */
+static void JBSRecognizeTextLocalFull(UIImage *img, void (^done)(NSString *text, BOOL hadError)) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         UIImage *work = JBSOCRPreparedImage(img) ?: img;
         JBSQuickLog(@"区域截图：本进程识别 图=%.0fx%.0f alpha=%d",
                     work.size.width, work.size.height,
                     (int)CGImageGetAlphaInfo(work.CGImage));
         NSArray *attempts = @[
-            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-中英",
-              @"langs": @[@"zh-Hans", @"en-US"]},
-            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast"},
+            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-中英",
+              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2},
+            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev3-中英",
+              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @3},
+            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-默认",
+              @"rev": @2},
+            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0},
         ];
         NSString *out = nil;
         BOOL anyRan = NO;
@@ -310,7 +335,8 @@ static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
             NSString *err = nil;
             NSString *text = nil;
             @try {
-                text = JBSVisionTextOnce(work, [a[@"lv"] integerValue], a[@"langs"], &err);
+                text = JBSVisionTextOnce(work, [a[@"lv"] integerValue], a[@"langs"],
+                                         [a[@"rev"] integerValue], &err);
             } @catch (id e) {
                 err = [e description] ?: @"异常";
             }
@@ -319,24 +345,34 @@ static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
             if (!err.length) anyRan = YES;
             if (text.length) { out = text; break; }
         }
-        if (!out && !anyRan) out = nil;
         NSString *result = out;
-        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(result); });
+        BOOL hadError = !anyRan;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(result, hadError); });
     });
 }
 
+static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
+    JBSRecognizeTextLocalFull(img, ^(NSString *text, BOOL hadError) {
+        if (done) done(text);
+    });
+}
+
+/* 取字总入口：先本进程跑（不跨进程、不等 6 秒），本进程四次全抛错才去敲 App 侧。 */
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
-    UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-    if (!JBSOCRPostPasteboard(prepared)) { JBSRecognizeTextLocal(img, done); return; }
-    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 6.0;
-    JBSOCRPollPasteboard(deadline, ^(NSString *text, BOOL resolved) {
-        if (resolved) {
+    JBSRecognizeTextLocalFull(img, ^(NSString *text, BOOL hadError) {
+        if (text.length || !hadError) {
             if (done) done(text);
             return;
         }
-        JBSQuickLog(@"区域截图：App 侧 6 秒没应答，退回本进程识别");
-        JBSRecognizeTextLocal(img, done);
+        UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
+        if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
+        JBSQuickLog(@"区域截图：本进程全失败，转 App 侧识别");
+        NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 6.0;
+        JBSOCRPollPasteboard(deadline, ^(NSString *t, BOOL resolved) {
+            if (!resolved) JBSQuickLog(@"区域截图：App 侧 6 秒没应答");
+            if (done) done(resolved ? t : nil);
+        });
     });
 }
 
