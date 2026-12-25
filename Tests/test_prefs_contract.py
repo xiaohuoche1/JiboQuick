@@ -36,6 +36,7 @@ def check(cond, msg):
 
 
 def main():
+    _update_notes_once()
     if not BUNDLE.exists():
         print(f'SKIP: {BUNDLE} not generated yet (run generate_metadata.py first)')
         return 0
@@ -137,6 +138,20 @@ def main():
     for f in fails:
         print('  FAIL:', f)
     return 1 if fails else 0
+
+def _update_notes_once():
+    """更新说明弹窗必须"先记 LastSeenVersion 再弹"，否则用户点卡片外面关掉时
+    每次进设置页都会重弹同一版内容。"""
+    src = PREFS.read_text(encoding="utf-8")
+    i = src.find("- (void)jbsAutoShowUpdateNotes {")
+    body = src[i:i + 2600]
+    a = body.find('JBSPrefStore(@"LastSeenVersion"')
+    b = body.find("JBSShowCard(")
+    check(a > 0 and b > 0 and a < b,
+          "jbsAutoShowUpdateNotes must store LastSeenVersion before showing the card, "
+          "so dismissing by tapping outside still counts as read")
+    check("CFPreferencesAppSynchronize" in body,
+          "update-notes flow must synchronize prefs after storing LastSeenVersion")
 
 
 if __name__ == '__main__':

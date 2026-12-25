@@ -2926,12 +2926,16 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         }
     }
     if (!lines.count) [lines addObject:cur];
-    JBSPrefsLog(@"[prefs] 更新内容弹窗 %@（上次 %@）", cur, seen.length ? seen : @"无记录");
+    /* 先落盘再弹：用户直接点卡片外面关掉时按钮回调不会走，
+     * 那样每次进设置页都会重弹同一版内容。 */
+    JBSPrefStore(@"LastSeenVersion", cur);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDomain);
+    JBSPrefsLog(@"[prefs] 更新内容弹窗 %@（上次 %@）%lu 行，已记 LastSeenVersion",
+                cur, seen.length ? seen : @"无记录", (unsigned long)lines.count);
     JBSShowCard(self, [@"季伯快捷 " stringByAppendingString:cur],
                 [lines componentsJoinedByString:@"\n"], @[@"知道了"],
                 ^(NSInteger idx) {
-        JBSPrefStore(@"LastSeenVersion", cur);
-        JBSPrefsLog(@"[prefs] 已记下 LastSeenVersion=%@", cur);
+        JBSPrefsLog(@"[prefs] 更新说明已确认 %@", cur);
     });
 }
 
