@@ -67,6 +67,10 @@ ROOT_ITEMS = [
                    '适合位置定好了不想再误碰的时候；轻扫和点击呼出不受影响。'
                    '「呼出触摸宽度」是从屏幕边缘往里多少 pt 算点中短柄：手指偏一点就落空就往大调，'
                    '嫌它挡住 App 贴边按钮就往小调，默认 24。'},
+    {'cell': 'PSButtonCell', 'label': '呼出样式（短柄 / 悬浮球）', 'action': 'pickHandleStyle'},
+    {'cell': 'PSSliderCell', 'label': '悬浮球直径', 'action': 'ballSizeSlider',
+     'key': 'BallSize', 'min': 28, 'max': 64, 'default': 44, 'step': 2,
+     'defaults': DOMAIN},
     b({'label': '短柄放在右边缘', 'key': 'HandleEdgeRight', 'default': True}),
     b({'label': '轻扫呼出（默认点击）', 'key': 'SwipeToOpen', 'default': False}),
     b({'label': '固定短柄位置', 'key': 'HandleLocked', 'default': False}),

@@ -46,6 +46,8 @@ static NSArray<UIColor *> *JBSHandleGradient(void) {
 }
 
 @interface JBSHandleWindow : UIWindow
+@property(nonatomic) BOOL ballMode;
+@property(nonatomic) CGFloat ballDiameter;
 @property(nonatomic, weak) UIView *hotView;
 @end
 
@@ -98,7 +100,14 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
     CGFloat screenW = self.screen.bounds.size.width;
     BOOL right = (self.frame.origin.x + self.frame.size.width * 0.5) > screenW * 0.5;
     CGFloat distFromEdge = right ? (self.frame.size.width - point.x) : point.x;
-    if (distFromEdge > JBSHandleEdgeBand()) return nil;
+    CGFloat band = JBSHandleEdgeBand();
+    /* 球贴边半隐时，屏上露出来的就是半个球：允许带至少盖住这半个球，
+     * 否则球一大（>48pt）整颗都点不动 —— 用户会觉得"换样式后点不开了" */
+    if (self.ballMode) {
+        CGFloat halfBall = self.ballDiameter * 0.5;
+        if (band < halfBall + 6.0) band = halfBall + 6.0;
+    }
+    if (distFromEdge > band) return nil;
     return v;
 }
 @end
@@ -693,10 +702,16 @@ static BOOL JBSDeviceLocked(void) {
 - (void)layoutHandle {
     UIWindow *w = self.handleWindow;
     if (!w || !w.windowScene) return;
+    if (JBSQuickPrefDouble(@"HandleStyle", 0) >= 0.5) {
+        [self layoutBall];
+        return;
+    }
     CGRect screen = w.windowScene.coordinateSpace.bounds;
     UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
 
     BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+    ((JBSHandleWindow *)w).ballMode = NO;
+    ((JBSHandleWindow *)w).ballDiameter = 0;
 
     CGFloat len = JBSQuickPrefDouble(@"HandleLength", 140.0);
     len = JBSEdgeLength(len);                     /* 复用 JiboSplit 的夹取策略 */
@@ -783,8 +798,99 @@ static BOOL JBSDeviceLocked(void) {
     self.handleBar.layer.shadowOffset = CGSizeZero;
     self.handleBar.layer.masksToBounds = NO;
     if (inner) inner.backgroundColor = [UIColor colorWithWhite:1 alpha:0.42];
-    if (inner) inner.frame = CGRectMake((barW - 2.5) * 0.5, 9.0 * scale,
-                                        2.5, MAX(8.0, barH - 18.0 * scale));
+    if (inner) {
+        inner.frame = CGRectMake((barW - 2.5) * 0.5, 9.0 * scale,
+                                 2.5, MAX(8.0, barH - 18.0 * scale));
+        inner.layer.cornerRadius = 1.5;   /* 球模式会把它改成圆点，切回来要还原 */
+    }
+}
+
+/* 悬浮球布局：和短柄共用同一个窗口、同一套手势，只换外形。
+ * 平时把窗口一半推出屏幕 → 球贴边露出半颗；拖动时整颗回到屏内，能看清落点。 */
+- (void)layoutBall {
+    UIWindow *w = self.handleWindow;
+    if (!w || !w.windowScene) return;
+    CGRect screen = w.windowScene.coordinateSpace.bounds;
+    UIEdgeInsets safe = w.rootViewController.view.safeAreaInsets;
+    BOOL right = JBSQuickPrefBool(@"HandleEdgeRight", YES);
+
+    CGFloat D = JBSQuickPrefDouble(@"BallSize", 44.0);
+    if (D < 28.0) D = 28.0;
+    if (D > 64.0) D = 64.0;
+    ((JBSHandleWindow *)w).ballMode = YES;
+    ((JBSHandleWindow *)w).ballDiameter = D;
+
+    CGFloat hotW = D;
+    CGFloat hotH = D + 24.0;              /* 上下各 12pt 触摸余量，手指压偏也能拖 */
+    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
+                               safe.top, safe.bottom, hotH);
+    self.handleCenterY = cy;
+
+    CGFloat fullX = right ? screen.size.width - D : 0.0;
+    CGFloat halfX = right ? screen.size.width - D * 0.5 : -D * 0.5;
+
+    if (self.dragging) {
+        w.frame = CGRectMake(fullX, 0, hotW, screen.size.height);
+        self.hotView.frame = CGRectMake(0, cy - hotH * 0.5, hotW, hotH);
+    } else {
+        w.frame = CGRectMake(halfX, cy - hotH * 0.5, hotW, hotH);
+        self.hotView.frame = CGRectMake(0, 0, hotW, hotH);
+    }
+
+    UIView *ball = self.handleBar;
+    if (!ball) return;
+    ball.frame = CGRectMake(0, (hotH - D) * 0.5, D, D);
+    ball.layer.cornerRadius = D * 0.5;
+    ball.layer.cornerCurve = kCACornerCurveContinuous;
+    ball.layer.borderWidth = 1.0;
+    ball.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.50].CGColor;
+
+    UIColor *c = JBSHandleUIColor();
+    /* 半透明：球是"玻璃珠"，压在页面上也要能隐约看见底下的字 */
+    ball.backgroundColor = [c colorWithAlphaComponent:0.55];
+    ball.layer.shadowColor = c.CGColor;
+    ball.layer.shadowOpacity = 0.50;
+    ball.layer.shadowRadius = 10.0;
+    ball.layer.shadowOffset = CGSizeZero;
+    ball.layer.masksToBounds = NO;
+
+    NSArray<UIColor *> *grad = JBSHandleGradient();
+    CAGradientLayer *gradLayer = (CAGradientLayer *)[ball.layer valueForKey:@"jbsGrad"];
+    if (grad.count == 2) {
+        if (![gradLayer isKindOfClass:CAGradientLayer.class]) {
+            gradLayer = [CAGradientLayer layer];
+            gradLayer.startPoint = CGPointMake(0.2, 0.0);
+            gradLayer.endPoint = CGPointMake(0.8, 1.0);
+            [ball.layer insertSublayer:gradLayer atIndex:0];
+            [ball.layer setValue:gradLayer forKey:@"jbsGrad"];
+        }
+        gradLayer.frame = ball.bounds;
+        gradLayer.cornerRadius = D * 0.5;
+        gradLayer.masksToBounds = YES;
+        gradLayer.colors = @[(id)[grad[0] colorWithAlphaComponent:0.60].CGColor,
+                             (id)[grad[1] colorWithAlphaComponent:0.42].CGColor];
+    } else if ([gradLayer isKindOfClass:CAGradientLayer.class]) {
+        [gradLayer removeFromSuperlayer];
+        [ball.layer setValue:nil forKey:@"jbsGrad"];
+    }
+
+    /* 中心高光点：原来竖条里那条白色内芯，球模式改成一个圆点，
+     * 让"透明玻璃"有个视觉重心，也不至于空成一片 */
+    UIView *inner = [ball viewWithTag:801];
+    if (inner) {
+        CGFloat d2 = D * 0.24;
+        inner.frame = CGRectMake((D - d2) * 0.5, (D - d2) * 0.5, d2, d2);
+        inner.layer.cornerRadius = d2 * 0.5;
+        inner.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.55];
+    }
+
+    static CGFloat lastD = -1;
+    if (fabs(D - lastD) > 0.5) {
+        lastD = D;
+        JBSQuickLog(@"悬浮球：布局 D=%.0f hotW=%.0f hotH=%.0f 边=%@ 贴边=%@",
+                    D, hotW, hotH, right ? @"右" : @"左",
+                    self.dragging ? @"整颗" : @"半隐");
+    }
 }
 
 #pragma mark - 手势

@@ -176,6 +176,8 @@ void JBSQuickSeedDefaults(void) {
         {"Enabled",            @YES},
         {"HandleLength",       @140},
         {"HandleHotWidth",     @24},
+        {"HandleStyle",        @0},      /* 0=短柄竖条 1=悬浮球 */
+        {"BallSize",           @44},
         {"HandleColorIndex",    @0},
         {"HandleEdgeRight",    @YES},
         {"SwipeToOpen",        @NO},

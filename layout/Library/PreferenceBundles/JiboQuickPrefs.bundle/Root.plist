@@ -37,6 +37,34 @@
 			<string>桌面边缘那根短柄。点一下弹出快捷面板；长按换边；上下拖动调位置。打开「轻扫呼出」后改成从屏幕边缘往里一划才弹出，点按不再误触。短柄长度就是实际像素长度，滑到哪根就多长，松手即生效。「固定短柄位置」打开后，长按不再换边、上下拖动也不挪地方，适合位置定好了不想再误碰的时候；轻扫和点击呼出不受影响。「呼出触摸宽度」是从屏幕边缘往里多少 pt 算点中短柄：手指偏一点就落空就往大调，嫌它挡住 App 贴边按钮就往小调，默认 24。</string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>呼出样式（短柄 / 悬浮球）</string>
+			<key>action</key>
+			<string>pickHandleStyle</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>悬浮球直径</string>
+			<key>action</key>
+			<string>ballSizeSlider</string>
+			<key>key</key>
+			<string>BallSize</string>
+			<key>min</key>
+			<integer>28</integer>
+			<key>max</key>
+			<integer>64</integer>
+			<key>default</key>
+			<integer>44</integer>
+			<key>step</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+		</dict>
+		<dict>
 			<key>label</key>
 			<string>短柄放在右边缘</string>
 			<key>key</key>

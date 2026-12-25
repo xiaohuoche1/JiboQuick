@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.83"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.84"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -136,6 +136,11 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"长截图：画布 3 秒没新增就直接收尾，滑到底不用再点「完成」；倒计时数字走完自动消失",
                                   @"长截图：灰度列抽样加密一倍，微信这类小字密集的页面错位明显减少",
                                   @"面板：每页显示行数放到 20 行也不再注销（环视图栈数组越界已修，屏幕放不下会自动按实际行数分页）"]},
+        @{@"v": @"1.3.84", @"n": @[@"新增呼出样式：设置 → 短柄 → 呼出样式，可在「短柄（竖条）」和「悬浮球」之间切换，只换外形",
+                                  @"悬浮球半透明玻璃感、平时贴边只露半颗、拖动时整颗回到屏内，直径 28~64pt 可调",
+                                  @"悬浮球的点击、轻扫呼出、上下拖动调位置、长按换边与短柄完全一致",
+                                  @"长截图：单帧位移超过帧高 25% 时收紧校验，快速甩动那一段不再出现轻微重影",
+                                  @"长截图算法层的 162 项离线回归测试接进 CI，位移/拼接/静止判定改坏了会直接报红"]},
     ];
 }
 

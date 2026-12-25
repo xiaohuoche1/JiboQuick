@@ -1153,6 +1153,7 @@ static void JBSLicenseConfirmNow(UIViewController *page, UIButton *ok) {
 static NSInteger JBSIntPref(NSString *key, NSInteger fallback);
 static NSDictionary *JBSCycleTable(void);
 static NSDictionary *JBSSliderSpec(NSString *action);
+static NSString *JBSHandleStyleName(NSInteger v);
 
 @implementation JBSQuickPrefsController
 
@@ -1301,6 +1302,8 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
             @"handleHotWidthSlider": @"hand.point.left.fill",
             @"rowHeightSlider": @"rectangle.compress.vertical",
             @"panelPerPageSlider": @"list.number",
+            @"ballSizeSlider": @"circle.circle",
+            @"pickHandleStyle": @"circle.dashed",
             @"pickHandleColor": @"paintpalette.fill",
             @"pickPanelTheme": @"square.grid.2x2.fill",
             @"pickCustom1App": @"square.grid.2x2",
@@ -1401,7 +1404,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.83";
+    if (!ver.length) ver = @"1.3.84";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1558,6 +1561,8 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
             cell.detailTextLabel.text = JBSRespringModeName(JBSIntPref(@"RespringMode", 0));
         } else if ([it[@"action"] isEqualToString:@"pickPanelTheme"]) {
             cell.detailTextLabel.text = JBSPanelThemeName(JBSIntPref(@"PanelTheme", 0));
+        } else if ([it[@"action"] isEqualToString:@"pickHandleStyle"]) {
+            cell.detailTextLabel.text = JBSHandleStyleName(JBSIntPref(@"HandleStyle", 0));
         }
     }
     return cell;
@@ -1772,6 +1777,8 @@ static NSDictionary *JBSSliderSpec(NSString *action) {
         return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
     if ([action isEqualToString:@"panelPerPageSlider"])
         return @{@"key": @"PanelPerPage", @"min": @4, @"max": @20, @"step": @1, @"def": @6};
+    if ([action isEqualToString:@"ballSizeSlider"])
+        return @{@"key": @"BallSize", @"min": @28, @"max": @64, @"step": @2, @"def": @44};
     return nil;
 }
 
@@ -1924,6 +1931,92 @@ static UIColor *JBSHandleColorSwatch2(NSInteger i) {
 }
 
 /* 面板主题：9 款列表，点一条立刻写偏好，回桌面下次呼出就变。 */
+/* 呼出样式：短柄（原来的竖条）/ 悬浮球。只改外形，点击、轻扫、上下拖动、
+ * 长按换边这些交互完全走同一套代码，用户不用重新学。 */
+static NSString *JBSHandleStyleName(NSInteger v) {
+    return (v == 1) ? @"悬浮球（贴边半隐）" : @"短柄（竖条）";
+}
+
+- (void)jbsImpl_pickHandleStyle:(id)sender {
+    CGFloat cw = 0;
+    UIView *card = JBSCardBegin(self, &cw);
+    if (!card) return;
+    card.bounds = CGRectMake(0, 0, cw, 10);
+
+    CGFloat pad = 18, y = pad;
+    UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 22)];
+    t.text = @"呼出样式";
+    t.font = [UIFont boldSystemFontOfSize:17];
+    t.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:t];
+    y += 26;
+
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(pad, y, cw - pad * 2, 16)];
+    sub.text = @"只换外形，点击 / 轻扫 / 拖动 / 换边都一样";
+    sub.font = [UIFont systemFontOfSize:12];
+    sub.textColor = UIColor.secondaryLabelColor;
+    sub.textAlignment = NSTextAlignmentCenter;
+    [card addSubview:sub];
+    y += 24;
+
+    NSInteger cur = JBSIntPref(@"HandleStyle", 0);
+    CGFloat rowH = 46;
+    for (NSInteger i = 0; i < 2; i++) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(pad, y + i * rowH, cw - pad * 2, rowH - 6);
+        b.tag = i;
+        b.backgroundColor = (i == cur) ? [UIColor tertiarySystemFillColor] : UIColor.clearColor;
+        b.layer.cornerRadius = 9;
+        b.layer.cornerCurve = kCACornerCurveContinuous;
+        b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+        b.contentEdgeInsets = UIEdgeInsetsMake(0, 12, 0, 12);
+        [b setTitle:JBSHandleStyleName(i) forState:UIControlStateNormal];
+        [b setTitleColor:UIColor.labelColor forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:15
+                                             weight:(i == cur) ? UIFontWeightSemibold
+                                                               : UIFontWeightRegular];
+        if (i == cur) {
+            UIImageView *tick = [[UIImageView alloc] initWithImage:
+                                 [UIImage systemImageNamed:@"checkmark"]];
+            tick.tintColor = UIColor.systemBlueColor;
+            tick.frame = CGRectMake(b.bounds.size.width - 30,
+                                    (b.bounds.size.height - 18) / 2, 18, 18);
+            tick.userInteractionEnabled = NO;
+            [b addSubview:tick];
+        }
+        [b addTarget:self action:@selector(jbsHandleStylePicked:)
+    forControlEvents:UIControlEventTouchUpInside];
+        [card addSubview:b];
+    }
+    y += rowH * 2 + 6;
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(pad, y, cw - pad * 2, 40);
+    [close setTitle:@"取消" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(jbsDismissOverlay)
+    forControlEvents:UIControlEventTouchUpInside];
+    [card addSubview:close];
+
+    JBSCardFinish(card, y + 44);
+}
+
+- (void)jbsHandleStylePicked:(UIButton *)sender {
+    NSInteger idx = sender.tag;
+    JBSSetIntPref(@"HandleStyle", idx);
+    JBSPrefsLog(@"呼出样式 -> %ld（%@）", (long)idx, JBSHandleStyleName(idx));
+    [self jbsDismissOverlay];
+    if (gJBSTable) [gJBSTable reloadData];
+}
+
+- (void)pickHandleStyle:(id)sender {
+    JBSPrefsLog(@"动作 pickHandleStyle 开始");
+    @try {
+        [self jbsImpl_pickHandleStyle:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickHandleStyle 抛异常：%@ %@", e.name, e.reason);
+    }
+}
+
 - (void)jbsImpl_pickPanelTheme:(id)sender {
     CGFloat cw = 0;
     UIView *card = JBSCardBegin(self, &cw);

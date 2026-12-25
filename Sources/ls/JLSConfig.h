@@ -23,7 +23,11 @@
 #define JLS_TRACK_ROW_STEP         1      /* 纵向不降采样：位移直接等于源图像素 */
 #define JLS_TRACK_COL_STEP         2      /* 横向每 4 列取 1 列（位移只看纵向，抽样无损） */
 #define JLS_MIN_OVERLAP_RATIO      0.08   /* 至少要有 8% 重叠才敢拼 */
-#define JLS_MAX_SHIFT_RATIO        0.45   /* 单帧最多前进 45%：0.85 时一甩就把整屏重复拼进去 */
+#define JLS_MAX_SHIFT_RATIO        0.45
+/* 单帧位移超过帧高这个比例，视为"甩太快/丢帧太多"：重叠区不够，
+ * 位移估计一旦偏 1~2 行就会在那一段留下错位或重影，所以对这种帧
+ * 把代价门限收紧（见 JLStitch.c），不合格就丢掉等下一帧 */
+#define JLS_BIG_SHIFT_RATIO        0.25   /* 单帧最多前进 45%：0.85 时一甩就把整屏重复拼进去 */
 #define JLS_ACCEPT_COST            9.0    /* 最佳位移的平均像素差 < 9 → 接受这一帧 */
 #define JLS_COARSE_STEP            1      /* 粗搜步长：用行剖面逐行扫，不漏小位移 */
 #define JLS_FINE_RADIUS            6      /* 精搜半径（二维代价） */

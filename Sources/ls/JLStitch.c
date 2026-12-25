@@ -125,6 +125,16 @@ JLSTrackResult JLSStitcherPush(JLSStitcher *st, const JLSRGBA *frame) {
         return r;
     }
 
+    /* 大位移帧二次校验：位移超过帧高 25% 时重叠区已经很薄，模糊/周期纹理
+     * 更容易把位移估歪；这类帧要求代价只有普通帧的一半才收，否则丢掉等下一帧。
+     * 正常滑动（一帧几十行）完全不受影响。 */
+    if (r.dySource > (int)(st->prev.gh * JLS_BIG_SHIFT_RATIO) &&
+        r.cost > JLS_ACCEPT_COST * 0.5) {
+        JLSGrayFree(&cur);
+        st->framesDropped++;
+        return r;
+    }
+
     /* 接缝校验：新内容第一行（cur band 内第 gh-shift 行）应与画布末行吻合 */
     int seamY = st->bandBottom - r.dySource;
     if (seamY < st->bandTop) { JLSGrayFree(&cur); st->framesDropped++; return r; }

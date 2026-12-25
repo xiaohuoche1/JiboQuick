@@ -212,6 +212,10 @@ def main():
         m = re.search(r'#define\s+JLS_MAX_CANVAS_ROWS\s+(\d+)', cc)
         check(m is not None and int(m.group(1)) <= 16000,
               'JLS_MAX_CANVAS_ROWS must stay <=16000 (720x4B/row => 46MB ceiling in SpringBoard)')
+        m = re.search(r'#define\s+JLS_BIG_SHIFT_RATIO\s+([0-9.]+)', cc)
+        check(m is not None and float(m.group(1)) <= 0.30,
+              'JLS_BIG_SHIFT_RATIO must exist and be <=0.30: large shifts need a stricter '
+              'cost gate, otherwise one fast flick leaves a smeared band in the long shot')
         m = re.search(r'#define\s+JLS_MAX_SHIFT_RATIO\s+([0-9.]+)', cc)
         check(m is not None and float(m.group(1)) <= 0.50,
               'JLS_MAX_SHIFT_RATIO must stay <=0.5, otherwise one flick duplicates a whole screen')
