@@ -159,6 +159,8 @@ static int JBLS2RGBAFromCGImage(CGImageRef img, JLSRGBA *out) {
 @property (nonatomic, assign) NSInteger beats;
 @property (nonatomic, assign) BOOL tickIn;
 @property (nonatomic, assign) BOOL grabInFlight;
+@property (nonatomic, assign) int lastRows;
+@property (nonatomic, assign) NSTimeInterval lastRowsT;
 @property (nonatomic, assign) NSTimeInterval lastTickDone;
 @property (nonatomic, assign) BOOL finishing;
 @end
@@ -178,8 +180,13 @@ static JBSLS2Session *gLS2 = nil;
     int fh = (int)lround(720.0 * pt.height / MAX(pt.width, 1.0));
     /* 顶部 11.5%：横幅(54pt) + 状态栏都要落进裁掉区，否则横幅上的倒计时、
      * "请滑动页面"这些字每帧都在变，diff 永远判定"画面在动"，滑完不停 */
-    JLSStitchCoreSetInsets(self.core, (int)lround(fh * 0.115), (int)lround(fh * 0.045));
+    /* 底部 10%：微信这类页面的输入栏（文件/照片/拍摄…+安全区）是**固定**的，
+     * 不随滚动，只裁 4.5% 会把它当内容一遍遍拼进去（长图下半截全是重复输入栏），
+     * 而且每帧都"新增"内容，静止判定永远不成立。 */
+    JLSStitchCoreSetInsets(self.core, (int)lround(fh * 0.115), (int)lround(fh * 0.10));
 
+    self.lastRows = -1;
+    self.lastRowsT = JLSMonotonic();
     [self buildBar];
     JLSStitchCoreBegin(self.core, JLSMonotonic());
     [self updateTip];
@@ -302,7 +309,8 @@ static JBSLS2Session *gLS2 = nil;
         NSString *cdText = cd > 0 ? [NSString stringWithFormat:@"%d", cd] : @"";
         dispatch_async(dispatch_get_main_queue(), ^{
             if (self.finishing || !self.countLabel) return;
-            if (cdText.length) self.countLabel.text = cdText;
+            self.countLabel.text = cdText;
+            self.countLabel.hidden = (cdText.length == 0);
         });
         [self tickOnQueue];
         return;
@@ -386,6 +394,22 @@ static JBSLS2Session *gLS2 = nil;
     }
 
     if (done) { [self finishWithCore]; return; }
+
+    /* 兜底 0：画布连续 3 秒没有新增行 = 用户已经滑到底停手。
+     * 不依赖 diff（固定区域、动画、模糊都可能把 diff 顶高），只看"还有没有新内容" */
+    if (self.core && self.core->flow.state == JLSStateRecording) {
+        int rows = self.core->stitcher.rows;
+        if (rows != self.lastRows) {
+            self.lastRows = rows;
+            self.lastRowsT = now;
+        } else if (now - self.lastRowsT > 3.0) {
+            JBSQuickLog(@"长截图2：画布 3 秒没新增（停在 %d 行），按滑完自动收尾", rows);
+            self.lastRowsT = now;
+            JLSStitchCoreStopNow(self.core, now);
+            [self finishWithCore];
+            return;
+        }
+    }
 
     /* 兜底 1：开录后 8 秒一帧都没拼进画布 → 说明通道没通，别挂在那儿 */
     if (self.recStart > 0) {
