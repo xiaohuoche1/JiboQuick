@@ -45,6 +45,7 @@ def strip_comments(src):
 
 
 def main():
+    _ball_hot_band()
     files = sorted(SRC.glob('*.m'))
     check(len(files) >= 6, f'expected >=6 sources, found {len(files)}')
 
@@ -230,6 +231,19 @@ def main():
         print('  FAIL:', x)
     return 1 if fails else 0
 
+
+def _ball_hot_band():
+    """悬浮球的可点深度必须跟「呼出触摸宽度」走，并且至少盖住露出来的半颗球。
+    只写 hotW = D 时，球模式下这条设置完全失效（用户调大也点不着）。"""
+    src = (SRC / 'JBSQuickController.m').read_text()
+    i = src.find('- (void)layoutBall')
+    body = src[i:i + 2600]
+    check('JBSHandleEdgeBand()' in body,
+          'layoutBall must read HandleHotWidth (JBSHandleEdgeBand) so the hot band works in ball mode')
+    check(re.search(r'hotW\s*=\s*band\s*\+\s*D\s*\*\s*0\.5', body) is not None,
+          'layoutBall must size the window as band + half ball')
+    check('screenX' in src[i:i + 9000] or 'distFromEdge' in src,
+          'hitTest must measure distance in screen space')
 
 if __name__ == '__main__':
     sys.exit(main())

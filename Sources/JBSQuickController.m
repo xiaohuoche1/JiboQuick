@@ -99,7 +99,10 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
      * 两种情况下窗口朝屏幕中心的那一侧就是"里面"，超出设置那条带宽就还给 App。 */
     CGFloat screenW = self.screen.bounds.size.width;
     BOOL right = (self.frame.origin.x + self.frame.size.width * 0.5) > screenW * 0.5;
-    CGFloat distFromEdge = right ? (self.frame.size.width - point.x) : point.x;
+    /* 用屏幕坐标算"离这条边多远"，不用窗口宽度减 point.x —— 悬浮球的窗口会
+     * 有一截落在屏幕外（球右半颗），按窗口宽度减会平白多出那半颗的距离。 */
+    CGFloat screenX = self.frame.origin.x + point.x;
+    CGFloat distFromEdge = right ? (screenW - screenX) : screenX;
     CGFloat band = JBSHandleEdgeBand();
     /* 球贴边半隐时，屏上露出来的就是半个球：允许带至少盖住这半个球，
      * 否则球一大（>48pt）整颗都点不动 —— 用户会觉得"换样式后点不开了" */
@@ -820,26 +823,36 @@ static BOOL JBSDeviceLocked(void) {
     ((JBSHandleWindow *)w).ballMode = YES;
     ((JBSHandleWindow *)w).ballDiameter = D;
 
-    CGFloat hotW = D;
+    /* 可点深度：设置里那条「呼出触摸宽度」对球同样生效（从屏幕边缘往里多少 pt
+     * 算点中），但至少盖住露在外面的半颗球，不然球一大就整颗点不动。
+     * 窗口 = 这段深度 + 半颗球，球右半颗落在屏幕外，看起来还是"贴边露半个"。 */
+    CGFloat band = JBSHandleEdgeBand();
+    if (band < D * 0.5 + 6.0) band = D * 0.5 + 6.0;
+    CGFloat hotW = band + D * 0.5;
     CGFloat hotH = D + 24.0;              /* 上下各 12pt 触摸余量，手指压偏也能拖 */
     CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
                                safe.top, safe.bottom, hotH);
     self.handleCenterY = cy;
 
-    CGFloat fullX = right ? screen.size.width - D : 0.0;
-    CGFloat halfX = right ? screen.size.width - D * 0.5 : -D * 0.5;
+    CGFloat fullX = right ? screen.size.width - hotW : 0.0;
+    CGFloat halfX = right ? screen.size.width - band : -D * 0.5;
+    /* 球在窗口里的位置：右边模式下球心正好压屏幕右缘（露左半颗），
+     * 左边模式球心压左缘。球整颗仍在窗口内，点得到。 */
+    CGFloat ballX = right ? (hotW - D) : 0.0;
 
     if (self.dragging) {
         w.frame = CGRectMake(fullX, 0, hotW, screen.size.height);
         self.hotView.frame = CGRectMake(0, cy - hotH * 0.5, hotW, hotH);
+        ballX = right ? (hotW - D) : 0.0;
     } else {
         w.frame = CGRectMake(halfX, cy - hotH * 0.5, hotW, hotH);
         self.hotView.frame = CGRectMake(0, 0, hotW, hotH);
+        ballX = right ? (hotW - D) : 0.0;
     }
 
     UIView *ball = self.handleBar;
     if (!ball) return;
-    ball.frame = CGRectMake(0, (hotH - D) * 0.5, D, D);
+    ball.frame = CGRectMake(ballX, (hotH - D) * 0.5, D, D);
     ball.layer.cornerRadius = D * 0.5;
     ball.layer.cornerCurve = kCACornerCurveContinuous;
     ball.layer.borderWidth = 1.0;
@@ -887,8 +900,8 @@ static BOOL JBSDeviceLocked(void) {
     static CGFloat lastD = -1;
     if (fabs(D - lastD) > 0.5) {
         lastD = D;
-        JBSQuickLog(@"悬浮球：布局 D=%.0f hotW=%.0f hotH=%.0f 边=%@ 贴边=%@",
-                    D, hotW, hotH, right ? @"右" : @"左",
+        JBSQuickLog(@"悬浮球：布局 D=%.0f 带宽=%.0f hotW=%.0f hotH=%.0f 边=%@ 贴边=%@",
+                    D, band, hotW, hotH, right ? @"右" : @"左",
                     self.dragging ? @"整颗" : @"半隐");
     }
 }
