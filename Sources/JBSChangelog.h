@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.81"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.82"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -126,6 +126,10 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"手停 2 秒就出图；出图、编码、存相册全在后台，横幅一收就能继续用手机",
                                   @"存好会提醒「长截图已存到相册 · 共 N 段」",
                                   @"「每页显示行数」从排序弹窗里挪到设置页独立分组「面板分页」，最多 20 行"]},
+        @{@"v": @"1.3.82", @"n": @[@"长截图内核整段换成 JiboLongShot 1.0.0：行剖面取候选 + 二维精修 + 周期歧义消解，等行高的列表不再锁死在一个周期里",
+                                  @"帧源改成抓屏（720 宽、0.05 秒一拍），SpringBoard 里录屏通道本来就不出帧，现在不再白等",
+                                  @"2 秒倒计时 → 手指上滑 → 手停 2 秒自动出图，出图、编码、存相册全在后台",
+                                  @"存好会提醒「长截图已存到相册 · 宽×高」"]},
     ];
 }
 

@@ -22,7 +22,14 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSClipStore.m \
                   Sources/JBSClipPanel.m \
                   Sources/JBSRegionShot.m \
-                  Sources/JBSLongShot.m \
+                  Sources/JBSLongShotV2.m \
+                  Sources/ls/JLSFrame.c \
+                  Sources/ls/JLSTrack.c \
+                  Sources/ls/JLStitch.c \
+                  Sources/ls/JLSFlow.c \
+                  Sources/ls/JLSQueue.c \
+                  Sources/ls/JLSPng.c \
+                  Sources/ls/JLSStitchCore.c \
                   Sources/JBSLicense.m \
                   Sources/JBScreenRecorder.m \
                   Sources/JBAngel.m \
@@ -30,8 +37,8 @@ JiboQuick_FILES = Sources/JBSEntry.m \
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
 JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface
-JiboQuick_LIBRARIES = sqlite3
-JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions \
+JiboQuick_LIBRARIES = sqlite3 z
+JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions -ISources/ls \
                    -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
                   
 JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
