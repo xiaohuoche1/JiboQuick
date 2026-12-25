@@ -338,13 +338,13 @@ void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
     NSString *ident = JBSOCRPost(prepared);
     if (!ident) { JBSRecognizeTextLocal(img, done); return; }
-    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 2.6;
+    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 6.0;
     JBSOCRPoll(ident, deadline, ^(NSString *text, BOOL resolved) {
         if (resolved) {
             if (done) done(text);
             return;
         }
-        JBSQuickLog(@"区域截图：App 侧 2.6 秒没应答，退回本进程识别");
+        JBSQuickLog(@"区域截图：App 侧 6 秒没应答，退回本进程识别");
         JBSRecognizeTextLocal(img, done);
     });
 }
@@ -684,7 +684,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     /* 容差要跟着框的短边走：101×34 这么小的框，固定 26pt 会让四个角的判定区
      * 把整个框盖住 —— 每次按下去都被当成"拖角改大小"，整块拖动的分支永远进不去。
      * 日志里就是这个现象：框里按住没反应。 */
-    CGFloat tol = MIN(22.0, MAX(9.0, MIN(_boxRect.size.width, _boxRect.size.height) / 3.0));
+    CGFloat tol = MIN(20.0, MAX(8.0, MIN(_boxRect.size.width, _boxRect.size.height) / 4.0));
     NSArray *pts = @[[NSValue valueWithCGPoint:_boxRect.origin],
                      [NSValue valueWithCGPoint:CGPointMake(CGRectGetMaxX(_boxRect), _boxRect.origin.y)],
                      [NSValue valueWithCGPoint:CGPointMake(_boxRect.origin.x, CGRectGetMaxY(_boxRect))],
@@ -741,7 +741,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 
     /* 和选框拼成一块：宽度跟选框走（太窄给个下限，太宽留出边距），
      * 贴着选框的下边放，圆角只留在外侧那两条边。 */
-    CGFloat minW = 3 * 56.0 + 8.0;                 /* 三颗按钮挤得下的最小宽度 */
+    CGFloat minW = 3 * 34.0 + 8.0;                 /* 三颗按钮挤得下的最小宽度（再窄字就压一起了） */
     CGFloat w = MAX(minW, MIN(_boxRect.size.width, s.width - 24.0));
     CGFloat h = 68.0;
     CGFloat x = round(CGRectGetMidX(_boxRect) - w / 2.0);
