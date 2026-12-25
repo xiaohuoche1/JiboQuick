@@ -1309,31 +1309,29 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
 - (UIView *)itemViewAtPoint:(CGPoint)point {
     if (!self.tapSelectEnabled) return nil;
-    /* 不能"第一个包含点的就算" —— 环形排布时相邻气泡的外接矩形会重叠，
-     * 按下"付款码"很可能先命中排在它前面的"扫一扫"，表现就是点付款码弹出扫一扫。
-     * 所以在所有包含该点的条目里，取圆心离手指最近的那个。 */
-    JBSRingItemView *best = nil;
-    CGFloat bestDist = CGFLOAT_MAX;
+    /* 1.3.96：先按"行框"认领。
+     * 以前是所有行比圆心远近，一行里的标题在气泡下方，点标题时离下一行的圆心
+     * 反而更近 —— 于是点 A 行跑 B 行的动作，手感就是"点击错乱"。
+     * 列表里的行是竖排、行框互不重叠，谁框住手指就是谁，最稳。 */
     for (JBSRingItemView *iv in self.itemViews) {
-        /* 命中区按气泡本身算，但往外放 6pt —— 手指不会正好点在圆心，
-         * 而且标题在气泡下面，点标题也该算选中。 */
-        CGRect bubble = CGRectInset(iv.bubble.frame, -14, -14);
-        bubble = [iv convertRect:bubble toView:self];
-        CGRect withTitle = CGRectUnion(bubble, [iv convertRect:iv.titleLabel.frame toView:self]);
-        if (!CGRectContainsPoint(withTitle, point)) continue;
-        CGPoint c = iv.center;
-        CGFloat dx = point.x - c.x, dy = point.y - c.y;
-        CGFloat d = sqrt(dx * dx + dy * dy);
-        if (d < bestDist) { bestDist = d; best = iv; }
+        if (iv.hidden || iv.alpha < 0.5) continue;
+        CGRect f = [iv convertRect:iv.bounds toView:self];
+        if (CGRectContainsPoint(f, point)) return iv;
     }
-    if (best) return best;
-    /* 兜底：手指落在两行之间的缝里、或气泡边缘外一点点，取 46pt 内最近的那个。
-     * 以前这里直接返回 nil，表现是"明明看着点上了，面板却整个收掉"。 */
+    /* 2) 落在两行之间的缝里：只认最近且 12pt 以内的那一行，
+     * 不要像以前那样放到 46pt —— 那会把隔壁行整段吃掉。 */
+    JBSRingItemView *best = nil;
+    CGFloat bestDist = 12.0;
     for (JBSRingItemView *iv in self.itemViews) {
-        CGPoint c = iv.center;
-        CGFloat dx = point.x - c.x, dy = point.y - c.y;
+        if (iv.hidden || iv.alpha < 0.5) continue;
+        CGRect f = [iv convertRect:iv.bounds toView:self];
+        CGFloat dx = 0, dy = 0;
+        if (point.x < CGRectGetMinX(f)) dx = CGRectGetMinX(f) - point.x;
+        else if (point.x > CGRectGetMaxX(f)) dx = point.x - CGRectGetMaxX(f);
+        if (point.y < CGRectGetMinY(f)) dy = CGRectGetMinY(f) - point.y;
+        else if (point.y > CGRectGetMaxY(f)) dy = point.y - CGRectGetMaxY(f);
         CGFloat d = sqrt(dx * dx + dy * dy);
-        if (d <= 46.0 && d < bestDist) { bestDist = d; best = iv; }
+        if (d <= bestDist) { bestDist = d; best = iv; }
     }
     return best;
 }

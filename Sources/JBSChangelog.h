@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.95"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.96"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -155,6 +155,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.88", @"n": @[@"更新赞助说明：2026-12-25 起定价五块，已购买的不会涨价，后续照常更新维护",
                                   @"软件源详情页同步补上新功能说明（自定义槽位五个、长按浮成悬浮小窗）",
                                   @"功能与设置项与 1.3.87 完全一致，只是介绍与文案更新"]},
+        @{@"v": @"1.3.96", @"n": @[@"面板点击不再错行：改成按行框认领，点哪行就是哪行（以前按圆心远近算，点行内文字会落到下一行）",
+                                  @"识别改走剪贴板通道：文件那条路在 App 沙盒里读不到，一直悄悄退回 Fast 档，所以只认英文；现在桌面把图放剪贴板、App 侧取图跑中文识别再把文字放回来",
+                                  @"选区拖动重做：整框铺透明抓手，框里随便按住都能整块挪；四角各自可抓，抓角才改大小"]},
         @{@"v": @"1.3.95", @"n": @[@"识别汉字修好了：取字请求改走前台 App 自己的容器（App 沙盒读不到外面的共享目录，之前一直悄悄退回桌面 Fast 档，汉字就变成字母）",
                                   @"中文识别显式指定简体/繁体+英文，iOS 16 起走新版识别模型",
                                   @"点「识别」「保存」做完自动关闭浮层并还回短柄，不用再点关闭",

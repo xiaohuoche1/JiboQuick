@@ -244,105 +244,51 @@ static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSStri
     return [lines componentsJoinedByString:@"\n"];
 }
 
-/* ---- 跨进程取字 ----
- * SpringBoard 进程里 Vision 的 Accurate 档必失败（Error computing NN outputs），
- * 而 Fast 档不支持中文，认汉字出来是一堆拉丁乱码。所以主通道改成：
- * 图写到 /var/mobile/Library/JiboQuick/ocr，发一条 Darwin 通知，
- * 由注入到前台 App 的 JiboPaste.dylib 跑 Vision（App 进程里正常），
- * 结果写回 res-<id>.txt；这边轮询等文件。等不到才退回本进程识别。 */
-static NSString *const kJBSOCRDir = @"/var/mobile/Library/JiboQuick/ocr";
+/* ---- 跨进程取字：走系统剪贴板 ----
+ * 为什么不用文件：注入 App 的 dylib 跑在 App 沙盒里，
+ * /var/mobile/Library/JiboQuick 那条路它读不了也写不了（1.3.94/1.3.95 两次都栽在这），
+ * 表现就是"App 侧一直没应答"，桌面只能退回本进程 Fast 档 —— 汉字全变字母。
+ * 剪贴板是系统服务，两边都能用，而且「识别」本来最后就是把文字放进剪贴板，
+ * 语义上也对得上：这边先把图放进去，App 侧认出文字后把带标记的文字放回来。 */
 static NSString *const kJBSOCRRequestNotify = @"com.jiboteng.quick/ocr.request";
+static NSString *const kJBSOCRMarker = @"#JQOCR#";
 
-/* 前台 App 的数据容器（它自己沙盒里，写进去它一定能读）。
- * 这是 1.3.95 的关键：注入 App 的 dylib 跑在 App 沙盒里，
- * 读写 /var/mobile/Library/... 会被拒，所以老方案 App 侧根本读不到请求。 */
-static NSString *JBSFrontAppContainer(void) {
-    Class cls = objc_getClass("LSApplicationWorkspace");
-    if (!cls) return nil;
-    SEL defSel = NSSelectorFromString(@"defaultWorkspace");
-    if (![cls respondsToSelector:defSel]) return nil;
-    id ws = ((id (*)(id, SEL))objc_msgSend)((id)cls, defSel);
-    if (!ws) return nil;
-    SEL frontSel = NSSelectorFromString(@"frontmostApplication");
-    if (![ws respondsToSelector:frontSel]) return nil;
-    id app = ((id (*)(id, SEL))objc_msgSend)(ws, frontSel);
-    if (!app) return nil;
-    SEL urlSel = NSSelectorFromString(@"dataContainerURL");
-    if (![app respondsToSelector:urlSel]) return nil;
-    id url = ((id (*)(id, SEL))objc_msgSend)(app, urlSel);
-    if (![url isKindOfClass:NSURL.class]) return nil;
-    NSString *path = ((NSURL *)url).path;
-    return path.length ? path : nil;
-}
-
-/* 请求写这几个目录：前台 App 容器（首选，沙盒里也读得到）+ 老的共享目录 */
-static NSArray<NSString *> *JBSOCRRequestDirs(void) {
-    NSMutableArray<NSString *> *dirs = [NSMutableArray array];
-    NSString *container = JBSFrontAppContainer();
-    if (container.length) {
-        [dirs addObject:[container stringByAppendingPathComponent:@"Library/JiboQuick/ocr"]];
-    }
-    [dirs addObject:kJBSOCRDir];
-    return dirs;
-}
-
-static NSString *JBSOCRPost(UIImage *img) {
+/* 图放进剪贴板 + 通知 App 侧来取 */
+static BOOL JBSOCRPostPasteboard(UIImage *img) {
     NSData *png = UIImagePNGRepresentation(img);
-    if (!png.length) return nil;
-    NSString *ident = [NSString stringWithFormat:@"%.0f-%d",
-                       [NSDate date].timeIntervalSince1970 * 1000.0, (int)getpid()];
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSMutableArray<NSString *> *written = [NSMutableArray array];
-    for (NSString *dir in JBSOCRRequestDirs()) {
-        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-        NSString *pngPath = [dir stringByAppendingPathComponent:@"req.png"];
-        NSString *idPath = [dir stringByAppendingPathComponent:@"req.id"];
-        if ([png writeToFile:pngPath atomically:YES]
-            && [[ident dataUsingEncoding:NSUTF8StringEncoding] writeToFile:idPath atomically:YES]) {
-            [written addObject:dir];
-        }
-    }
-    if (!written.count) return nil;
+    if (!png.length) return NO;
+    UIPasteboard *pb = UIPasteboard.generalPasteboard;
+    pb.items = @[@{@"public.png": png}];
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                          (__bridge CFStringRef)kJBSOCRRequestNotify,
                                          NULL, NULL, true);
-    JBSQuickLog(@"区域截图：取字请求已发出 %@ 图=%ld 字节 目录=%lu（前台容器=%@）",
-                ident, (long)png.length, (unsigned long)written.count,
-                written.firstObject);
-    return ident;
+    JBSQuickLog(@"区域截图：取字请求已放进剪贴板 图=%.0fx%.0f %ld 字节",
+                img.size.width, img.size.height, (long)png.length);
+    return YES;
 }
 
-/* 轮询结果文件；resolved=NO 表示这段时间里没人应答（去做本地兜底）。 */
-static void JBSOCRPoll(NSString *ident, NSTimeInterval deadline, void (^done)(NSString *text, BOOL resolved)) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSString *dir in JBSOCRRequestDirs()) {
-        NSString *txt = [dir stringByAppendingPathComponent:
-                         [NSString stringWithFormat:@"res-%@.txt", ident]];
-        NSString *fail = [dir stringByAppendingPathComponent:
-                          [NSString stringWithFormat:@"res-%@.fail", ident]];
-        if ([fm fileExistsAtPath:txt]) {
-            NSString *t = [NSString stringWithContentsOfFile:txt encoding:NSUTF8StringEncoding error:NULL];
-            [fm removeItemAtPath:txt error:NULL];
-            JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字（%@）",
-                        (unsigned long)t.length, dir);
-            if (done) done(t ?: @"", YES);
-            return;
-        }
-        if ([fm fileExistsAtPath:fail]) {
-            NSString *why = [NSString stringWithContentsOfFile:fail
-                                                     encoding:NSUTF8StringEncoding error:NULL];
-            [fm removeItemAtPath:fail error:NULL];
-            JBSQuickLog(@"区域截图：App 侧取字失败：%@", why.length ? why : @"框架没给原因");
+/* 等 App 侧把 "#JQOCR#文字" 放回剪贴板；等不到返回 NO */
+static void JBSOCRPollPasteboard(NSTimeInterval deadline,
+                                 void (^done)(NSString *text, BOOL resolved)) {
+    NSString *str = UIPasteboard.generalPasteboard.string;
+    if ([str hasPrefix:kJBSOCRMarker]) {
+        NSString *body = [str substringFromIndex:kJBSOCRMarker.length];
+        JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字（剪贴板）", (unsigned long)body.length);
+        if ([body hasPrefix:@"ERR:"]) {
+            JBSQuickLog(@"区域截图：App 侧取字失败：%@",
+                        [body substringFromIndex:4]);
             if (done) done(nil, YES);
             return;
         }
+        if (done) done(body, YES);
+        return;
     }
     if ([NSDate date].timeIntervalSince1970 >= deadline) {
         if (done) done(nil, NO);
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ JBSOCRPoll(ident, deadline, done); });
+                   dispatch_get_main_queue(), ^{ JBSOCRPollPasteboard(deadline, done); });
 }
 
 /* 本进程兜底：Accurate 先试（万一宿主允许），Failed 再用 Fast。
@@ -382,10 +328,9 @@ static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
     UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-    NSString *ident = JBSOCRPost(prepared);
-    if (!ident) { JBSRecognizeTextLocal(img, done); return; }
+    if (!JBSOCRPostPasteboard(prepared)) { JBSRecognizeTextLocal(img, done); return; }
     NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 6.0;
-    JBSOCRPoll(ident, deadline, ^(NSString *text, BOOL resolved) {
+    JBSOCRPollPasteboard(deadline, ^(NSString *text, BOOL resolved) {
         if (resolved) {
             if (done) done(text);
             return;
@@ -641,7 +586,14 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
         h.layer.cornerRadius = 4;
         h.tag = 810 + i;
         h.hidden = YES;
-        h.userInteractionEnabled = NO;
+        /* 角上要真的能抓：以前靠"点是不是落在角的判定区"猜，小框必失手。
+         * 现在四个角自己是可交互视图，各带一个 pan，抓谁一目了然。 */
+        h.userInteractionEnabled = YES;
+        UIPanGestureRecognizer *hp = [[UIPanGestureRecognizer alloc]
+                                      initWithTarget:self action:@selector(cornerPanned:)];
+        hp.minimumNumberOfTouches = 1;
+        hp.maximumNumberOfTouches = 1;
+        [h addGestureRecognizer:hp];
         [self.view addSubview:h];
     }
 
@@ -835,17 +787,59 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     }
 }
 
-/* 抓手范围：选框内部、避开四角那条判定带，太小的框干脆不铺（免得连角都抓不到） */
+/* 抓手：铺满整个选框。四角把手压在它上面（角上抓的是改大小），
+ * 所以框里随便按住就能整块挪，再不用判断"点会不会被角吃掉"。 */
 - (void)layoutDragPad {
     if (!_dragPad) return;
     if (!_selected || CGRectIsEmpty(_boxRect)) { _dragPad.hidden = YES; return; }
-    CGFloat tol = MIN(20.0, MAX(8.0, MIN(_boxRect.size.width, _boxRect.size.height) / 4.0)) + 2.0;
-    CGRect pad = CGRectInset(_boxRect, tol, tol);
-    if (pad.size.width < 14.0 || pad.size.height < 14.0) { _dragPad.hidden = YES; return; }
-    _dragPad.frame = pad;
+    if (_boxRect.size.width < 20.0 || _boxRect.size.height < 20.0) { _dragPad.hidden = YES; return; }
+    _dragPad.frame = _boxRect;
     _dragPad.hidden = NO;
     [self.view bringSubviewToFront:_dragPad];
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *h = [self.view viewWithTag:810 + i];
+        if (h && !h.hidden) [self.view bringSubviewToFront:h];
+    }
+    if (_sizeLabel && !_sizeLabel.hidden) [self.view bringSubviewToFront:_sizeLabel];
     if (_toolbar && !_toolbar.hidden) [self.view bringSubviewToFront:_toolbar];
+}
+
+/* 抓角改大小：手按在哪个角上就动哪个角 */
+- (void)cornerPanned:(UIPanGestureRecognizer *)pan {
+    if (_finished || _busy) return;
+    UIView *h = pan.view;
+    NSInteger idx = h.tag - 810;
+    if (idx < 0 || idx > 3) return;
+    CGPoint p = [pan locationInView:self.view];
+    CGSize size = self.view.bounds.size;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _mode = JBSShotModeResize;
+        _corner = idx;
+        _fixedCorner = CGPointMake((idx == 0 || idx == 2) ? CGRectGetMaxX(_boxRect) : _boxRect.origin.x,
+                                   (idx < 2) ? CGRectGetMaxY(_boxRect) : _boxRect.origin.y);
+        JBSQuickLog(@"区域截图：抓角 %ld 开始 选区=%.0f,%.0f %.0f×%.0f", (long)idx,
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGFloat x0 = MIN(_fixedCorner.x, p.x), x1 = MAX(_fixedCorner.x, p.x);
+        CGFloat y0 = MIN(_fixedCorner.y, p.y), y1 = MAX(_fixedCorner.y, p.y);
+        CGRect box = CGRectMake(MAX(0, x0), MAX(0, y0),
+                                MIN(size.width, x1) - MAX(0, x0),
+                                MIN(size.height, y1) - MAX(0, y0));
+        if (box.size.width < 1) box.size.width = 1;
+        if (box.size.height < 1) box.size.height = 1;
+        [self applyBox:box];
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateEnded ||
+        pan.state == UIGestureRecognizerStateCancelled) {
+        _mode = JBSShotModeNone;
+        JBSQuickLog(@"区域截图：抓角结束 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+    }
 }
 
 - (void)padPanned:(UIPanGestureRecognizer *)pan {
