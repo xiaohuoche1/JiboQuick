@@ -11,7 +11,8 @@ static dispatch_source_t kJBSHandleKeeper = NULL;
 #import <objc/message.h>
 #import <dlfcn.h>
 #import "../Core/JBSRingGeometry.h"
-#import "../Core/JBSEdgeHandle.h"   /* JBSEdgeLength/JBSEdgeCenter 复用 JiboSplit 的夹取策略 */
+#import "../Core/JBSEdgeHandle.h"
+#import "JBSSplitBridge.h"   /* JBSEdgeLength/JBSEdgeCenter 复用 JiboSplit 的夹取策略 */
 
 /* 手柄窗口：必须自带 scene，且窗口内的 hitTest 只对短柄本身返回 YES，
  * 其余区域一律穿透回桌面 —— 否则会吞掉桌面滚动/系统边缘手势。 */
@@ -1116,6 +1117,30 @@ static BOOL JBSDeviceLocked(void) {
                         JBSHapticNotify(NO);
                     }
                 });
+            }];
+            return;
+        }
+        /* 自定义槽位：点一下全屏打开（原样），长按交给季伯分屏浮成小窗。
+         * 没装分屏 / 这槽位是 URL / 还没解析出 bundle id，就退回全屏打开 ——
+         * 用户按下去总得有点反应，不能只是把面板收掉。 */
+        if ([a.identifier hasPrefix:@"custom"] && JBSQuickPrefBool(@"SlotLongPressFloat", YES)) {
+            NSString *bid = a.floatBundleId;
+            JBSQuickLog(@"环：长按 %@ -> 悬浮小窗 %@", a.identifier, bid.length ? bid : @"(无 bundle id)");
+            if (bid.length) {
+                [s dismissRingCompletion:^{
+                    if (JBSSplitOpenFloat(bid, a.title)) return;
+                    JBSQuickLog(@"环：分屏不可用，长按改全屏打开 %@", bid);
+                    if (!a.handler) return;
+                    a.handler();
+                    if (!JBSSplitAvailable()) {
+                        JBSHapticNotify(NO);
+                        JBSQuickLog(@"环：建议装季伯分屏才能用小窗");
+                    }
+                }];
+                return;
+            }
+            [s dismissRingCompletion:^{
+                if (a.handler) a.handler();
             }];
             return;
         }

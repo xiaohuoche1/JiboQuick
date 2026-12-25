@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.85"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.86"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -145,6 +145,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.85", @"n": @[@"「呼出触摸宽度」现在对悬浮球也生效：以前这条只管短柄，球只认露在外面的半颗，调大也没用",
                                   @"悬浮球热区按「带宽 + 半颗球」铺开，球直径调到 64 时点按也不再落空",
                                   @"短柄模式手感不变（同一套取距离逻辑，改成按屏幕坐标算，结果和以前一致）"]},
+        @{@"v": @"1.3.86", @"n": @[@"自定义槽位两段式：点一下全屏打开，长按交给季伯分屏浮成悬浮小窗（不搬分屏代码，直接调它已验证的入口）",
+                                  @"没装季伯分屏、或槽位填的是 URL 链接时，长按自动还是全屏打开，不报错不弹框",
+                                  @"设置 → 自定义槽位里多一个「长按槽位用悬浮小窗」开关，默认开，不想要可以关掉"]},
     ];
 }
 

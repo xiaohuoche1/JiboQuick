@@ -45,6 +45,7 @@ def strip_comments(src):
 
 
 def main():
+    _split_bridge()
     _ball_hot_band()
     files = sorted(SRC.glob('*.m'))
     check(len(files) >= 6, f'expected >=6 sources, found {len(files)}')
@@ -244,6 +245,28 @@ def _ball_hot_band():
           'layoutBall must size the window as band + half ball')
     check('screenX' in src[i:i + 9000] or 'distFromEdge' in src,
           'hitTest must measure distance in screen space')
+
+def _split_bridge():
+    """自定义槽位的长按小窗走季伯分屏的符号，不搬代码。
+    三条底线：不 dlopen 出 constructor（必须 RTLD_NOLOAD）、找不到符号安静回退、
+    分屏未加载时不能弹窗（桌面弹窗会被短柄窗口吃掉点击）。"""
+    b = SRC / 'JBSSplitBridge.m'
+    check(b.exists(), 'JBSSplitBridge.m must exist')
+    if not b.exists():
+        return
+    src = b.read_text()
+    check('dlsym' in src and 'gsOpenFloatWindow' in src,
+          'bridge must resolve gsOpenFloatWindow by dlsym')
+    check('RTLD_NOLOAD' in src,
+          'bridge must open the split dylib with RTLD_NOLOAD (re-running its constructor '
+          'would re-init the split state machine inside SpringBoard)')
+    check('UIAlertController' not in src and 'JBSAlert' not in src,
+          'bridge must not show dialogs in SpringBoard; fall back to full screen instead')
+    c = (SRC / 'JBSQuickController.m').read_text()
+    check('hasPrefix:@"custom"' in c and 'JBSSplitOpenFloat' in c,
+          'long-press handler must route custom slots to the floating window')
+    check('SlotLongPressFloat' in c,
+          'long-press floating window must obey the SlotLongPressFloat switch')
 
 if __name__ == '__main__':
     sys.exit(main())

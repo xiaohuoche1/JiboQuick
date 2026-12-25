@@ -1883,6 +1883,12 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
                                                         symbol:@"star.circle.fill"];
         cu.fallback = @"定";
         cu.handler = ^{ JBSLaunchCustomTarget(ctarget, ctitle); };
+        /* 长按 = 悬浮小窗（季伯分屏）。只有能确定 bundle id 的槽位才带这个，
+         * URL 类型（weixin:// 之类）分屏没法把它浮起来，保持原来的长按行为。 */
+        if (ctarget.length && ![ctarget containsString:@"://"]) {
+            cu.floatBundleId = [ctarget containsString:@"."]
+                ? ctarget : JBSKnownBundleIdForName(ctarget);
+        }
         [out addObject:cu];
         JBSQuickLog(@"自定义槽%ld：%@ -> %@", (long)i, ctitle, ctarget.length ? ctarget : @"(空)");
     }

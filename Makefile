@@ -34,7 +34,8 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSLicense.m \
                   Sources/JBScreenRecorder.m \
                   Sources/JBAngel.m \
-                  Sources/JBSNotice.m
+                  Sources/JBSNotice.m \
+                  Sources/JBSSplitBridge.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
 JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface

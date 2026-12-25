@@ -560,7 +560,21 @@
 			<key>label</key>
 			<string>自定义槽位</string>
 			<key>footerText</key>
-			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一」到「自定义五」。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。</string>
+			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一」到「自定义五」。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。装了季伯分屏的话，槽位还能两段式：点一下全屏打开，长按浮成小窗。没装分屏时长按还是全屏打开，不会报错。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>长按槽位用悬浮小窗（需装季伯分屏）</string>
+			<key>key</key>
+			<string>SlotLongPressFloat</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
 			<key>label</key>

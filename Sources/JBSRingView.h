@@ -18,6 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy, nullable) NSArray<NSString *> *altSchemes;
 // 直接可执行（非 URL 动作，比如"剪贴板历史""截屏"）。
 @property(nonatomic, copy, nullable) void (^handler)(void);
+/* 这行指向的 App（自定义槽位才有）：长按拿它去开季伯分屏的悬浮小窗。
+ * URL 类型的槽位没有 bundle id，留空 —— 长按就还是原来的行为。 */
+@property(nonatomic, copy, nullable) NSString *floatBundleId;
 @property(nonatomic) BOOL requiresAppInstalled;  /* 装了才显示 */
 + (instancetype)actionWithIdentifier:(NSString *)ident
                                title:(NSString *)title
