@@ -372,6 +372,8 @@ static JBSLongShotSession *gJBSLongShot = nil;
 @property (nonatomic, assign) NSTimeInterval lastFeedAt;
 @property (nonatomic, assign) BOOL moved;
 @property (nonatomic, assign) NSTimeInterval stillSince;
+@property (nonatomic, assign) NSInteger mismatchRun;
+@property (nonatomic, assign) BOOL gaveUp;
 @property (nonatomic, assign) BOOL capturing;
 @property (nonatomic, assign) BOOL finishing;
 @property (nonatomic, assign) NSTimeInterval beganAt;
@@ -654,9 +656,19 @@ static JBSLongShotSession *gJBSLongShot = nil;
         /* mad 是细图上的平均绝对差：匹配可信时一般 <5，>8 说明这一帧跟上一帧
          * 根本对不上（滑太快、页面重绘、或者卡在两张不同页面之间），
          * 宁可丢这一帧，也不要把一段重复内容接进长图。 */
-        if (mad > 8.5) {
-            JBSQuickLog(@"长截图：跳过这帧 dy=%.1f mad=%.2f（对不上）", dyFine, mad);
+        if (mad > 12.0) {
+            self.mismatchRun += 1;
+            JBSQuickLog(@"长截图：跳过这帧 dy=%.1f mad=%.2f（对不上，连续 %ld 帧）",
+                        dyFine, mad, (long)self.mismatchRun);
+            /* 连续对不上多半是用户中途切了 App、或者页面整体换了：
+             * 再等下去也拼不出东西，直接收尾并告诉他原因。 */
+            if (self.mismatchRun >= 8 && self.frames <= 1) {
+                self.gaveUp = YES;
+                dispatch_async(dispatch_get_main_queue(), ^{ [self finish]; });
+                return;
+            }
         } else if (newRows > 0) {
+            self.mismatchRun = 0;
             JBSQuickLog(@"长截图：位移 dy=%.1f mad=%.2f → %ld 源行", dyFine, mad, (long)newRows);
             [self appendImage:cg newSrcRows:newRows fullFrame:NO];
         }
@@ -982,6 +994,12 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         JBSToastShow(@"长截图没拼出内容，再试一次");
         return;
     }
+    if (frames <= 1) {
+        JBSQuickLog(@"长截图：只接进 %ld 帧%s", (long)frames,
+                    self.gaveUp ? "（画面变化太大）" : "（没检测到滑动）");
+        JBSToastShow(self.gaveUp ? @"画面变化太大（切 App / 转场会这样）\n这张只有 1 屏，已存相册；停在要截的页面再试"
+                                 : @"没检测到滑动：手指往上滑页面\n这张只有 1 屏，已存相册");
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *dir = @"/var/mobile/Library/JiboQuick/shots";
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
@@ -995,6 +1013,7 @@ static NSString *JBSLSNewestShotSince(NSTimeInterval since) {
         UIImageWriteToSavedPhotosAlbum(out, nil, NULL, NULL);
         JBSQuickLog(@"长截图：保存 %@（%ld 帧）写入=%d", path, (long)frames, wrote);
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (frames <= 1) return;
             JBSToastShow(@"长截图已保存到相册");
         });
     });

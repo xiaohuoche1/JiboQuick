@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.76"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.77"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -110,6 +110,9 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
                                   @"要接满 2 帧、且画面连续 4 秒没变化才会自动收尾；中途慢慢滑不会被误判",
                                   @"滑完不想等就直接点「完成」，45 秒也会自动结束",
                                   @"设置页「加入 QQ 群」下面新增「添加作者源（Sileo）」：点一下就交给商店添加，不用手敲地址"]},
+        @{@"v": @"1.3.77", @"n": @[@"长截图吻合度门槛放宽一点，设置页这类细纹理页面也能接上",
+                                  @"切了 App 导致画面整体变了时会提前收尾，不再干等 45 秒",
+                                  @"只接到 1 帧时会直接说明原因（画面变化太大 / 没检测到滑动），不再只弹一句“已保存”"]},
     ];
 }
 
