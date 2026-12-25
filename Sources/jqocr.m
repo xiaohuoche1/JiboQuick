@@ -137,6 +137,19 @@ static void JQWriteResult(NSString *dir, NSString *name, NSString *text) {
     chown(dst.fileSystemRepresentation, 501, 501);   /* mobile:mobile，桌面那边要读 */
 }
 
+/* 心跳：桌面靠这个文件的修改时间判断守护进程是不是活着（15 秒内算活） */
+static void JQHeartbeat(void) {
+    static time_t last = 0;
+    time_t now = time(NULL);
+    if (now - last < 4) return;
+    last = now;
+    NSString *p = [kJQOCRDir stringByAppendingPathComponent:@"alive"];
+    [[NSString stringWithFormat:@"%ld", (long)now] writeToFile:p atomically:YES
+                                                       encoding:NSUTF8StringEncoding error:NULL];
+    chmod(p.fileSystemRepresentation, 0644);
+    chown(p.fileSystemRepresentation, 501, 501);
+}
+
 static void JQScanOnce(void) {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:kJQOCRDir error:NULL];
@@ -184,6 +197,7 @@ int main(int argc, char **argv) {
         /* 有活就干，没活就睡：0.12s 一轮，功耗可以忽略，延迟也在手感以内 */
         for (;;) {
             @autoreleasepool {
+                JQHeartbeat();
                 JQScanOnce();
                 usleep(120 * 1000);
             }

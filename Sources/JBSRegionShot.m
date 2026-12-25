@@ -378,15 +378,13 @@ static void JBSRecognizeTextLocalFull(UIImage *img, void (^done)(NSString *text,
         JBSQuickLog(@"区域截图：本进程识别 图=%.0fx%.0f alpha=%d",
                     work.size.width, work.size.height,
                     (int)CGImageGetAlphaInfo(work.CGImage));
+        /* SpringBoard 里不要再试 Accurate：真机日志（1.3.98）
+         *   本进程识别 Accurate-rev2-中英 错误=Error computing NN outputs.
+         * 紧接着就是「=== 季伯快捷 载入 ===」—— 整个 SpringBoard 被这条推理带走重启了。
+         * 也就是说 Accuracy 档在这个宿主里不只是认不出字，还会崩进程。
+         * 所以本进程只保留 Fast（传统 CPU 识别，能出英文数字，不会崩），
+         * 汉字交给 jqocr 守护进程。 */
         NSArray *attempts = @[
-            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-中英",
-              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @NO},
-            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-中英-纯CPU",
-              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @YES},
-            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev3-中英",
-              @"langs": @[@"zh-Hans", @"en-US"], @"rev": @3, @"cpu": @NO},
-            @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"Accurate-rev2-默认",
-              @"rev": @2, @"cpu": @NO},
             @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0, @"cpu": @NO},
         ];
         NSString *out = nil;
@@ -417,38 +415,71 @@ static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
     });
 }
 
-/* 取字总入口，三级：
- *   1. 本进程（最快，纯 CPU 变体也试；SpringBoard 里常常只有它能过）
- *   2. 守护进程 jqocr（root LaunchDaemon，Accurate 中文最稳）
- *   3. App 侧剪贴板通道（最后兜底，历史上没应答过）
- * 文字从哪来都行，日志里分得清。 */
+/* 取字总入口。顺序变了，因为 1.3.98 的日志证明了一件事：
+ *   在 SpringBoard 里跑 Accurate 会把整个进程带走重启。
+ * 所以：
+ *   1. jqocr 守护进程（Accurate 中文只有它能跑）
+ *   2. 失败了就试着把它拉起来，再等一轮
+ *   3. App 侧剪贴板通道（历史无效，留着兜底）
+ *   4. 本进程 Fast（只认英文数字，最后一步，不会再崩）
+ */
+static BOOL JBSOCRDaemonAlive(void) {
+    NSString *p = [kJBSOCRDaemonDir stringByAppendingPathComponent:@"alive"];
+    NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:NULL];
+    NSDate *m = attr[NSFileModificationDate];
+    if (!m) return NO;
+    return -[m timeIntervalSinceNow] < 15.0;
+}
+
+/* SpringBoard 不一定有权力 exec，试一次，日志里记结果 */
+static BOOL JBSOCRDaemonSpawn(void) {
+    const char *paths[] = {"/var/jb/usr/bin/jqocr", "/usr/bin/jqocr"};
+    for (int i = 0; i < 2; i++) {
+        if (access(paths[i], X_OK) != 0) continue;
+        pid_t pid = 0;
+        const char *argv[] = {paths[i], NULL};
+        int rc = posix_spawn(&pid, paths[i], NULL, NULL, (char *const *)argv, NULL);
+        JBSQuickLog(@"区域截图：尝试拉起守护进程 %s rc=%d", paths[i], rc);
+        if (rc == 0) return YES;
+    }
+    JBSQuickLog(@"区域截图：守护进程不在，也没拉起来（沙盒挡住或没装）");
+    return NO;
+}
+
+static void JBSOCRSendToApp(UIImage *prepared, UIImage *orig, void (^done)(NSString *text)) {
+    if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
+    NSTimeInterval d = [NSDate date].timeIntervalSince1970 + 3.0;
+    JBSOCRPollPasteboard(d, ^(NSString *t, BOOL r) {
+        if (r) { if (done) done(t); return; }
+        JBSRecognizeTextLocal(orig, done);
+    });
+}
+
+/* round=0 第一轮等 3.5s；没应答就拉起一次守护进程再来一轮；还不行走 App 兜底 */
+static void JBSOCRSendToDaemon(UIImage *prepared, UIImage *orig, int round,
+                               void (^done)(NSString *text)) {
+    NSString *ident = JBSOCRDaemonPost(prepared);
+    if (!ident) { JBSOCRSendToApp(prepared, orig, done); return; }
+    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + (round ? 3.0 : 3.5);
+    JBSOCRDaemonPoll(ident, deadline, ^(NSString *t, BOOL resolved) {
+        if (resolved) {
+            if (t.length) { if (done) done(t); return; }
+            JBSOCRSendToApp(prepared, orig, done);
+            return;
+        }
+        if (!round && JBSOCRDaemonSpawn()) {
+            JBSOCRSendToDaemon(prepared, orig, 1, done);
+            return;
+        }
+        JBSOCRSendToApp(prepared, orig, done);
+    });
+}
+
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
-    JBSRecognizeTextLocalFull(img, ^(NSString *text, BOOL hadError) {
-        if (text.length || !hadError) {
-            if (done) done(text);
-            return;
-        }
-        UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-        NSString *ident = JBSOCRDaemonPost(prepared);
-        if (ident) {
-            NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + 3.5;
-            JBSOCRDaemonPoll(ident, deadline, ^(NSString *t, BOOL resolved) {
-                if (resolved) { if (done) done(t); return; }
-                if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
-                NSTimeInterval d2 = [NSDate date].timeIntervalSince1970 + 3.0;
-                JBSOCRPollPasteboard(d2, ^(NSString *t2, BOOL r2) {
-                    if (done) done(r2 ? t2 : nil);
-                });
-            });
-            return;
-        }
-        if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
-        NSTimeInterval d3 = [NSDate date].timeIntervalSince1970 + 3.0;
-        JBSOCRPollPasteboard(d3, ^(NSString *t3, BOOL r3) {
-            if (done) done(r3 ? t3 : nil);
-        });
-    });
+    UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
+    JBSQuickLog(@"区域截图：守护进程 状态=%@", JBSOCRDaemonAlive() ? @"在跑" : @"没在跑");
+    JBSOCRSendToDaemon(prepared, img, 0, done);
 }
 
 #pragma mark - 轻提示
