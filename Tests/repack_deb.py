@@ -101,13 +101,30 @@ TOOL="$JBROOT/usr/bin/jqocr"
 [ -f "$TOOL" ] && chmod 0755 "$TOOL"
 [ -f "$TOOL" ] && chown 0:0 "$TOOL"
 PLIST="$JBROOT/Library/LaunchDaemons/com.jiboteng.jiboquick.ocr.plist"
+LOG=/var/mobile/Library/JiboQuick/install.log
+{
+  echo "---- $(date) ----"
+  echo "JBROOT=$JBROOT"
+  echo "TOOL=$TOOL exists=$([ -f "$TOOL" ] && echo yes || echo no)"
+  echo "PLIST=$PLIST exists=$([ -f "$PLIST" ] && echo yes || echo no)"
+} >> "$LOG" 2>/dev/null || true
 if [ -n "$JBROOT" ] && [ -f "$TOOL" ] && [ -f "$PLIST" ]; then
   grep -q "$TOOL" "$PLIST" || sed -i '' "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null \
     || sed -i "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null || true
-  launchctl bootout system "$PLIST" >/dev/null 2>&1 || true
-  launchctl bootstrap system "$PLIST" >/dev/null 2>&1 \
-    || launchctl load -w "$PLIST" >/dev/null 2>&1 || true
+  # launchctl 在无根环境里不一定在 PATH 上；逐个试，结果全写进 install.log
+  for LC in "$JBROOT/usr/bin/launchctl" /usr/bin/launchctl launchctl; do
+    if [ ! -x "$LC" ] && ! command -v "$LC" >/dev/null 2>&1; then continue; fi
+    echo "try launchctl: $LC" >> "$LOG"
+    "$LC" bootout system "$PLIST" >> "$LOG" 2>&1 || true
+    if "$LC" bootstrap system "$PLIST" >> "$LOG" 2>&1; then
+      echo "bootstrap ok via $LC" >> "$LOG"; break
+    fi
+    if "$LC" load -w "$PLIST" >> "$LOG" 2>&1; then
+      echo "load ok via $LC" >> "$LOG"; break
+    fi
+  done
 fi
+chown mobile:mobile "$LOG" 2>/dev/null || true
 exit 0
 '''
         postinst.write_text(body)

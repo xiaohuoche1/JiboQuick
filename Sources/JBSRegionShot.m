@@ -462,14 +462,16 @@ static BOOL JBSOCRDaemonAlive(void) {
 static BOOL JBSOCRDaemonSpawn(void) {
     const char *paths[] = {"/var/jb/usr/bin/jqocr", "/usr/bin/jqocr"};
     for (int i = 0; i < 2; i++) {
-        if (access(paths[i], X_OK) != 0) continue;
+        int ax = access(paths[i], X_OK);
+        JBSQuickLog(@"区域截图：守护进程路径 %s 可执行=%d errno=%d", paths[i], ax == 0, errno);
+        if (ax != 0) continue;
         pid_t pid = 0;
         const char *argv[] = {paths[i], NULL};
         int rc = posix_spawn(&pid, paths[i], NULL, NULL, (char *const *)argv, NULL);
-        JBSQuickLog(@"区域截图：尝试拉起守护进程 %s rc=%d", paths[i], rc);
+        JBSQuickLog(@"区域截图：尝试拉起守护进程 %s rc=%d errno=%d", paths[i], rc, errno);
         if (rc == 0) return YES;
     }
-    JBSQuickLog(@"区域截图：守护进程不在，也没拉起来（沙盒挡住或没装）");
+    JBSQuickLog(@"区域截图：守护进程没起来（launchd 没加载，或沙盒挡住 exec）");
     return NO;
 }
 
@@ -483,6 +485,8 @@ static void JBSOCRSendToApp(UIImage *prepared, UIImage *orig, void (^done)(NSStr
 }
 
 /* round=0 第一轮等 3.5s；没应答就拉起一次守护进程再来一轮；还不行走 App 兜底 */
+void JBSToastShow(NSString *text);
+
 static void JBSOCRSendToDaemon(UIImage *prepared, UIImage *orig, int round,
                                void (^done)(NSString *text)) {
     NSString *ident = JBSOCRDaemonPost(prepared);
@@ -505,7 +509,9 @@ static void JBSOCRSendToDaemon(UIImage *prepared, UIImage *orig, int round,
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
     UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-    JBSQuickLog(@"区域截图：守护进程 状态=%@", JBSOCRDaemonAlive() ? @"在跑" : @"没在跑");
+    BOOL daemonAlive = JBSOCRDaemonAlive();
+    JBSQuickLog(@"区域截图：守护进程 状态=%@", daemonAlive ? @"在跑" : @"没在跑");
+    if (!daemonAlive) JBSToastShow(@"取字进程未启动 · 重启手机一次后生效");
     JBSOCRSendToDaemon(prepared, img, 0, done);
 }
 
