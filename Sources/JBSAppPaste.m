@@ -21,20 +21,10 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
-#import <Vision/Vision.h>
 
 static NSString *const kJBSPasteNotify = @"com.jiboteng.quick/paste";
 static NSString *const kJBSPasteDone = @"com.jiboteng.quick/paste.done";
 static NSString *const kJBSPasteNone = @"com.jiboteng.quick/paste.none";
-
-/* ---- 取字（OCR）worker ----
- * SpringBoard 里 Vision 的 Accurate 档会直接报 "Error computing NN outputs."，
- * 神经网络那条道在桌面进程里走不通（1.3.91 真机日志实锤）。普通 App 进程没这个毛病，
- * 所以取字的活交给这里：SpringBoard 把图写到共享目录、发一条通知，
- * 由前台 App 的这份 dylib 跑 Vision，再把结果写回文件。 */
-static NSString *const kJBSOCRRequest = @"com.jiboteng.quick/ocr.request";
-static NSString *const kJBSOCRDone    = @"com.jiboteng.quick/ocr.done";
-static NSString *const kJBSOCRDir     = @"/var/mobile/Library/JiboQuick/ocr";
 
 static void JBSAppPost(NSString *name) {
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
@@ -178,89 +168,6 @@ static void JBSPasteNow(int attempt) {
 }
 
 
-#pragma mark - 取字 worker
-
-/* 取字通道：系统剪贴板。
- * SpringBoard 把要识别的图放进剪贴板、发一条 Darwin 通知，这里读出来跑 Vision，
- * 再把 "#JQOCR#文字" 放回剪贴板。别再用文件 —— App 沙盒读写不了插件的目录，
- * 老方案两次都是"通知到了但读不到请求"，桌面只好退回 Fast 档，汉字变字母。 */
-static NSString *const kJBSOCRMarker = @"#JQOCR#";
-
-static void JBSOCRWriteResult(NSString *text, BOOL ok) {
-    NSString *payload = ok ? text : [NSString stringWithFormat:@"ERR:%@", text ?: @"识别没跑通"];
-    UIPasteboard *pb = UIPasteboard.generalPasteboard;
-    pb.string = [kJBSOCRMarker stringByAppendingString:payload ?: @""];
-    NSLog(@"[JiboPaste] OCR 结果已回剪贴板 ok=%d len=%lu",
-          ok, (unsigned long)payload.length);
-    JBSAppPost(kJBSOCRDone);
-}
-
-/* 中文必须显式点名 zh-Hans：不点名就走系统默认的拉丁模型，汉字会被硬认成字母。
- * iOS 16 起先试 rev3（中文明显更好），再退 rev2；语言被拒时不指定语言再跑一遍。 */
-static NSString *JBSOCRRecognize(UIImage *img, NSString **outErr) {
-    NSString *err = nil;
-    NSInteger major = NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
-    NSMutableArray<NSNumber *> *revisions = [NSMutableArray array];
-    if (major >= 16) [revisions addObject:@3];
-    [revisions addObject:@2];
-    for (NSNumber *revNum in revisions) {
-        for (NSNumber *langMode in @[@0, @1]) {
-            @try {
-                VNImageRequestHandler *h = [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage
-                                                                                  options:@{}];
-                VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
-                req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-                req.usesLanguageCorrection = YES;
-                if ([req respondsToSelector:@selector(setRevision:)]) {
-                    req.revision = (NSUInteger)revNum.integerValue;
-                }
-                if (langMode.integerValue == 0) {
-                    req.recognitionLanguages = @[@"zh-Hans", @"zh-Hant", @"en-US"];
-                }
-                NSError *e = nil;
-                [h performRequests:@[req] error:&e];
-                if (e) { err = e.localizedDescription ?: @"框架报错"; continue; }
-                NSMutableArray<NSString *> *lines = [NSMutableArray array];
-                for (VNRecognizedTextObservation *obs in req.results) {
-                    VNRecognizedText *best = [[obs topCandidates:1] firstObject];
-                    if (best.string.length) [lines addObject:best.string];
-                }
-                NSLog(@"[JiboPaste] OCR rev=%ld 语言=%@ 行=%lu",
-                      (long)revNum.integerValue,
-                      langMode.integerValue == 0 ? @"中英" : @"默认",
-                      (unsigned long)lines.count);
-                return [lines componentsJoinedByString:@"\n"];
-            } @catch (id e) {
-                err = [e description] ?: @"异常";
-            }
-        }
-    }
-    if (outErr) *outErr = err;
-    return nil;
-}
-
-static void JBSOCRRun(void) {
-    UIImage *img = UIPasteboard.generalPasteboard.image;
-    if (!img.CGImage) {
-        NSLog(@"[JiboPaste] OCR 通知到了，但剪贴板里没有图");
-        return;
-    }
-    NSLog(@"[JiboPaste] OCR 开始 %.0fx%.0f", img.size.width, img.size.height);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *err = nil;
-        NSString *out = nil;
-        @try { out = JBSOCRRecognize(img, &err); } @catch (id e) { err = [e description]; }
-        JBSOCRWriteResult(out, out != nil);
-        if (out == nil && err.length) NSLog(@"[JiboPaste] OCR 失败：%@", err);
-    });
-}
-
-static void JBSOCRNotifyCallback(CFNotificationCenterRef center, void *observer,
-                                 CFStringRef name, const void *object,
-                                 CFDictionaryRef userInfo) {
-    dispatch_async(dispatch_get_main_queue(), ^{ JBSOCRRun(); });
-}
-
 static void JBSPasteNotifyCallback(CFNotificationCenterRef center, void *observer,
                                    CFStringRef name, const void *object,
                                    CFDictionaryRef userInfo) {
@@ -295,11 +202,6 @@ __attribute__((constructor)) static void JBSAppPasteInit(void) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                                     NULL, JBSPasteNotifyCallback,
                                     (__bridge CFStringRef)kJBSPasteNotify,
-                                    NULL,
-                                    CFNotificationSuspensionBehaviorDeliverImmediately);
-    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                    NULL, JBSOCRNotifyCallback,
-                                    (__bridge CFStringRef)kJBSOCRRequest,
                                     NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);
 }

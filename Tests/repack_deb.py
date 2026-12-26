@@ -96,39 +96,6 @@ fi
 mkdir -p /var/mobile/Library/JiboQuick
 chmod 0755 /var/mobile/Library/JiboQuick
 chown mobile:mobile /var/mobile/Library/JiboQuick 2>/dev/null || true
-mkdir -p /var/mobile/Library/JiboQuick/ocr
-chmod 0755 /var/mobile/Library/JiboQuick/ocr
-chown mobile:mobile /var/mobile/Library/JiboQuick/ocr 2>/dev/null || true
-
-# ---- 取字守护进程 ----
-# 无根/隐根的 jbroot 都是 /var/jb；真出现别的位置就按实际路径改 plist 里的 ProgramArguments
-TOOL="$JBROOT/usr/bin/jqocr"
-if [ -f "$TOOL" ]; then
-  chmod 0755 "$TOOL" || true
-  chown 0:0 "$TOOL" || true
-fi
-PLIST="$JBROOT/Library/LaunchDaemons/com.jiboteng.jiboquick.ocr.plist"
-{
-  echo "JBROOT=$JBROOT"
-  echo "TOOL=$TOOL exists=$([ -f "$TOOL" ] && echo yes || echo no)"
-  echo "PLIST=$PLIST exists=$([ -f "$PLIST" ] && echo yes || echo no)"
-} >> "$LOG" 2>/dev/null || true
-if [ -n "$JBROOT" ] && [ -f "$TOOL" ] && [ -f "$PLIST" ]; then
-  grep -q "$TOOL" "$PLIST" || sed -i '' "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null \
-    || sed -i "s|/var/jb/usr/bin/jqocr|$TOOL|" "$PLIST" 2>/dev/null || true
-  # launchctl 在无根环境里不一定在 PATH 上；逐个试，结果全写进 install.log
-  for LC in "$JBROOT/usr/bin/launchctl" /usr/bin/launchctl launchctl; do
-    if [ ! -x "$LC" ] && ! command -v "$LC" >/dev/null 2>&1; then continue; fi
-    echo "try launchctl: $LC" >> "$LOG"
-    "$LC" bootout system "$PLIST" >> "$LOG" 2>&1 || true
-    if "$LC" bootstrap system "$PLIST" >> "$LOG" 2>&1; then
-      echo "bootstrap ok via $LC" >> "$LOG"; break
-    fi
-    if "$LC" load -w "$PLIST" >> "$LOG" 2>&1; then
-      echo "load ok via $LC" >> "$LOG"; break
-    fi
-  done
-fi
 chown mobile:mobile "$LOG" 2>/dev/null || true
 exit 0
 '''

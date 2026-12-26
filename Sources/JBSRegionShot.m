@@ -194,521 +194,6 @@ static NSString *JBSShotPath(void) {
 }
 
 
-#pragma mark - 取字（Vision）
-
-/* 23:10:53 的真机日志把这条路钉死了：
- *   区域截图：识别开始 101×34
- *   区域截图：识别失败 Error computing NN outputs.
- * "Error computing NN outputs" 是 Vision 在 Accurate 档调神经网络推理失败 ——
- * SpringBoard 这个宿主里 ANE/GPU 那条道走不通。所以取字不能只有 Accurate：
- *
- *   1. 先把图规整一遍：铺白底、去 alpha、短边不足 96pt 的放大（小字号本来就吃亏）。
- *      带 alpha 的图和奇怪的色彩空间也会让模型直接放弃。
- *   2. 先跑 Fast 档（传统 CPU 识别，不依赖神经网络推理），Fast 出字就用它。
- *   3. Fast 没字再试 Fast + 中文语言包、最后才试 Accurate（万一哪天宿主允许了）。
- *   4. 三次都没字：全部失败返回 nil（"识别失败"），只是一次都没抛错才返回空串（"图里没字"）。 */
-static UIImage *JBSOCRPreparedImage(UIImage *img) {
-    if (!img) return nil;
-    CGSize size = img.size;
-    if (!isfinite(size.width) || !isfinite(size.height) || size.width < 1 || size.height < 1) {
-        return nil;
-    }
-    CGFloat scale = 1.0;
-    CGFloat shortSide = MIN(size.width, size.height);
-    if (shortSide < 96.0) scale = MIN(4.0, 96.0 / MAX(1.0, shortSide));
-    size_t w = (size_t)MAX(1.0, round(size.width * scale));
-    size_t h = (size_t)MAX(1.0, round(size.height * scale));
-    if (w > 4096) { h = h * 4096 / w; w = 4096; }
-    if (h > 4096) { w = w * 4096 / h; h = 4096; }
-    /* 自己建位图上下文：位深 8、无 alpha（NoneSkipLast）。
-     * 用 UIGraphicsImageRenderer 就算 opaque=YES，出来的 CGImage 仍是 alpha=6（premultipliedLast），
-     * 而 Accurate 档的神经网络对带 alpha 的图会直接报 Error computing NN outputs。 */
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, 0, cs,
-        (CGBitmapInfo)kCGImageAlphaNoneSkipLast | kCGBitmapByteOrderDefault);
-    CGColorSpaceRelease(cs);
-    if (!ctx) return nil;
-    CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
-    CGContextFillRect(ctx, CGRectMake(0, 0, (CGFloat)w, (CGFloat)h));
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-    UIGraphicsPushContext(ctx);
-    [img drawInRect:CGRectMake(0, 0, (CGFloat)w, (CGFloat)h)];
-    UIGraphicsPopContext();
-    CGImageRef cg = CGBitmapContextCreateImage(ctx);
-    CGContextRelease(ctx);
-    if (!cg) return nil;
-    UIImage *out = [UIImage imageWithCGImage:cg scale:1.0 orientation:UIImageOrientationUp];
-    CGImageRelease(cg);
-    return out;
-}
-
-/* 跑一次识别；出错时把错误描述带出去，返回 nil。没有字时返回空串。
- * revision 必须能显式指定：iOS 16 上默认是 rev3，rev3 的中文模型在部分机型上没落地，
- * 一 perform 就报 Error computing NN outputs；退回 rev2 往往就正常。 */
-static NSString *JBSVisionTextOnce(UIImage *img, NSInteger level, NSArray<NSString *> *langs,
-                                   NSInteger revision, BOOL cpuOnly, NSString **errOut) {
-    NSError *err = nil;
-    VNImageRequestHandler *handler =
-        [[VNImageRequestHandler alloc] initWithCGImage:img.CGImage options:@{}];
-    if (!handler) { if (errOut) *errOut = @"handler 建不起来"; return nil; }
-    VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
-    if (revision > 0) {
-        @try { req.revision = (NSUInteger)revision; } @catch (id e) {}
-    }
-    /* 强制 CPU 推理：SpringBoard 里 ANE/GPU 那条路直接 NN 报错，
-     * 换成纯 CPU 常常就能过（Vision 的 usesCPUOnly 就是干这个的）。 */
-    @try { req.usesCPUOnly = cpuOnly; } @catch (id e) {}
-    req.recognitionLevel = (VNRequestTextRecognitionLevel)level;
-    req.usesLanguageCorrection = (level == VNRequestTextRecognitionLevelAccurate);
-    if (langs.count) req.recognitionLanguages = langs;
-    [handler performRequests:@[req] error:&err];
-    if (err) { if (errOut) *errOut = err.localizedDescription; return nil; }
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    for (VNRecognizedTextObservation *obs in req.results) {
-        VNRecognizedText *best = [[obs topCandidates:1] firstObject];
-        if (best.string.length) [lines addObject:best.string];
-    }
-    return [lines componentsJoinedByString:@"\n"];
-}
-
-/* ---- 跨进程取字：走系统剪贴板 ----
- * 为什么不用文件：注入 App 的 dylib 跑在 App 沙盒里，
- * /var/mobile/Library/JiboQuick 那条路它读不了也写不了（1.3.94/1.3.95 两次都栽在这），
- * 表现就是"App 侧一直没应答"，桌面只能退回本进程 Fast 档 —— 汉字全变字母。
- * 剪贴板是系统服务，两边都能用，而且「识别」本来最后就是把文字放进剪贴板，
- * 语义上也对得上：这边先把图放进去，App 侧认出文字后把带标记的文字放回来。 */
-static NSString *const kJBSOCRRequestNotify = @"com.jiboteng.quick/ocr.request";
-static NSString *const kJBSOCRMarker = @"#JQOCR#";
-
-/* 图放进剪贴板 + 通知 App 侧来取 */
-static BOOL JBSOCRPostPasteboard(UIImage *img) {
-    NSData *png = UIImagePNGRepresentation(img);
-    if (!png.length) return NO;
-    UIPasteboard *pb = UIPasteboard.generalPasteboard;
-    pb.items = @[@{@"public.png": png}];
-    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                         (__bridge CFStringRef)kJBSOCRRequestNotify,
-                                         NULL, NULL, true);
-    JBSQuickLog(@"区域截图：取字请求已放进剪贴板 图=%.0fx%.0f %ld 字节",
-                img.size.width, img.size.height, (long)png.length);
-    return YES;
-}
-
-/* 等 App 侧把 "#JQOCR#文字" 放回剪贴板；等不到返回 NO */
-static void JBSOCRPollPasteboard(NSTimeInterval deadline,
-                                 void (^done)(NSString *text, BOOL resolved)) {
-    NSString *str = UIPasteboard.generalPasteboard.string;
-    if ([str hasPrefix:kJBSOCRMarker]) {
-        NSString *body = [str substringFromIndex:kJBSOCRMarker.length];
-        JBSQuickLog(@"区域截图：App 侧取字回来了 %lu 字（剪贴板）", (unsigned long)body.length);
-        if ([body hasPrefix:@"ERR:"]) {
-            JBSQuickLog(@"区域截图：App 侧取字失败：%@",
-                        [body substringFromIndex:4]);
-            if (done) done(nil, YES);
-            return;
-        }
-        if (done) done(body, YES);
-        return;
-    }
-    if ([NSDate date].timeIntervalSince1970 >= deadline) {
-        if (done) done(nil, NO);
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ JBSOCRPollPasteboard(deadline, done); });
-}
-
-/* ---- 取字守护进程：/usr/bin/jqocr ----
- * SpringBoard 里 Accurate 档的神经网络推理反复失败（真机日志：Error computing NN outputs.），
- * App 侧又被沙盒挡住不应答。守护进程是 root LaunchDaemon，不受这两件事影响。
- * 协议见 Sources/jqocr.m：写 req-<id>.png，读 res-<id>.txt。 */
-static NSString *const kJBSOCRDaemonDir = @"/var/mobile/Library/JiboQuick/ocr";
-
-static NSString *JBSOCRDaemonPost(UIImage *img) {
-    NSData *png = UIImagePNGRepresentation(img);
-    if (!png.length) return nil;
-    NSFileManager *fm = [NSFileManager defaultManager];
-    [fm createDirectoryAtPath:kJBSOCRDaemonDir withIntermediateDirectories:YES
-                   attributes:nil error:NULL];
-    NSString *ident = [NSString stringWithFormat:@"%.0f-%d",
-                       [NSDate date].timeIntervalSince1970 * 1000.0, (int)(getpid() & 0xffff)];
-    NSString *tmp = [kJBSOCRDaemonDir stringByAppendingPathComponent:
-                     [NSString stringWithFormat:@".req-%@.tmp", ident]];
-    NSString *dst = [kJBSOCRDaemonDir stringByAppendingPathComponent:
-                     [NSString stringWithFormat:@"req-%@.png", ident]];
-    if (![png writeToFile:tmp atomically:NO]) return nil;
-    [fm removeItemAtPath:dst error:NULL];
-    if (![fm moveItemAtPath:tmp toPath:dst error:NULL]) {
-        [fm removeItemAtPath:tmp error:NULL];
-        return nil;
-    }
-    JBSQuickLog(@"区域截图：取字请求已交给守护进程 %@ 图=%.0fx%.0f %ld 字节",
-                ident, img.size.width, img.size.height, (long)png.length);
-    return ident;
-}
-
-/* 把守护进程自己的日志尾巴抄进插件日志：用户只发插件日志就能看到对面发生了什么 */
-static void JBSOCRDaemonDumpTail(void) {
-    NSString *p = [kJBSOCRDaemonDir stringByAppendingPathComponent:@"daemon.log"];
-    NSString *all = [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:NULL];
-    if (!all.length) { JBSQuickLog(@"区域截图：守护进程日志为空/不存在（%@）", p); return; }
-    NSArray<NSString *> *lines = [all componentsSeparatedByString:@"\n"];
-    NSUInteger n = lines.count;
-    NSUInteger from = n > 6 ? n - 6 : 0;
-    for (NSUInteger i = from; i < n; i++) {
-        if (lines[i].length) JBSQuickLog(@"守护进程日志| %@", lines[i]);
-    }
-}
-
-static void JBSOCRDaemonPoll(NSString *ident, NSTimeInterval deadline,
-                             void (^done)(NSString *text, BOOL resolved)) {
-    NSString *path = [kJBSOCRDaemonDir stringByAppendingPathComponent:
-                      [NSString stringWithFormat:@"res-%@.txt", ident]];
-    NSString *body = [NSString stringWithContentsOfFile:path
-                                               encoding:NSUTF8StringEncoding error:NULL];
-    static NSString *loggedBusyFor = nil;
-    if (!body) {
-        NSString *busy = [kJBSOCRDaemonDir stringByAppendingPathComponent:
-                          [NSString stringWithFormat:@"busy-%@.txt", ident]];
-        if ([loggedBusyFor isEqualToString:ident] == NO &&
-            [[NSFileManager defaultManager] fileExistsAtPath:busy]) {
-            loggedBusyFor = ident;
-            JBSQuickLog(@"区域截图：守护进程已接单 %@（正在识别）", ident);
-        }
-    }
-    if (body) {
-        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
-        if ([body hasPrefix:@"ERR:"]) {
-            JBSQuickLog(@"区域截图：守护进程取字失败：%@", [body substringFromIndex:4]);
-            if (done) done(nil, YES);
-            return;
-        }
-        JBSQuickLog(@"区域截图：守护进程取字回来了 %lu 字", (unsigned long)body.length);
-        if (done) done(body, YES);
-        return;
-    }
-    if ([NSDate date].timeIntervalSince1970 >= deadline) {
-        JBSQuickLog(@"区域截图：守护进程没应答（等不到 res-%@.txt）", ident);
-        JBSOCRDaemonDumpTail();
-        if (done) done(nil, NO);
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ JBSOCRDaemonPoll(ident, deadline, done); });
-}
-
-/* 本进程识别。顺序按"能不能出汉字"排，不按档位排：
- *   rev2 + zh（最稳，老中文模型随系统内置）
- *   rev3 + zh（iOS16 默认新版，模型缺失时会 NN outputs 报错）
- *   rev2 默认语言
- *   Fast（不支持中文，只兜英文/数字）
- * 返回 text（无字时是空串），hadError 表示四次里有几次真抛错。 */
-static void JBSRecognizeTextLocalFull(UIImage *img, void (^done)(NSString *text, BOOL hadError)) {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        UIImage *work = JBSOCRPreparedImage(img) ?: img;
-        JBSQuickLog(@"区域截图：本进程识别 图=%.0fx%.0f alpha=%d",
-                    work.size.width, work.size.height,
-                    (int)CGImageGetAlphaInfo(work.CGImage));
-        /* SpringBoard 里不要再试 Accurate：真机日志（1.3.98）
-         *   本进程识别 Accurate-rev2-中英 错误=Error computing NN outputs.
-         * 紧接着就是「=== 季伯快捷 载入 ===」—— 整个 SpringBoard 被这条推理带走重启了。
-         * 也就是说 Accuracy 档在这个宿主里不只是认不出字，还会崩进程。
-         * 所以本进程只保留 Fast（传统 CPU 识别，能出英文数字，不会崩），
-         * 汉字交给 jqocr 守护进程。 */
-        NSArray *attempts = @[
-            @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0, @"cpu": @NO},
-        ];
-        NSString *out = nil;
-        BOOL anyRan = NO;
-        for (NSDictionary *a in attempts) {
-            NSString *err = nil;
-            NSString *text = nil;
-            @try {
-                text = JBSVisionTextOnce(work, [a[@"lv"] integerValue], a[@"langs"],
-                                         [a[@"rev"] integerValue], [a[@"cpu"] boolValue], &err);
-            } @catch (id e) {
-                err = [e description] ?: @"异常";
-            }
-            JBSQuickLog(@"区域截图：本进程识别 %@ 字=%lu 错误=%@", a[@"name"],
-                        (unsigned long)text.length, err.length ? err : @"无");
-            if (!err.length) anyRan = YES;
-            if (text.length) { out = text; break; }
-        }
-        NSString *result = out;
-        BOOL hadError = !anyRan;
-        dispatch_async(dispatch_get_main_queue(), ^{ if (done) done(result, hadError); });
-    });
-}
-
-static void JBSRecognizeTextLocal(UIImage *img, void (^done)(NSString *text)) {
-    JBSRecognizeTextLocalFull(img, ^(NSString *text, BOOL hadError) {
-        if (done) done(text);
-    });
-}
-
-/* 取字总入口。顺序变了，因为 1.3.98 的日志证明了一件事：
- *   在 SpringBoard 里跑 Accurate 会把整个进程带走重启。
- * 所以：
- *   1. jqocr 守护进程（Accurate 中文只有它能跑）
- *   2. 失败了就试着把它拉起来，再等一轮
- *   3. App 侧剪贴板通道（历史无效，留着兜底）
- *   4. 本进程 Fast（只认英文数字，最后一步，不会再崩）
- */
-static BOOL JBSOCRDaemonAlive(void) {
-    NSString *p = [kJBSOCRDaemonDir stringByAppendingPathComponent:@"alive"];
-    NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:NULL];
-    NSDate *m = attr[NSFileModificationDate];
-    if (!m) return NO;
-    return -[m timeIntervalSinceNow] < 15.0;
-}
-
-/* SpringBoard 不一定有权力 exec，试一次，日志里记结果 */
-/* 自己这个 dylib 装在哪，就从哪推根目录：
- *   无根 = /var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib → /var/jb
- *   隐根 = /.jbroot-xxxx/...                                            → 对应 jbroot
- * 以前写死 /var/jb，隐根机器上 access 直接 errno=2（文件不存在），白等。 */
-static BOOL JBSToolPath(char *out, size_t cap) {
-    Dl_info info;
-    if (!dladdr((const void *)(const void *)&JBSToolPath, &info) || !info.dli_fname) return NO;
-    char buf[PATH_MAX];
-    strlcpy(buf, info.dli_fname, sizeof(buf));
-    char *cut = strstr(buf, "/Library/MobileSubstrate/");
-    if (!cut) return NO;
-    *cut = 0;
-    snprintf(out, cap, "%s/usr/bin/jqocr", buf);
-    return YES;
-}
-
-static BOOL JBSOCRDaemonSpawn(void) {
-    char derived[PATH_MAX] = {0};
-    BOOL hasDerived = JBSToolPath(derived, sizeof(derived));
-    const char *paths[3];
-    int n = 0;
-    if (hasDerived) { paths[n++] = derived; JBSQuickLog(@"区域截图：守护进程按自身路径推 %s", derived); }
-    paths[n++] = "/var/jb/usr/bin/jqocr";
-    paths[n++] = "/usr/bin/jqocr";
-    for (int i = 0; i < n; i++) {
-        int ax = access(paths[i], X_OK);
-        JBSQuickLog(@"区域截图：守护进程路径 %s 可执行=%d errno=%d", paths[i], ax == 0, errno);
-        if (ax != 0) continue;
-        pid_t pid = 0;
-        const char *argv[] = {paths[i], NULL};
-        int rc = posix_spawn(&pid, paths[i], NULL, NULL, (char *const *)argv, NULL);
-        JBSQuickLog(@"区域截图：尝试拉起守护进程 %s rc=%d errno=%d", paths[i], rc, errno);
-        if (rc == 0) return YES;
-    }
-    JBSQuickLog(@"区域截图：守护进程没起来（launchd 没加载，或沙盒挡住 exec）");
-    return NO;
-}
-
-/* ---- Live Text（VisionKit 的 VKCImageAnalyzer）----
- * 和 VNRecognizeTextRequest 是两条不同的道：实况文本这套在系统里是给普通 App 用的，
- * 中文（简体/繁体）都吃，而且不需要我们在 SpringBoard 里自己喂神经网络。
- * Snapper 3 那种"精确档在越狱上跑不动"的坑，就是为了绕开 SB 里的 Vision 推理。 */
-static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) {
-    if (!img) { if (done) done(nil, NO); return; }
-    Class reqCls = NSClassFromString(@"VKCImageAnalyzerRequest");
-    Class anCls = NSClassFromString(@"VKCImageAnalyzer");
-    if (!reqCls || !anCls) {
-        if (!NSClassFromString(@"VKCImageAnalyzer")) {
-            dlopen("/System/Library/Frameworks/VisionKit.framework/VisionKit", RTLD_LAZY);
-            reqCls = NSClassFromString(@"VKCImageAnalyzerRequest");
-            anCls = NSClassFromString(@"VKCImageAnalyzer");
-        }
-    }
-    if (!reqCls || !anCls) {
-        JBSQuickLog(@"区域截图：Live Text 类没找到，跳过");
-        if (done) done(nil, NO);
-        return;
-    }
-    id req = nil;
-    @try {
-        /* requestType 1 = 文字分析（VisionKit 的 VKAnalysisType 里文本那档） */
-        SEL sel = NSSelectorFromString(@"initWithImage:requestType:");
-        if (![reqCls instancesRespondToSelector:sel]) {
-            JBSQuickLog(@"区域截图：Live Text 请求类签名不符，跳过");
-            if (done) done(nil, NO);
-            return;
-        }
-        NSMethodSignature *sig = [reqCls instanceMethodSignatureForSelector:sel];
-        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-        id alloc = [reqCls alloc];
-        [inv setTarget:alloc];
-        [inv setSelector:sel];
-        [inv setArgument:&img atIndex:2];
-        NSInteger type = 1;
-        [inv setArgument:&type atIndex:3];
-        [inv invoke];
-        [inv getReturnValue:&req];
-    } @catch (id e) {
-        JBSQuickLog(@"区域截图：Live Text 请求建不起来 %@", e);
-        if (done) done(nil, NO);
-        return;
-    }
-    if (!req) { if (done) done(nil, NO); return; }
-    id analyzer = nil;
-    @try { analyzer = [anCls new]; } @catch (id e) { analyzer = nil; }
-    if (!analyzer) {
-        JBSQuickLog(@"区域截图：Live Text 分析器建不起来，跳过");
-        if (done) done(nil, NO);
-        return;
-    }
-    /* 1.3.103 那句"签名不符"是猜错了方法名：真实名字不是 processRequest:progress:completion:。
-     * 这里不再瞎猜，直接把运行时方法表里所有 process* 的名字打出来，并按名字前缀挑。 */
-    SEL proc = NULL;
-    {
-        NSArray *known = @[@"processRequest:progress:completion:",
-                           @"processRequest:progressHandler:completionHandler:",
-                           @"processRequest:completion:"];
-        for (NSString *n in known) {
-            SEL c = NSSelectorFromString(n);
-            if ([analyzer respondsToSelector:c]) { proc = c; break; }
-        }
-    }
-    if (!proc) {
-        /* 连同父类一起翻方法表，只认「参数 ≥4（self,_cmd,请求,回调）」的入口 */
-        NSMutableArray *names = [NSMutableArray array];
-        for (Class c = [analyzer class]; c && c != [NSObject class]; c = class_getSuperclass(c)) {
-            unsigned int cnt = 0;
-            Method *ms = class_copyMethodList(c, &cnt);
-            for (unsigned int i = 0; i < cnt; i++) {
-                NSString *nm = NSStringFromSelector(method_getName(ms[i]));
-                if (![nm hasPrefix:@"process"] && ![nm hasPrefix:@"analyze"]) continue;
-                [names addObject:nm];
-                if (!proc && method_getNumberOfArguments(ms[i]) >= 4) proc = method_getName(ms[i]);
-            }
-            if (ms) free(ms);
-        }
-        JBSQuickLog(@"区域截图：Live Text 方法表 process/analyze=%lu [%@]",
-                    (unsigned long)names.count, [names componentsJoinedByString:@" | "]);
-    }
-    if (!proc) {
-        JBSQuickLog(@"区域截图：Live Text 找不到分析入口，跳过");
-        if (done) done(nil, NO);
-        return;
-    }
-    JBSQuickLog(@"区域截图：Live Text 分析入口=%@", NSStringFromSelector(proc));
-    JBSQuickLog(@"区域截图：Live Text 开始分析 图=%.0fx%.0f", img.size.width, img.size.height);
-    __block BOOL finished = NO;
-    void (^finish)(NSString *, BOOL) = ^(NSString *t, BOOL ok) {
-        if (finished) return;
-        finished = YES;
-        if (done) done(t, ok);
-    };
-    @try {
-        NSMethodSignature *sig = [analyzer methodSignatureForSelector:proc];
-        NSUInteger na = sig.numberOfArguments;
-        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
-        [inv setTarget:analyzer];
-        [inv setSelector:proc];
-        [inv setArgument:&req atIndex:2];
-        /* 中间那些参数（进度回调一类）一律传 nil，最后一个参数放完成回调 */
-        id zero = nil;
-        for (NSUInteger i = 3; i + 1 < na; i++) [inv setArgument:&zero atIndex:i];
-        void (^completion)(id, id) = ^(id analysis, id error) {
-            if (error) {
-                JBSQuickLog(@"区域截图：Live Text 出错 %@", error);
-                finish(nil, NO);
-                return;
-            }
-            NSString *text = nil;
-            @try {
-                for (NSString *selName in @[@"transcript", @"text", @"recognizedText"]) {
-                    SEL s2 = NSSelectorFromString(selName);
-                    if ([analysis respondsToSelector:s2]) {
-                        id v = [analysis performSelector:s2];
-                        if ([v isKindOfClass:[NSString class]] && [v length]) { text = v; break; }
-                    }
-                }
-                if (!text.length) {
-                    SEL linesSel = NSSelectorFromString(@"allLineQuads");
-                    if ([analysis respondsToSelector:linesSel]) {
-                        NSArray *quads = [analysis performSelector:linesSel];
-                        NSMutableArray *buf = [NSMutableArray array];
-                        for (id q in quads) {
-                            SEL qs = NSSelectorFromString(@"string");
-                            if ([q respondsToSelector:qs]) {
-                                id v = [q performSelector:qs];
-                                if ([v isKindOfClass:[NSString class]] && [v length]) [buf addObject:v];
-                            }
-                        }
-                        if (buf.count) text = [buf componentsJoinedByString:@"\n"];
-                    }
-                }
-            } @catch (id e) {
-                JBSQuickLog(@"区域截图：Live Text 结果取不出来 %@", e);
-            }
-            JBSQuickLog(@"区域截图：Live Text 完成 字=%lu", (unsigned long)text.length);
-            finish(text.length ? text : nil, text.length > 0);
-        };
-        if (na > 3) [inv setArgument:&completion atIndex:na - 1];
-        [inv invoke];
-    } @catch (id e) {
-        JBSQuickLog(@"区域截图：Live Text 调用异常 %@", e);
-        finish(nil, NO);
-        return;
-    }
-    /* Live Text 偶尔不回调：4 秒兜底，别把识别吊死 */
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        if (!finished) {
-            JBSQuickLog(@"区域截图：Live Text 4 秒没回调");
-            finish(nil, NO);
-        }
-    });
-}
-
-static void JBSOCRSendToApp(UIImage *prepared, UIImage *orig, void (^done)(NSString *text)) {
-    if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
-    NSTimeInterval d = [NSDate date].timeIntervalSince1970 + 3.0;
-    JBSOCRPollPasteboard(d, ^(NSString *t, BOOL r) {
-        if (r) { if (done) done(t); return; }
-        JBSRecognizeTextLocal(orig, done);
-    });
-}
-
-/* round=0 第一轮等 3.5s；没应答就拉起一次守护进程再来一轮；还不行走 App 兜底 */
-void JBSToastShow(NSString *text);
-
-static void JBSOCRSendToDaemon(UIImage *prepared, UIImage *orig, int round,
-                               void (^done)(NSString *text)) {
-    NSString *ident = JBSOCRDaemonPost(prepared);
-    if (!ident) { JBSOCRSendToApp(prepared, orig, done); return; }
-    NSTimeInterval deadline = [NSDate date].timeIntervalSince1970 + (round ? 3.0 : 3.5);
-    JBSOCRDaemonPoll(ident, deadline, ^(NSString *t, BOOL resolved) {
-        if (resolved) {
-            if (t.length) { if (done) done(t); return; }
-            JBSOCRSendToApp(prepared, orig, done);
-            return;
-        }
-        if (!round && JBSOCRDaemonSpawn()) {
-            JBSOCRSendToDaemon(prepared, orig, 1, done);
-            return;
-        }
-        JBSOCRSendToApp(prepared, orig, done);
-    });
-}
-
-void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
-    if (!img || !img.CGImage) { if (done) done(nil); return; }
-    UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-
-    /* 顺序换了：Live Text 放第一位。
-     * 理由：它走的是系统给普通 App 用的那条实况文本通道，中文能认，
-     * 而且不需要我们在 SpringBoard 里自己跑神经网络（那条路必崩，1.3.98 实锤）。
-     * 取字守护进程在不少机器上压根没被 launchd 拉起来（install.log 都没有），
-     * 不该再让它挡在最前面干等 3.5 秒。 */
-    JBSVKRecognize(prepared, ^(NSString *text, BOOL ok) {
-        if (text.length) { if (done) done(text); return; }
-        JBSQuickLog(@"区域截图：Live Text 没出字（ok=%d），往下走守护进程", ok);
-        BOOL alive = JBSOCRDaemonAlive();
-        JBSQuickLog(@"区域截图：守护进程 状态=%@", alive ? @"在跑" : @"没在跑");
-        if (alive) { JBSOCRSendToDaemon(prepared, img, 1, done); return; }
-        JBSOCRDaemonSpawn();
-        JBSOCRSendToApp(prepared, img, done);
-    });
-}
-
 #pragma mark - 轻提示
 
 /* 这个宿主里 UIAlertController 经常不显示，提示一律自绘。 */
@@ -909,7 +394,6 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     UIView *_dim;
     UIView *_box;
     UIView *_toolbar;
-    UIView *_dragPad;          /* 框内那块透明"抓手"：按住就能整块拖 */
     UILabel *_sizeLabel;
     UILabel *_hint;
     CGPoint _origin;          /* 拖画时的起点 */
@@ -921,7 +405,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     JBSShotMode _mode;
     BOOL _selected;
     BOOL _finished;
-    BOOL _busy;               /* 识别/保存进行中，别再点别的 */
+    BOOL _busy;               /* 保存进行中，别再点别的 */
 }
 
 - (void)viewDidLoad {
@@ -1002,49 +486,30 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     pan.maximumNumberOfTouches = 1;
     [self.view addGestureRecognizer:pan];
 
-    /* 方框中间按住不放也能拖：有人习惯先按住在框里确认一下再挪。
-     * 和 pan 并存（pan 是按下就动），两条都只是改 _mode/_startRect，不冲突。 */
-    UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc]
-                                           initWithTarget:self action:@selector(boxHeld:)];
-    hold.minimumPressDuration = 0.18;
-    hold.allowableMovement = 16;
-    hold.cancelsTouchesInView = NO;
-    [self.view addGestureRecognizer:hold];
-
     [self updateDimMask:CGRectZero];
 }
 
 - (void)buildToolbar {
-    _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 214, 68)];
+    _toolbar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 148, 68)];
     _toolbar.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.92];
     _toolbar.layer.cornerCurve = kCACornerCurveContinuous;
     _toolbar.layer.masksToBounds = YES;
     _toolbar.hidden = YES;
     [self.view addSubview:_toolbar];
 
-    /* 三颗：识别 / 保存 / 关闭（「分享」在 SpringBoard 里弹不出系统面板，已去掉） */
-    NSArray<NSString *> *titles = @[@"识别", @"保存", @"关闭"];
-    for (NSInteger i = 0; i < 3; i++) {
-        JBSToolButton *b = [[JBSToolButton alloc] initWithKind:(JBSToolGlyphKind)i
+    /* 两颗：保存 / 关闭。取字（识别）整条已经拿掉：
+     * 桌面进程跑不了中文模型，另起进程又从来没被 launchd 拉起来，留着只有坏体验。 */
+    NSArray<NSString *> *titles = @[@"保存", @"关闭"];
+    NSArray<NSNumber *> *kinds = @[@(JBSToolGlyphSave), @(JBSToolGlyphClose)];
+    for (NSInteger i = 0; i < 2; i++) {
+        JBSToolButton *b = [[JBSToolButton alloc] initWithKind:(JBSToolGlyphKind)kinds[(NSUInteger)i].integerValue
                                                          title:titles[(NSUInteger)i]];
-        b.tag = 820 + i;
+        b.tag = 821 + i;
         [b addTarget:self action:@selector(toolTapped:)
     forControlEvents:UIControlEventTouchUpInside];
         [_toolbar addSubview:b];
     }
 
-    /* 框内抓手：一张透明视图盖住选框内部，自己带 pan。
-     * 以前靠外层 pan 判"点在框里"再挪，小框上总被四角判定吃掉，
-     * 表现就是"框里按住推不动"。现在改成有东西真的接住这根手指。 */
-    _dragPad = [[UIView alloc] initWithFrame:CGRectZero];
-    _dragPad.backgroundColor = UIColor.clearColor;
-    _dragPad.hidden = YES;
-    UIPanGestureRecognizer *padPan = [[UIPanGestureRecognizer alloc]
-                                      initWithTarget:self action:@selector(padPanned:)];
-    padPan.minimumNumberOfTouches = 1;
-    padPan.maximumNumberOfTouches = 1;
-    [_dragPad addGestureRecognizer:padPan];
-    [self.view insertSubview:_dragPad belowSubview:_toolbar];
 }
 
 - (void)updateDimMask:(CGRect)hole {
@@ -1085,7 +550,6 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     [self layoutHandles];
     [self layoutSizeLabel];
     [self layoutToolbar];
-    [self layoutDragPad];
 }
 
 - (void)layoutHandles {
@@ -1123,7 +587,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 
     /* 和选框拼成一块：宽度跟选框走（太窄给个下限，太宽留出边距），
      * 贴着选框的下边放，圆角只留在外侧那两条边。 */
-    CGFloat minW = 3 * 34.0 + 8.0;                 /* 三颗按钮挤得下的最小宽度（再窄字就压一起了） */
+    CGFloat minW = 2 * 34.0 + 8.0;                 /* 两颗按钮挤得下的最小宽度（再窄字就压一起了） */
     CGFloat w = MAX(minW, MIN(_boxRect.size.width, s.width - 24.0));
     CGFloat h = 68.0;
     CGFloat x = round(CGRectGetMidX(_boxRect) - w / 2.0);
@@ -1145,32 +609,15 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
         ? (kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner)     /* 贴在下沿：圆下两角 */
         : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);    /* 贴在上沿：圆上两角 */
 
-    /* 三颗按钮按当前宽度均分，图标与文字仍然固定在各自格子里 */
-    CGFloat slot = (w - 8.0) / 3.0;
-    for (NSInteger i = 0; i < 3; i++) {
-        UIView *b = [_toolbar viewWithTag:820 + i];
+    /* 两颗按钮按当前宽度均分，图标与文字仍然固定在各自格子里 */
+    CGFloat slot = (w - 8.0) / 2.0;
+    for (NSInteger i = 0; i < 2; i++) {
+        UIView *b = [_toolbar viewWithTag:821 + i];
         b.frame = CGRectMake(4.0 + i * slot, 5.0, slot, h - 10.0);
         JBSToolButton *tb = (JBSToolButton *)b;
         tb.glyph.frame = CGRectMake(round((slot - 24.0) / 2.0), 7.0, 24.0, 24.0);
         tb.caption.frame = CGRectMake(0, 35.0, slot, 14.0);
     }
-}
-
-/* 抓手：铺满整个选框。四角把手压在它上面（角上抓的是改大小），
- * 所以框里随便按住就能整块挪，再不用判断"点会不会被角吃掉"。 */
-- (void)layoutDragPad {
-    if (!_dragPad) return;
-    if (!_selected || CGRectIsEmpty(_boxRect)) { _dragPad.hidden = YES; return; }
-    if (_boxRect.size.width < 20.0 || _boxRect.size.height < 20.0) { _dragPad.hidden = YES; return; }
-    _dragPad.frame = _boxRect;
-    _dragPad.hidden = NO;
-    [self.view bringSubviewToFront:_dragPad];
-    for (NSInteger i = 0; i < 4; i++) {
-        UIView *h = [self.view viewWithTag:810 + i];
-        if (h && !h.hidden) [self.view bringSubviewToFront:h];
-    }
-    if (_sizeLabel && !_sizeLabel.hidden) [self.view bringSubviewToFront:_sizeLabel];
-    if (_toolbar && !_toolbar.hidden) [self.view bringSubviewToFront:_toolbar];
 }
 
 /* 抓角改大小：手按在哪个角上就动哪个角 */
@@ -1211,75 +658,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     }
 }
 
-- (void)padPanned:(UIPanGestureRecognizer *)pan {
-    if (_finished || _busy) return;
-    CGPoint p = [pan locationInView:self.view];
-    CGSize size = self.view.bounds.size;
-    if (pan.state == UIGestureRecognizerStateBegan) {
-        _mode = JBSShotModeMove;
-        _touchStart = p;
-        _startRect = _boxRect;
-        JBSQuickLog(@"区域截图：框内拖动开始 选区=%.0f,%.0f %.0f×%.0f",
-                    _boxRect.origin.x, _boxRect.origin.y,
-                    _boxRect.size.width, _boxRect.size.height);
-        return;
-    }
-    if (pan.state == UIGestureRecognizerStateChanged) {
-        CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
-        CGRect box = CGRectOffset(_startRect, dx, dy);
-        if (box.origin.x < 0) box.origin.x = 0;
-        if (box.origin.y < 0) box.origin.y = 0;
-        if (CGRectGetMaxX(box) > size.width) box.origin.x = size.width - box.size.width;
-        if (CGRectGetMaxY(box) > size.height) box.origin.y = size.height - box.size.height;
-        [self applyBox:box];
-        return;
-    }
-    if (pan.state == UIGestureRecognizerStateEnded ||
-        pan.state == UIGestureRecognizerStateCancelled) {
-        _mode = JBSShotModeNone;
-        JBSQuickLog(@"区域截图：框内拖动结束 选区=%.0f,%.0f %.0f×%.0f",
-                    _boxRect.origin.x, _boxRect.origin.y,
-                    _boxRect.size.width, _boxRect.size.height);
-    }
-}
-
 #pragma mark - 手势
-
-- (void)boxHeld:(UILongPressGestureRecognizer *)hold {
-    if (_finished || _busy) return;
-    CGPoint p = [hold locationInView:self.view];
-    if (hold.state == UIGestureRecognizerStateBegan) {
-        if (!_selected) return;
-        if (!CGRectContainsPoint(CGRectInset(_boxRect, -10, -10), p)) return;
-        if ([self cornerAtPoint:p] >= 0) return;   /* 角上按的是改大小，不是整块挪 */
-        _mode = JBSShotModeMove;
-        _touchStart = p;
-        _startRect = _boxRect;
-        JBSQuickLog(@"区域截图：长按框内，进入拖动 选区=%.0f,%.0f %.0f×%.0f",
-                    _boxRect.origin.x, _boxRect.origin.y,
-                    _boxRect.size.width, _boxRect.size.height);
-        return;
-    }
-    if (hold.state == UIGestureRecognizerStateChanged) {
-        if (_mode != JBSShotModeMove) return;
-        CGSize size = self.view.bounds.size;
-        CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
-        CGRect box = CGRectOffset(_startRect, dx, dy);
-        box.origin.x = MAX(0, MIN(box.origin.x, size.width - box.size.width));
-        box.origin.y = MAX(0, MIN(box.origin.y, size.height - box.size.height));
-        [self applyBox:box];
-        return;
-    }
-    if (hold.state == UIGestureRecognizerStateEnded ||
-        hold.state == UIGestureRecognizerStateCancelled) {
-        if (_mode == JBSShotModeMove) {
-            _mode = JBSShotModeNone;
-            JBSQuickLog(@"区域截图：拖动结束 选区=%.0f,%.0f %.0f×%.0f",
-                        _boxRect.origin.x, _boxRect.origin.y,
-                        _boxRect.size.width, _boxRect.size.height);
-        }
-    }
-}
 
 - (void)fingerPanned:(UIPanGestureRecognizer *)pan {
     if (_finished || _busy) return;
@@ -1390,42 +769,6 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     UIImage *shot = [self croppedImage];
     if (!shot) {
         JBSToastShow(@"取不到屏幕图像");
-        return;
-    }
-    if (idx == 0) {                       /* 识别 */
-        _busy = YES;
-        /* 识别卡住时（框架不给回调）必须自己解锁，否则这颗按钮和整块选区的拖动
-         * 会一直"稍等一下"，看着就像面板卡死。 */
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            JBSRegionShotPanel *ss = weakSelf;
-            if (!ss || !ss->_busy) return;
-            ss->_busy = NO;
-            JBSQuickLog(@"区域截图：识别超时 8 秒，解除占用");
-            JBSToastShow(@"识别超时了，再点一次试试");
-        });
-        JBSToastShow(@"正在识别文字…");
-        JBSQuickLog(@"区域截图：识别开始 %.0f×%.0f",
-                    _boxRect.size.width, _boxRect.size.height);
-        JBSRecognizeText(shot, ^(NSString *text) {
-            self->_busy = NO;
-            NSString *t = [text stringByTrimmingCharactersInSet:
-                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if (!t.length) {
-                JBSQuickLog(@"区域截图：识别没取到文字（图 %ld×%ld）",
-                            (long)llround(shot.size.width), (long)llround(shot.size.height));
-                /* nil = 识别本身失败了（框架异常/图不可用），空串 = 图里确实没字 */
-                JBSToastShow(text ? @"没识别到文字，换个框再试" : @"识别失败，稍后再试");
-                return;
-            }
-            UIPasteboard.generalPasteboard.string = t;
-            JBSQuickLog(@"区域截图：识别完成 %lu 字", (unsigned long)t.length);
-            /* 识别成功就收工：浮层自动关掉、短柄还回来，别让用户自己再点关闭 */
-            [self closeAfterAction];
-            JBSToastShow([NSString stringWithFormat:@"已复制 %lu 字",
-                          (unsigned long)t.length]);
-        });
         return;
     }
     /* 保存：落盘 + 复制 + 存相册（相册失败不影响前两件） */

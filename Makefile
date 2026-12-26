@@ -52,7 +52,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/split/GraceSplit12.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
-JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface CoreImage Vision VisionKit
+JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface CoreImage
 JiboQuick_LIBRARIES = sqlite3 z
 JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions -ISources/ls -ISources/split \
                    -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \
@@ -70,7 +70,7 @@ JiboQuick_CODESIGN_FLAGS = -SSources/JiboQuick.entitlements
 # 的输入框；给 App 注入一个极小的 dylib 是唯一稳的做法（见 Sources/JBSAppPaste.m）。
 TWEAK_NAME += JiboPaste
 JiboPaste_FILES = Sources/JBSAppPaste.m
-JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation Vision
+JiboPaste_FRAMEWORKS = Foundation UIKit CoreFoundation
 JiboPaste_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
                    -Wno-unused-parameter -Wno-deprecated-declarations
 
@@ -104,16 +104,6 @@ else ifneq ($(THEOS_PACKAGE_SCHEME),rootless)
 $(error Select rootless or roothide)
 endif
 
-
-# ---- 取字守护进程：SpringBoard 里跑不动 Accurate 档的神经网络推理，交给它 ----
-# 走 aggregate：一次 make package 仍然只出一个 deb，工具装到 /usr/bin。
-TOOL_NAME = jqocr
-jqocr_FILES = Sources/jqocr.m
-jqocr_FRAMEWORKS = Foundation UIKit Vision
-jqocr_CFLAGS = -fobjc-arc -fobjc-exceptions -Wall -Wextra \
-               -Wno-unused-parameter -Wno-deprecated-declarations
-
-include $(THEOS_MAKE_PATH)/tool.mk
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/aggregate.mk
