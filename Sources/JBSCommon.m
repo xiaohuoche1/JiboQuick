@@ -205,6 +205,7 @@ void JBSQuickSeedDefaults(void) {
     struct { const char *key; id value; } seeds[] = {
         {"Enabled",            @YES},
         {"HandleLength",       @140},
+        {"HideHandleLandscape", @YES},  /* 横屏（游戏/视频）时收起短柄 */
         {"HandleHotWidth",     @24},
         {"SlotLongPressFloat", @YES},
         {"FloatSpotMode",      @"last"},  /* last 记住上次位置 / center 屏幕中间 / top 偏上默认 */

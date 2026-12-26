@@ -128,6 +128,11 @@ static BOOL JBSHandleShouldHideForFrontApp(void) {
 @property(nonatomic) BOOL dragging;
 @property(nonatomic) BOOL swipeFired;   /* 本次手势已经当轻扫处理过，别再走拖动/再呼出 */
 @property(nonatomic) CGFloat handleCenterY;
+/* 竖屏/横屏、换机型时屏幕高度会变，绝对 Y 存下来就一定会跑偏：
+ * 430 高时存 428，到 430 高的横屏空间里再夹一次就贴到底了。
+ * 所以真正记的是「占比」，绝对 Y 只是当前这一次算出来的结果。 */
+@property(nonatomic) CGFloat handleCenterRatio;
+@property(nonatomic) BOOL ratioLoaded;
 @property(nonatomic) BOOL centerLoaded;
 @property(nonatomic) CGFloat dragStartY;
 @property(nonatomic) BOOL dragStartLoaded;
@@ -496,6 +501,14 @@ static BOOL JBSDeviceLocked(void) {
     return NO;
 }
 
+/* 现在这块屏幕是不是横着的（按窗口所在 scene 的空间算，不按设备姿态：
+ * 用户斜着拿、或游戏自己转了界面时，设备姿态和界面方向经常不一致）。 */
+- (BOOL)jbsSceneIsLandscape {
+    CGRect b = self.handleWindow.windowScene.coordinateSpace.bounds;
+    if (b.size.width < 10 || b.size.height < 10) return NO;
+    return b.size.width > b.size.height;
+}
+
 - (void)updateHandleVisibility {
     if (!self.handleWindow) return;
     BOOL shouldShow = JBSQuickPrefBool(@"Enabled", YES);
@@ -504,6 +517,11 @@ static BOOL JBSDeviceLocked(void) {
     /* 用户在设置里指定了"这些应用内不显示短柄"（默认相机），
      * 进到这些应用就把短柄藏掉，免得挡住取景框/全屏内容。 */
     if (shouldShow && JBSHandleShouldHideForFrontApp()) shouldShow = NO;
+    /* 打游戏/看视频横屏时，短柄贴在长边上很容易被手指扫到。
+     * 这一条默认关，需要的自己在设置里打开。 */
+    if (shouldShow && JBSQuickPrefBool(@"HideHandleLandscape", YES) && [self jbsSceneIsLandscape]) {
+        shouldShow = NO;
+    }
     if (shouldShow && JBSDeviceLocked()) {
         shouldShow = NO;
         JBSQuickLog(@"短柄：判定为锁屏，收起");
@@ -764,6 +782,29 @@ static BOOL JBSDeviceLocked(void) {
     self.handleWindow = nil;
 }
 
+/* 把「占比」换成这一次要用的中心 Y，并顺手把夹取结果写回。
+ * 三种外形（竖条 / 悬浮球 / 胶囊等）都走这一条，不会再各算一套。 */
+- (CGFloat)jbsResolveCenterY:(CGFloat)height safe:(UIEdgeInsets)safe hotH:(CGFloat)hotH {
+    if (height < 10.0) return self.handleCenterY;
+    if (!self.ratioLoaded) {
+        self.ratioLoaded = YES;
+        double r = 0;
+        id v = (__bridge_transfer id)CFPreferencesCopyAppValue(
+            CFSTR("HandleCenterRatio"), CFSTR("com.jiboteng.quick"));
+        if ([v isKindOfClass:NSNumber.class]) r = [v doubleValue];
+        if (!(r > 0.03 && r < 0.97)) {
+            /* 老版本只存了绝对 HandleCenterY：按当前高度折算一次占比 */
+            r = (self.handleCenterY > 0) ? self.handleCenterY / height : 0.46;
+        }
+        self.handleCenterRatio = MAX(0.05, MIN(0.95, r));
+    }
+    CGFloat cy = JBSEdgeCenter(self.handleCenterRatio * height, height,
+                               safe.top, safe.bottom, hotH);
+    self.handleCenterY = cy;
+    self.handleCenterRatio = cy / MAX(1.0, height);
+    return cy;
+}
+
 - (void)layoutHandle {
     UIWindow *w = self.handleWindow;
     if (!w || !w.windowScene) return;
@@ -801,10 +842,7 @@ static BOOL JBSDeviceLocked(void) {
     /* 长度按 pt 直接用，不再乘屏幕缩放：设置里写 140，屏幕上就该是 140。
      * 以前 hotH 和视觉条都乘了 scale（430 宽的机器上 ×0.9），数字和眼睛看到的永远差一截。 */
     CGFloat hotH = len + 20.0;              /* 上下各留 10pt 误差 */
-    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
-                               safe.top, safe.bottom, hotH);
-    /* 夹取后回写：用户拖到边界、之后屏幕变小时仍然有效 */
-    self.handleCenterY = cy;
+    CGFloat cy = [self jbsResolveCenterY:screen.size.height safe:safe hotH:hotH];
 
     CGFloat edgeX = right ? screen.size.width - hotW : 0.0;
     if (self.dragging) {
@@ -925,9 +963,7 @@ static BOOL JBSDeviceLocked(void) {
     }
     CGFloat hotW = halfOut ? (band + visW * 0.5) : MAX(56.0, band + 32.0);
     CGFloat hotH = MAX(visH + 24.0, 56.0);
-    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
-                               safe.top, safe.bottom, hotH);
-    self.handleCenterY = cy;
+    CGFloat cy = [self jbsResolveCenterY:screen.size.height safe:safe hotH:hotH];
 
     CGFloat fullX = right ? screen.size.width - hotW : 0.0;
     CGFloat halfX = right ? screen.size.width - band : -visW * 0.5;
@@ -1096,9 +1132,7 @@ static BOOL JBSDeviceLocked(void) {
     if (band < D * 0.5 + 6.0) band = D * 0.5 + 6.0;
     CGFloat hotW = band + D * 0.5;
     CGFloat hotH = D + 24.0;              /* 上下各 12pt 触摸余量，手指压偏也能拖 */
-    CGFloat cy = JBSEdgeCenter(self.handleCenterY, screen.size.height,
-                               safe.top, safe.bottom, hotH);
-    self.handleCenterY = cy;
+    CGFloat cy = [self jbsResolveCenterY:screen.size.height safe:safe hotH:hotH];
 
     CGFloat fullX = right ? screen.size.width - hotW : 0.0;
     CGFloat halfX = right ? screen.size.width - band : -D * 0.5;
@@ -1255,6 +1289,7 @@ static BOOL JBSDeviceLocked(void) {
             }
             self.handleCenterY = JBSEdgeCenter(self.dragStartY + t.y, screen.size.height,
                                                safe.top, safe.bottom, hotH);
+            self.handleCenterRatio = self.handleCenterY / MAX(1.0, screen.size.height);
             [self layoutHandle];
         }
         return;
@@ -1266,7 +1301,10 @@ static BOOL JBSDeviceLocked(void) {
         [self layoutHandle];
         /* 没真拖动就别写 HandleCenterY：每划一下都写一次会让
          * 偏好通知刷屏，SpringBoard 跟着白重排一次。 */
-        if (wasDrag) JBSQuickSetPref(@"HandleCenterY", @((double)self.handleCenterY));
+        if (wasDrag) {
+            JBSQuickSetPref(@"HandleCenterY", @((double)self.handleCenterY));
+            JBSQuickSetPref(@"HandleCenterRatio", @((double)self.handleCenterRatio));
+        }
         self.swipeFired = NO;
     } else if (g.state == UIGestureRecognizerStateCancelled ||
                g.state == UIGestureRecognizerStateFailed) {

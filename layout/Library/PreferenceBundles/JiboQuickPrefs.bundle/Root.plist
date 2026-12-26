@@ -205,6 +205,20 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>横屏（游戏 / 视频）时收起短柄</string>
+			<key>key</key>
+			<string>HideHandleLandscape</string>
+			<key>default</key>
+			<true/>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
