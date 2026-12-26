@@ -207,6 +207,7 @@ void JBSQuickSeedDefaults(void) {
         {"HandleLength",       @140},
         {"HandleHotWidth",     @24},
         {"SlotLongPressFloat", @YES},
+        {"FloatSpotMode",      @"last"},  /* last 记住上次位置 / center 屏幕中间 / top 偏上默认 */
         {"HandleStyle",        @0},      /* 0 竖条 1 悬浮球 2 胶囊 3 圆点 4 箭头 5 幽灵 */
         {"NotifyBreathe",      @YES},    /* 有未读通知时短柄轻微呼吸 */
         {"BorderLight",        @YES},        /* 短柄彩色边框跑马灯 */

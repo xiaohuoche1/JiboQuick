@@ -643,6 +643,14 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>小窗打开位置</string>
+			<key>action</key>
+			<string>pickFloatSpotMode</string>
+		</dict>
+		<dict>
 			<key>label</key>
 			<string>面板展开时预启动（更快）</string>
 			<key>key</key>

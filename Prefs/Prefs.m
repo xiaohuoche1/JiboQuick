@@ -1452,7 +1452,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.105";
+    if (!ver.length) ver = @"1.3.106";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -2230,6 +2230,18 @@ static NSString *gJBSLightPrefKey;
                                 fallback:@"rainbow"];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 pickBorderLightColorMode 抛异常：%@ %@", e.name, e.reason);
+    }
+}
+
+- (void)pickFloatSpotMode:(id)sender {
+    @try {
+        [self jbsShowLightChoiceWithTitle:@"小窗打开位置"
+                                subtitle:@"记住上次位置=每个 App 各自记最后一次拖到的地方；屏幕中间=每次正中对齐；偏上=原来的位置"
+                                 options:@[@[@"记住上次位置", @"last"], @[@"屏幕中间", @"center"], @[@"偏上（默认）", @"top"]]
+                                     key:@"FloatSpotMode"
+                                fallback:@"last"];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 pickFloatSpotMode 抛异常：%@ %@", e.name, e.reason);
     }
 }
 

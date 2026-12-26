@@ -78,6 +78,65 @@ BOOL JBSSplitAvailable(void) {
     return YES;   /* 内建引擎永远在，不需要外部依赖 */
 }
 
+/* ---------------------------------------------------------------------------
+ * 三、小窗落点记忆
+ * item.spot 是「归一化中心点」（除以屏幕宽高），所以直接存两个 0~1 的数就能跨机型复用。
+ * 存在 /var/mobile/Library/JiboQuick/floatspots.plist：bundleId -> "x,y"。
+ * ------------------------------------------------------------------------- */
+static NSString *JBSFloatSpotFilePath(void) {
+    static NSString *path;
+    if (!path) path = @"/var/mobile/Library/JiboQuick/floatspots.plist";
+    return path;
+}
+
+static NSDictionary *JBSFloatSpotTable(void) {
+    NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:JBSFloatSpotFilePath()];
+    return [d isKindOfClass:NSDictionary.class] ? d : @{};
+}
+
+/* 记下这个 App 当前小窗的中心点；小窗挂在侧栏（最小化）时不记，那不是用户想放的地方 */
+static void JBSFloatSpotRemember(NSString *bundleId) {
+    if (!bundleId.length) return;
+    _JQS573996df *item = jqsItemsByBundle[bundleId];
+    if (!item || item.minimized) return;
+    CGPoint p = item.spot;
+    if (!isfinite(p.x) || !isfinite(p.y)) return;
+    NSMutableDictionary *t = [JBSFloatSpotTable() mutableCopy];
+    t[bundleId] = [NSString stringWithFormat:@"%.5f,%.5f", p.x, p.y];
+    NSString *path = JBSFloatSpotFilePath();
+    [NSFileManager.defaultManager createDirectoryAtPath:
+        [path stringByDeletingLastPathComponent] withIntermediateDirectories:YES
+                                            attributes:nil error:NULL];
+    if (![t writeToFile:path atomically:YES]) {
+        JBSQuickLog(@"分屏：位置没存成 %@", path);
+    } else {
+        JBSQuickLog(@"分屏：记住位置 %@ = %.3f,%.3f", bundleId, p.x, p.y);
+    }
+}
+
+static CGPoint JBSFloatSpotFor(NSString *bundleId, CGSize screen) {
+    NSString *mode = JBSQuickPrefString(@"FloatSpotMode", @"last");
+    if ([mode isEqualToString:@"center"]) {
+        JBSQuickLog(@"分屏：落点=屏幕中间");
+        return CGPointMake(screen.width * 0.5, screen.height * 0.5);
+    }
+    if ([mode isEqualToString:@"last"]) {
+        NSString *v = JBSFloatSpotTable()[bundleId];
+        if ([v isKindOfClass:NSString.class]) {
+            NSArray *parts = [v componentsSeparatedByString:@","];
+            if (parts.count == 2) {
+                CGFloat nx = [parts[0] doubleValue], ny = [parts[1] doubleValue];
+                if (isfinite(nx) && isfinite(ny) && nx > 0.01 && nx < 0.99 && ny > 0.01 && ny < 0.99) {
+                    JBSQuickLog(@"分屏：落点=上次位置 %.3f,%.3f", nx, ny);
+                    return CGPointMake(nx * screen.width, ny * screen.height);
+                }
+            }
+        }
+        JBSQuickLog(@"分屏：落点=没有上次位置，用默认偏上");
+    }
+    return CGPointMake(screen.width * 0.5, screen.height * 0.34);
+}
+
 BOOL JBSSplitHasFloat(NSString *bundleId) {
     if (!bundleId.length) return NO;
     if (JBSExtOpen()) return NO;      /* 外部分屏的 item 表在它自己那边，这里不猜 */
@@ -95,8 +154,8 @@ BOOL JBSSplitOpenFloat(NSString *bundleId, NSString *title) {
     }
     UIScreen *sc = UIScreen.mainScreen;
     CGSize s = sc.bounds.size;
-    /* 落点：屏幕偏上，留给小窗下方还能看到桌面图标 */
-    CGPoint spot = CGPointMake(s.width * 0.5, s.height * 0.34);
+    /* 落点按设置来：记住上次 / 屏幕中间 / 偏上（老默认） */
+    CGPoint spot = JBSFloatSpotFor(bundleId, s);
 
     void (^report)(NSString *) = ^(NSString *error) {
         if (error.length) {
@@ -107,6 +166,11 @@ BOOL JBSSplitOpenFloat(NSString *bundleId, NSString *title) {
         } else {
             JBSQuickLog(@"分屏：小窗已打开 %@", bundleId);
             JBSHapticNotify(YES);
+            /* 等它落位动画走完再记一次，记到的才是用户眼前这个点 */
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                JBSFloatSpotRemember(bundleId);
+            });
         }
     };
 
@@ -124,6 +188,7 @@ BOOL JBSSplitOpenFloat(NSString *bundleId, NSString *title) {
 
 BOOL JBSSplitCloseFloat(NSString *bundleId) {
     if (!bundleId.length || !JBSSplitHasFloat(bundleId)) return NO;
+    JBSFloatSpotRemember(bundleId);   /* 关之前先把当前落点存下来 */
     JBSQuickLog(@"分屏：关闭小窗 %@", bundleId);
     jqsCloseBundle(bundleId);
     return YES;

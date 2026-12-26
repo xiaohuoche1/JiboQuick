@@ -178,6 +178,7 @@ ROOT_ITEMS = [
                    '槽位还能两段式：点一下全屏打开，长按浮成小窗（小窗直接浮在桌面上，再长按同一个槽位就关掉）。'
                    '小窗引擎是本插件自带的，不需要装别的插件；如果同时装了季伯分屏，会优先用它的那一套。'},
     b({'label': '长按槽位用悬浮小窗（再长按关闭）', 'key': 'SlotLongPressFloat', 'default': True}),
+    {'cell': 'PSButtonCell', 'label': '小窗打开位置', 'action': 'pickFloatSpotMode'},
     b({'label': '面板展开时预启动（更快）', 'key': 'PrewarmCustom', 'default': True}),
     b({'label': '启用自定义槽一', 'key': 'ActionCustom1', 'default': False}),
     {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',
