@@ -548,12 +548,46 @@ static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) 
     if (!req) { if (done) done(nil, NO); return; }
     id analyzer = nil;
     @try { analyzer = [anCls new]; } @catch (id e) { analyzer = nil; }
-    SEL proc = NSSelectorFromString(@"processRequest:progress:completion:");
-    if (!analyzer || ![analyzer respondsToSelector:proc]) {
-        JBSQuickLog(@"区域截图：Live Text 分析器签名不符，跳过");
+    if (!analyzer) {
+        JBSQuickLog(@"区域截图：Live Text 分析器建不起来，跳过");
         if (done) done(nil, NO);
         return;
     }
+    /* 1.3.103 那句"签名不符"是猜错了方法名：真实名字不是 processRequest:progress:completion:。
+     * 这里不再瞎猜，直接把运行时方法表里所有 process* 的名字打出来，并按名字前缀挑。 */
+    SEL proc = NULL;
+    {
+        NSArray *known = @[@"processRequest:progress:completion:",
+                           @"processRequest:progressHandler:completionHandler:",
+                           @"processRequest:completion:"];
+        for (NSString *n in known) {
+            SEL c = NSSelectorFromString(n);
+            if ([analyzer respondsToSelector:c]) { proc = c; break; }
+        }
+    }
+    if (!proc) {
+        /* 连同父类一起翻方法表，只认「参数 ≥4（self,_cmd,请求,回调）」的入口 */
+        NSMutableArray *names = [NSMutableArray array];
+        for (Class c = [analyzer class]; c && c != [NSObject class]; c = class_getSuperclass(c)) {
+            unsigned int cnt = 0;
+            Method *ms = class_copyMethodList(c, &cnt);
+            for (unsigned int i = 0; i < cnt; i++) {
+                NSString *nm = NSStringFromSelector(method_getName(ms[i]));
+                if (![nm hasPrefix:@"process"] && ![nm hasPrefix:@"analyze"]) continue;
+                [names addObject:nm];
+                if (!proc && method_getNumberOfArguments(ms[i]) >= 4) proc = method_getName(ms[i]);
+            }
+            if (ms) free(ms);
+        }
+        JBSQuickLog(@"区域截图：Live Text 方法表 process/analyze=%lu [%@]",
+                    (unsigned long)names.count, [names componentsJoinedByString:@" | "]);
+    }
+    if (!proc) {
+        JBSQuickLog(@"区域截图：Live Text 找不到分析入口，跳过");
+        if (done) done(nil, NO);
+        return;
+    }
+    JBSQuickLog(@"区域截图：Live Text 分析入口=%@", NSStringFromSelector(proc));
     JBSQuickLog(@"区域截图：Live Text 开始分析 图=%.0fx%.0f", img.size.width, img.size.height);
     __block BOOL finished = NO;
     void (^finish)(NSString *, BOOL) = ^(NSString *t, BOOL ok) {
@@ -563,12 +597,14 @@ static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) 
     };
     @try {
         NSMethodSignature *sig = [analyzer methodSignatureForSelector:proc];
+        NSUInteger na = sig.numberOfArguments;
         NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
         [inv setTarget:analyzer];
         [inv setSelector:proc];
         [inv setArgument:&req atIndex:2];
-        id nilProgress = nil;
-        [inv setArgument:&nilProgress atIndex:3];
+        /* 中间那些参数（进度回调一类）一律传 nil，最后一个参数放完成回调 */
+        id zero = nil;
+        for (NSUInteger i = 3; i + 1 < na; i++) [inv setArgument:&zero atIndex:i];
         void (^completion)(id, id) = ^(id analysis, id error) {
             if (error) {
                 JBSQuickLog(@"区域截图：Live Text 出错 %@", error);
@@ -578,14 +614,13 @@ static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) 
             NSString *text = nil;
             @try {
                 for (NSString *selName in @[@"transcript", @"text", @"recognizedText"]) {
-                    SEL s = NSSelectorFromString(selName);
-                    if ([analysis respondsToSelector:s]) {
-                        id v = [analysis performSelector:s];
+                    SEL s2 = NSSelectorFromString(selName);
+                    if ([analysis respondsToSelector:s2]) {
+                        id v = [analysis performSelector:s2];
                         if ([v isKindOfClass:[NSString class]] && [v length]) { text = v; break; }
                     }
                 }
                 if (!text.length) {
-                    /* 退一步：把每一行的字符串拼起来 */
                     SEL linesSel = NSSelectorFromString(@"allLineQuads");
                     if ([analysis respondsToSelector:linesSel]) {
                         NSArray *quads = [analysis performSelector:linesSel];
@@ -606,7 +641,7 @@ static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) 
             JBSQuickLog(@"区域截图：Live Text 完成 字=%lu", (unsigned long)text.length);
             finish(text.length ? text : nil, text.length > 0);
         };
-        [inv setArgument:&completion atIndex:4];
+        if (na > 3) [inv setArgument:&completion atIndex:na - 1];
         [inv invoke];
     } @catch (id e) {
         JBSQuickLog(@"区域截图：Live Text 调用异常 %@", e);
