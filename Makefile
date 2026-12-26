@@ -52,7 +52,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/split/GraceSplit12.m
 
 # sqlite3 是系统库，直接链；不要自己带一份，roothide 下会冲突。
-JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface CoreImage Vision
+JiboQuick_FRAMEWORKS = Foundation UIKit CoreFoundation QuartzCore ReplayKit CoreMedia IOSurface CoreImage Vision VisionKit
 JiboQuick_LIBRARIES = sqlite3 z
 JiboQuick_CFLAGS = -fobjc-arc -fobjc-arc-exceptions -fobjc-exceptions -ISources/ls -ISources/split \
                    -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations \

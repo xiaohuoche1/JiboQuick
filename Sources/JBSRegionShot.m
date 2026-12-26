@@ -479,6 +479,128 @@ static BOOL JBSOCRDaemonSpawn(void) {
     return NO;
 }
 
+/* ---- Live Text（VisionKit 的 VKCImageAnalyzer）----
+ * 和 VNRecognizeTextRequest 是两条不同的道：实况文本这套在系统里是给普通 App 用的，
+ * 中文（简体/繁体）都吃，而且不需要我们在 SpringBoard 里自己喂神经网络。
+ * Snapper 3 那种"精确档在越狱上跑不动"的坑，就是为了绕开 SB 里的 Vision 推理。 */
+static void JBSVKRecognize(UIImage *img, void (^done)(NSString *text, BOOL ok)) {
+    if (!img) { if (done) done(nil, NO); return; }
+    Class reqCls = NSClassFromString(@"VKCImageAnalyzerRequest");
+    Class anCls = NSClassFromString(@"VKCImageAnalyzer");
+    if (!reqCls || !anCls) {
+        if (!NSClassFromString(@"VKCImageAnalyzer")) {
+            dlopen("/System/Library/Frameworks/VisionKit.framework/VisionKit", RTLD_LAZY);
+            reqCls = NSClassFromString(@"VKCImageAnalyzerRequest");
+            anCls = NSClassFromString(@"VKCImageAnalyzer");
+        }
+    }
+    if (!reqCls || !anCls) {
+        JBSQuickLog(@"区域截图：Live Text 类没找到，跳过");
+        if (done) done(nil, NO);
+        return;
+    }
+    id req = nil;
+    @try {
+        /* requestType 1 = 文字分析（VisionKit 的 VKAnalysisType 里文本那档） */
+        SEL sel = NSSelectorFromString(@"initWithImage:requestType:");
+        if (![reqCls instancesRespondToSelector:sel]) {
+            JBSQuickLog(@"区域截图：Live Text 请求类签名不符，跳过");
+            if (done) done(nil, NO);
+            return;
+        }
+        NSMethodSignature *sig = [reqCls instanceMethodSignatureForSelector:sel];
+        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+        id alloc = [reqCls alloc];
+        [inv setTarget:alloc];
+        [inv setSelector:sel];
+        [inv setArgument:&img atIndex:2];
+        NSInteger type = 1;
+        [inv setArgument:&type atIndex:3];
+        [inv invoke];
+        [inv getReturnValue:&req];
+    } @catch (id e) {
+        JBSQuickLog(@"区域截图：Live Text 请求建不起来 %@", e);
+        if (done) done(nil, NO);
+        return;
+    }
+    if (!req) { if (done) done(nil, NO); return; }
+    id analyzer = nil;
+    @try { analyzer = [anCls new]; } @catch (id e) { analyzer = nil; }
+    SEL proc = NSSelectorFromString(@"processRequest:progress:completion:");
+    if (!analyzer || ![analyzer respondsToSelector:proc]) {
+        JBSQuickLog(@"区域截图：Live Text 分析器签名不符，跳过");
+        if (done) done(nil, NO);
+        return;
+    }
+    JBSQuickLog(@"区域截图：Live Text 开始分析 图=%.0fx%.0f", img.size.width, img.size.height);
+    __block BOOL finished = NO;
+    void (^finish)(NSString *, BOOL) = ^(NSString *t, BOOL ok) {
+        if (finished) return;
+        finished = YES;
+        if (done) done(t, ok);
+    };
+    @try {
+        NSMethodSignature *sig = [analyzer methodSignatureForSelector:proc];
+        NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+        [inv setTarget:analyzer];
+        [inv setSelector:proc];
+        [inv setArgument:&req atIndex:2];
+        id nilProgress = nil;
+        [inv setArgument:&nilProgress atIndex:3];
+        void (^completion)(id, id) = ^(id analysis, id error) {
+            if (error) {
+                JBSQuickLog(@"区域截图：Live Text 出错 %@", error);
+                finish(nil, NO);
+                return;
+            }
+            NSString *text = nil;
+            @try {
+                for (NSString *selName in @[@"transcript", @"text", @"recognizedText"]) {
+                    SEL s = NSSelectorFromString(selName);
+                    if ([analysis respondsToSelector:s]) {
+                        id v = [analysis performSelector:s];
+                        if ([v isKindOfClass:[NSString class]] && [v length]) { text = v; break; }
+                    }
+                }
+                if (!text.length) {
+                    /* 退一步：把每一行的字符串拼起来 */
+                    SEL linesSel = NSSelectorFromString(@"allLineQuads");
+                    if ([analysis respondsToSelector:linesSel]) {
+                        NSArray *quads = [analysis performSelector:linesSel];
+                        NSMutableArray *buf = [NSMutableArray array];
+                        for (id q in quads) {
+                            SEL qs = NSSelectorFromString(@"string");
+                            if ([q respondsToSelector:qs]) {
+                                id v = [q performSelector:qs];
+                                if ([v isKindOfClass:[NSString class]] && [v length]) [buf addObject:v];
+                            }
+                        }
+                        if (buf.count) text = [buf componentsJoinedByString:@"\n"];
+                    }
+                }
+            } @catch (id e) {
+                JBSQuickLog(@"区域截图：Live Text 结果取不出来 %@", e);
+            }
+            JBSQuickLog(@"区域截图：Live Text 完成 字=%lu", (unsigned long)text.length);
+            finish(text.length ? text : nil, text.length > 0);
+        };
+        [inv setArgument:&completion atIndex:4];
+        [inv invoke];
+    } @catch (id e) {
+        JBSQuickLog(@"区域截图：Live Text 调用异常 %@", e);
+        finish(nil, NO);
+        return;
+    }
+    /* Live Text 偶尔不回调：4 秒兜底，别把识别吊死 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (!finished) {
+            JBSQuickLog(@"区域截图：Live Text 4 秒没回调");
+            finish(nil, NO);
+        }
+    });
+}
+
 static void JBSOCRSendToApp(UIImage *prepared, UIImage *orig, void (^done)(NSString *text)) {
     if (!JBSOCRPostPasteboard(prepared)) { if (done) done(nil); return; }
     NSTimeInterval d = [NSDate date].timeIntervalSince1970 + 3.0;
@@ -513,10 +635,21 @@ static void JBSOCRSendToDaemon(UIImage *prepared, UIImage *orig, int round,
 void JBSRecognizeText(UIImage *img, void (^done)(NSString *text)) {
     if (!img || !img.CGImage) { if (done) done(nil); return; }
     UIImage *prepared = JBSOCRPreparedImage(img) ?: img;
-    BOOL daemonAlive = JBSOCRDaemonAlive();
-    JBSQuickLog(@"区域截图：守护进程 状态=%@", daemonAlive ? @"在跑" : @"没在跑");
-    if (!daemonAlive) JBSToastShow(@"取字进程未启动 · 重启手机一次后生效");
-    JBSOCRSendToDaemon(prepared, img, 0, done);
+
+    /* 顺序换了：Live Text 放第一位。
+     * 理由：它走的是系统给普通 App 用的那条实况文本通道，中文能认，
+     * 而且不需要我们在 SpringBoard 里自己跑神经网络（那条路必崩，1.3.98 实锤）。
+     * 取字守护进程在不少机器上压根没被 launchd 拉起来（install.log 都没有），
+     * 不该再让它挡在最前面干等 3.5 秒。 */
+    JBSVKRecognize(prepared, ^(NSString *text, BOOL ok) {
+        if (text.length) { if (done) done(text); return; }
+        JBSQuickLog(@"区域截图：Live Text 没出字（ok=%d），往下走守护进程", ok);
+        BOOL alive = JBSOCRDaemonAlive();
+        JBSQuickLog(@"区域截图：守护进程 状态=%@", alive ? @"在跑" : @"没在跑");
+        if (alive) { JBSOCRSendToDaemon(prepared, img, 1, done); return; }
+        JBSOCRDaemonSpawn();
+        JBSOCRSendToApp(prepared, img, done);
+    });
 }
 
 #pragma mark - 轻提示
