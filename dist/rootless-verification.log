@@ -1,0 +1,5021 @@
+$ lipo -archs /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib
+arm64 arm64e
+$ otool -L /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib (architecture arm64):
+	@rpath/JiboQuick.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/System/Library/Frameworks/QuartzCore.framework/QuartzCore (compatibility version 1.2.0, current version 1.11.0)
+	/System/Library/Frameworks/ReplayKit.framework/ReplayKit (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/CoreMedia.framework/CoreMedia (compatibility version 1.0.0, current version 3225.7.1)
+	/System/Library/Frameworks/IOSurface.framework/IOSurface (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/CoreImage.framework/CoreImage (compatibility version 1.0.0, current version 6.0.0)
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 360.1.0)
+	/usr/lib/libz.1.dylib (compatibility version 1.0.0, current version 1.2.12)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+	/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics (compatibility version 64.0.0, current version 1889.5.3)
+	/System/Library/Frameworks/CoreVideo.framework/CoreVideo (compatibility version 1.2.0, current version 1.5.0)
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib (architecture arm64e):
+	@rpath/JiboQuick.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/System/Library/Frameworks/QuartzCore.framework/QuartzCore (compatibility version 1.2.0, current version 1.11.0)
+	/System/Library/Frameworks/ReplayKit.framework/ReplayKit (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/CoreMedia.framework/CoreMedia (compatibility version 1.0.0, current version 3225.7.1)
+	/System/Library/Frameworks/IOSurface.framework/IOSurface (compatibility version 1.0.0, current version 1.0.0)
+	/System/Library/Frameworks/CoreImage.framework/CoreImage (compatibility version 1.0.0, current version 6.0.0)
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 360.1.0)
+	/usr/lib/libz.1.dylib (compatibility version 1.0.0, current version 1.2.12)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+	/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics (compatibility version 64.0.0, current version 1889.5.3)
+	/System/Library/Frameworks/CoreVideo.framework/CoreVideo (compatibility version 1.2.0, current version 1.5.0)
+$ otool -arch arm64 -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 1112
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x00000000000e8000
+  fileoff 0
+ filesize 950272
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 13
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x00000000000a1324
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __stubs
+   segname __TEXT
+      addr 0x00000000000a5324
+      size 0x0000000000000b88
+    offset 676644
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 12 (size of stubs)
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x00000000000a5ec0
+      size 0x0000000000009480
+    offset 679616
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x00000000000af340
+      size 0x0000000000000004
+    offset 717632
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methlist
+   segname __TEXT
+      addr 0x00000000000af348
+      size 0x0000000000002c30
+    offset 717640
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x00000000000b1f78
+      size 0x00000000000174cc
+    offset 728952
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x00000000000c9444
+      size 0x0000000000004710
+    offset 824388
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x00000000000cdb54
+      size 0x000000000000877a
+    offset 842580
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x00000000000d62d0
+      size 0x0000000000001150
+    offset 877264
+     align 2^4 (16)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x00000000000d7420
+      size 0x00000000000084e2
+    offset 881696
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classname
+   segname __TEXT
+      addr 0x00000000000df902
+      size 0x00000000000002c6
+    offset 915714
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methtype
+   segname __TEXT
+      addr 0x00000000000dfbc8
+      size 0x0000000000001231
+    offset 916424
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x00000000000e0dfc
+      size 0x00000000000033a8
+    offset 921084
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 952
+  segname __DATA_CONST
+   vmaddr 0x00000000000e8000
+   vmsize 0x0000000000014000
+  fileoff 950272
+ filesize 81920
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 11
+    flags 0x10
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x00000000000e8000
+      size 0x00000000000009e8
+    offset 950272
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 246 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x00000000000e89e8
+      size 0x0000000000002f78
+    offset 952808
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x00000000000eb960
+      size 0x000000000000c040
+    offset 964960
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classlist
+   segname __DATA_CONST
+      addr 0x00000000000f79a0
+      size 0x0000000000000110
+    offset 1014176
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protolist
+   segname __DATA_CONST
+      addr 0x00000000000f7ab0
+      size 0x0000000000000040
+    offset 1014448
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x00000000000f7af0
+      size 0x0000000000000008
+    offset 1014512
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_doubleobj
+   segname __DATA_CONST
+      addr 0x00000000000f7af8
+      size 0x0000000000000140
+    offset 1014520
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x00000000000f7c38
+      size 0x00000000000018e0
+    offset 1014840
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x00000000000f9518
+      size 0x0000000000000960
+    offset 1021208
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_intobj
+   segname __DATA_CONST
+      addr 0x00000000000f9e78
+      size 0x00000000000002a0
+    offset 1023608
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_dictobj
+   segname __DATA_CONST
+      addr 0x00000000000fa118
+      size 0x0000000000000aa0
+    offset 1024280
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 872
+  segname __DATA
+   vmaddr 0x00000000000fc000
+   vmsize 0x000000000000c000
+  fileoff 1032192
+ filesize 49152
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 10
+    flags 0x0
+Section
+  sectname __objc_const
+   segname __DATA
+      addr 0x00000000000fc000
+      size 0x0000000000006068
+    offset 1032192
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x0000000000102068
+      size 0x0000000000002c70
+    offset 1056872
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protorefs
+   segname __DATA
+      addr 0x0000000000104cd8
+      size 0x0000000000000010
+    offset 1068248
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x1000000b
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x0000000000104ce8
+      size 0x0000000000000408
+    offset 1068264
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_superrefs
+   segname __DATA
+      addr 0x00000000001050f0
+      size 0x0000000000000088
+    offset 1069296
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_ivar
+   segname __DATA
+      addr 0x0000000000105178
+      size 0x0000000000000484
+    offset 1069432
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_data
+   segname __DATA
+      addr 0x0000000000105600
+      size 0x0000000000000aa0
+    offset 1070592
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __data
+   segname __DATA
+      addr 0x00000000001060a0
+      size 0x0000000000000410
+    offset 1073312
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __bss
+   segname __DATA
+      addr 0x00000000001064b0
+      size 0x00000000000003e9
+    offset 0
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Section
+  sectname __common
+   segname __DATA
+      addr 0x0000000000106c00
+      size 0x0000000000001068
+    offset 0
+     align 2^10 (1024)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x0000000000108000
+   vmsize 0x000000000001c000
+  fileoff 1081344
+ filesize 105760
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 48
+         name @rpath/JiboQuick.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+      cmd LC_DYLD_CHAINED_FIXUPS
+  cmdsize 16
+  dataoff 1081344
+ datasize 11776
+Load command 6
+      cmd LC_DYLD_EXPORTS_TRIE
+  cmdsize 16
+  dataoff 1093120
+ datasize 22112
+Load command 7
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 1118256
+   nsyms 1447
+  stroff 1143664
+ strsize 32240
+Load command 8
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 1019
+      iundefsym 1020
+      nundefsym 427
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 1141408
+  nindirectsyms 563
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 9
+     cmd LC_UUID
+ cmdsize 24
+    uuid D8AD39CA-DF43-390E-BF0B-AB94E6D77438
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 11
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 12
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 933888
+      cryptid 0
+          pad 0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/QuartzCore.framework/QuartzCore (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.11.0
+compatibility version 1.2.0
+Load command 18
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/ReplayKit.framework/ReplayKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0
+Load command 19
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreMedia.framework/CoreMedia (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3225.7.1
+compatibility version 1.0.0
+Load command 20
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/IOSurface.framework/IOSurface (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0
+Load command 21
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreImage.framework/CoreImage (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 6.0.0
+compatibility version 1.0.0
+Load command 22
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libsqlite3.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 360.1.0
+compatibility version 9.0.0
+Load command 23
+          cmd LC_LOAD_DYLIB
+      cmdsize 48
+         name /usr/lib/libz.1.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.2.12
+compatibility version 1.0.0
+Load command 24
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 25
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1889.5.3
+compatibility version 64.0.0
+Load command 26
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreVideo.framework/CoreVideo (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.5.0
+compatibility version 1.2.0
+Load command 27
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 28
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 29
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 30
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 31
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 1115232
+ datasize 3024
+Load command 32
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 1118256
+ datasize 0
+Load command 33
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 1175904
+ datasize 11200
+$ otool -arch arm64e -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 1112
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x00000000000ec000
+  fileoff 0
+ filesize 966656
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 13
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x00000000000a7a48
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __auth_stubs
+   segname __TEXT
+      addr 0x00000000000aba48
+      size 0x0000000000000f60
+    offset 703048
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 16 (size of stubs)
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x00000000000ac9c0
+      size 0x0000000000009480
+    offset 707008
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x00000000000b5e40
+      size 0x0000000000000004
+    offset 745024
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methlist
+   segname __TEXT
+      addr 0x00000000000b5e48
+      size 0x0000000000002c30
+    offset 745032
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x00000000000b8a78
+      size 0x00000000000175ec
+    offset 756344
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x00000000000d0064
+      size 0x0000000000004710
+    offset 852068
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x00000000000d4774
+      size 0x000000000000877a
+    offset 870260
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x00000000000dcef0
+      size 0x0000000000001150
+    offset 904944
+     align 2^4 (16)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x00000000000de040
+      size 0x00000000000084e2
+    offset 909376
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classname
+   segname __TEXT
+      addr 0x00000000000e6522
+      size 0x00000000000002c6
+    offset 943394
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methtype
+   segname __TEXT
+      addr 0x00000000000e67e8
+      size 0x0000000000001231
+    offset 944104
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x00000000000e7a1c
+      size 0x00000000000033a0
+    offset 948764
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 1032
+  segname __DATA_CONST
+   vmaddr 0x00000000000ec000
+   vmsize 0x0000000000014000
+  fileoff 966656
+ filesize 81920
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 12
+    flags 0x10
+Section
+  sectname __auth_got
+   segname __DATA_CONST
+      addr 0x00000000000ec000
+      size 0x00000000000007c0
+    offset 966656
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 246 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x00000000000ec7c0
+      size 0x0000000000000228
+    offset 968640
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 494 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x00000000000ec9e8
+      size 0x0000000000002f78
+    offset 969192
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x00000000000ef960
+      size 0x000000000000c040
+    offset 981344
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classlist
+   segname __DATA_CONST
+      addr 0x00000000000fb9a0
+      size 0x0000000000000110
+    offset 1030560
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protolist
+   segname __DATA_CONST
+      addr 0x00000000000fbab0
+      size 0x0000000000000040
+    offset 1030832
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x00000000000fbaf0
+      size 0x0000000000000008
+    offset 1030896
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_doubleobj
+   segname __DATA_CONST
+      addr 0x00000000000fbaf8
+      size 0x0000000000000140
+    offset 1030904
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x00000000000fbc38
+      size 0x00000000000018e0
+    offset 1031224
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x00000000000fd518
+      size 0x0000000000000960
+    offset 1037592
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_intobj
+   segname __DATA_CONST
+      addr 0x00000000000fde78
+      size 0x00000000000002a0
+    offset 1039992
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_dictobj
+   segname __DATA_CONST
+      addr 0x00000000000fe118
+      size 0x0000000000000aa0
+    offset 1040664
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 872
+  segname __DATA
+   vmaddr 0x0000000000100000
+   vmsize 0x000000000000c000
+  fileoff 1048576
+ filesize 49152
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 10
+    flags 0x0
+Section
+  sectname __objc_const
+   segname __DATA
+      addr 0x0000000000100000
+      size 0x0000000000006068
+    offset 1048576
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x0000000000106068
+      size 0x0000000000002c70
+    offset 1073256
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protorefs
+   segname __DATA
+      addr 0x0000000000108cd8
+      size 0x0000000000000010
+    offset 1084632
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x1000000b
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x0000000000108ce8
+      size 0x0000000000000408
+    offset 1084648
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_superrefs
+   segname __DATA
+      addr 0x00000000001090f0
+      size 0x0000000000000088
+    offset 1085680
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_ivar
+   segname __DATA
+      addr 0x0000000000109178
+      size 0x0000000000000484
+    offset 1085816
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_data
+   segname __DATA
+      addr 0x0000000000109600
+      size 0x0000000000000aa0
+    offset 1086976
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __data
+   segname __DATA
+      addr 0x000000000010a0a0
+      size 0x0000000000000410
+    offset 1089696
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __bss
+   segname __DATA
+      addr 0x000000000010a4b0
+      size 0x00000000000003e9
+    offset 0
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Section
+  sectname __common
+   segname __DATA
+      addr 0x000000000010ac00
+      size 0x0000000000001068
+    offset 0
+     align 2^10 (1024)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x000000000010c000
+   vmsize 0x000000000001c000
+  fileoff 1097728
+ filesize 105952
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 48
+         name @rpath/JiboQuick.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+      cmd LC_DYLD_CHAINED_FIXUPS
+  cmdsize 16
+  dataoff 1097728
+ datasize 11776
+Load command 6
+      cmd LC_DYLD_EXPORTS_TRIE
+  cmdsize 16
+  dataoff 1109504
+ datasize 22112
+Load command 7
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 1134704
+   nsyms 1447
+  stroff 1160112
+ strsize 32240
+Load command 8
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 1019
+      iundefsym 1020
+      nundefsym 427
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 1157856
+  nindirectsyms 563
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 9
+     cmd LC_UUID
+ cmdsize 24
+    uuid 4D4ECE57-A515-32FB-B2B3-0589F3359E6C
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 11
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 12
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 950272
+      cryptid 0
+          pad 0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/QuartzCore.framework/QuartzCore (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.11.0
+compatibility version 1.2.0
+Load command 18
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/ReplayKit.framework/ReplayKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0
+Load command 19
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreMedia.framework/CoreMedia (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3225.7.1
+compatibility version 1.0.0
+Load command 20
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/IOSurface.framework/IOSurface (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.0.0
+compatibility version 1.0.0
+Load command 21
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreImage.framework/CoreImage (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 6.0.0
+compatibility version 1.0.0
+Load command 22
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libsqlite3.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 360.1.0
+compatibility version 9.0.0
+Load command 23
+          cmd LC_LOAD_DYLIB
+      cmdsize 48
+         name /usr/lib/libz.1.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.2.12
+compatibility version 1.0.0
+Load command 24
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 25
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreGraphics.framework/CoreGraphics (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1889.5.3
+compatibility version 64.0.0
+Load command 26
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/CoreVideo.framework/CoreVideo (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.5.0
+compatibility version 1.2.0
+Load command 27
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 28
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 29
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 30
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 31
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 1131616
+ datasize 3088
+Load command 32
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 1134704
+ datasize 0
+Load command 33
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 1192352
+ datasize 11328
+$ lipo -archs /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs
+arm64 arm64e
+$ otool -L /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs (architecture arm64):
+	@rpath/JiboQuickPrefs.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 360.1.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+	/System/Library/Frameworks/QuartzCore.framework/QuartzCore (compatibility version 1.2.0, current version 1.11.0)
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs (architecture arm64e):
+	@rpath/JiboQuickPrefs.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 360.1.0)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+	/System/Library/Frameworks/QuartzCore.framework/QuartzCore (compatibility version 1.2.0, current version 1.11.0)
+$ otool -arch arm64 -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 1192
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x000000000002c000
+  fileoff 0
+ filesize 180224
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 14
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x0000000000014a44
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __stubs
+   segname __TEXT
+      addr 0x0000000000018a44
+      size 0x00000000000002e8
+    offset 100932
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 12 (size of stubs)
+Section
+  sectname __stub_helper
+   segname __TEXT
+      addr 0x0000000000018d2c
+      size 0x0000000000000300
+    offset 101676
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x0000000000019040
+      size 0x00000000000028c0
+    offset 102464
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x000000000001b900
+      size 0x0000000000000004
+    offset 112896
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methlist
+   segname __TEXT
+      addr 0x000000000001b908
+      size 0x0000000000000c70
+    offset 112904
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x000000000001c578
+      size 0x0000000000000160
+    offset 116088
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x000000000001c6d8
+      size 0x0000000000000ac8
+    offset 116440
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x000000000001d1a0
+      size 0x00000000000019c5
+    offset 119200
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x000000000001eb65
+      size 0x0000000000002f10
+    offset 125797
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x0000000000021a76
+      size 0x0000000000006af8
+    offset 137846
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classname
+   segname __TEXT
+      addr 0x000000000002856e
+      size 0x00000000000000c2
+    offset 165230
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methtype
+   segname __TEXT
+      addr 0x0000000000028630
+      size 0x0000000000000bcd
+    offset 165424
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x0000000000029200
+      size 0x00000000000004d8
+    offset 168448
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 872
+  segname __DATA_CONST
+   vmaddr 0x000000000002c000
+   vmsize 0x000000000000c000
+  fileoff 180224
+ filesize 49152
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 10
+    flags 0x10
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x000000000002c000
+      size 0x00000000000000b0
+    offset 180224
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 62 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x000000000002c0b0
+      size 0x00000000000005e8
+    offset 180400
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x000000000002c698
+      size 0x0000000000006f80
+    offset 181912
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classlist
+   segname __DATA_CONST
+      addr 0x0000000000033618
+      size 0x0000000000000020
+    offset 210456
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protolist
+   segname __DATA_CONST
+      addr 0x0000000000033638
+      size 0x0000000000000028
+    offset 210488
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x0000000000033660
+      size 0x0000000000000008
+    offset 210528
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x0000000000033668
+      size 0x0000000000001f70
+    offset 210536
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_dictobj
+   segname __DATA_CONST
+      addr 0x00000000000355d8
+      size 0x0000000000000e60
+    offset 218584
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x0000000000036438
+      size 0x0000000000000840
+    offset 222264
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_intobj
+   segname __DATA_CONST
+      addr 0x0000000000036c78
+      size 0x0000000000000258
+    offset 224376
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 792
+  segname __DATA
+   vmaddr 0x0000000000038000
+   vmsize 0x0000000000004000
+  fileoff 229376
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 9
+    flags 0x0
+Section
+  sectname __objc_const
+   segname __DATA
+      addr 0x0000000000038000
+      size 0x00000000000009c8
+    offset 229376
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __la_symbol_ptr
+   segname __DATA
+      addr 0x00000000000389c8
+      size 0x00000000000001f0
+    offset 231880
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000007
+ reserved1 84 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x0000000000038bb8
+      size 0x0000000000000fd8
+    offset 232376
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x0000000000039b90
+      size 0x0000000000000188
+    offset 236432
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_superrefs
+   segname __DATA
+      addr 0x0000000000039d18
+      size 0x0000000000000018
+    offset 236824
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_ivar
+   segname __DATA
+      addr 0x0000000000039d30
+      size 0x000000000000002c
+    offset 236848
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_data
+   segname __DATA
+      addr 0x0000000000039d60
+      size 0x0000000000000140
+    offset 236896
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __data
+   segname __DATA
+      addr 0x0000000000039ea0
+      size 0x00000000000001e8
+    offset 237216
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __bss
+   segname __DATA
+      addr 0x000000000003a088
+      size 0x00000000000000b0
+    offset 0
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x000000000003c000
+   vmsize 0x0000000000004000
+  fileoff 245760
+ filesize 15360
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 56
+         name @rpath/JiboQuickPrefs.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+            cmd LC_DYLD_INFO_ONLY
+        cmdsize 48
+     rebase_off 245760
+    rebase_size 432
+       bind_off 246192
+      bind_size 2488
+  weak_bind_off 0
+ weak_bind_size 0
+  lazy_bind_off 248680
+ lazy_bind_size 1712
+     export_off 250392
+    export_size 376
+Load command 6
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 251144
+   nsyms 149
+  stroff 254112
+ strsize 3576
+Load command 7
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 11
+      iundefsym 12
+      nundefsym 137
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 253528
+  nindirectsyms 146
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 8
+     cmd LC_UUID
+ cmdsize 24
+    uuid 0DE7150C-4EF3-3EC3-9264-7EC85CCF78C2
+Load command 9
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 10
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 11
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 163840
+      cryptid 0
+          pad 0
+Load command 12
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libsqlite3.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 360.1.0
+compatibility version 9.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 18
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/QuartzCore.framework/QuartzCore (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.11.0
+compatibility version 1.2.0
+Load command 19
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 20
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 21
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 22
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 23
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 250768
+ datasize 376
+Load command 24
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 251144
+ datasize 0
+Load command 25
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 257696
+ datasize 3424
+$ otool -arch arm64e -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 1112
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x000000000002c000
+  fileoff 0
+ filesize 180224
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 13
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x000000000001576c
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __auth_stubs
+   segname __TEXT
+      addr 0x000000000001976c
+      size 0x00000000000003e0
+    offset 104300
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 16 (size of stubs)
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x0000000000019b60
+      size 0x00000000000028c0
+    offset 105312
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x000000000001c420
+      size 0x0000000000000004
+    offset 115744
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methlist
+   segname __TEXT
+      addr 0x000000000001c428
+      size 0x0000000000000c70
+    offset 115752
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x000000000001d098
+      size 0x0000000000000160
+    offset 118936
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x000000000001d1f8
+      size 0x0000000000000b00
+    offset 119288
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x000000000001dcf8
+      size 0x00000000000019c5
+    offset 122104
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x000000000001f6bd
+      size 0x0000000000002f10
+    offset 128701
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x00000000000225ce
+      size 0x0000000000006af8
+    offset 140750
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classname
+   segname __TEXT
+      addr 0x00000000000290c6
+      size 0x00000000000000c2
+    offset 168134
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methtype
+   segname __TEXT
+      addr 0x0000000000029188
+      size 0x0000000000000bcd
+    offset 168328
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x0000000000029d58
+      size 0x00000000000004d8
+    offset 171352
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 952
+  segname __DATA_CONST
+   vmaddr 0x000000000002c000
+   vmsize 0x000000000000c000
+  fileoff 180224
+ filesize 49152
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 11
+    flags 0x10
+Section
+  sectname __auth_got
+   segname __DATA_CONST
+      addr 0x000000000002c000
+      size 0x0000000000000200
+    offset 180224
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 62 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x000000000002c200
+      size 0x0000000000000098
+    offset 180736
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 126 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x000000000002c298
+      size 0x00000000000005e8
+    offset 180888
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x000000000002c880
+      size 0x0000000000006f80
+    offset 182400
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classlist
+   segname __DATA_CONST
+      addr 0x0000000000033800
+      size 0x0000000000000020
+    offset 210944
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_protolist
+   segname __DATA_CONST
+      addr 0x0000000000033820
+      size 0x0000000000000028
+    offset 210976
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x0000000000033848
+      size 0x0000000000000008
+    offset 211016
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x0000000000033850
+      size 0x0000000000001f70
+    offset 211024
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_dictobj
+   segname __DATA_CONST
+      addr 0x00000000000357c0
+      size 0x0000000000000e60
+    offset 219072
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x0000000000036620
+      size 0x0000000000000840
+    offset 222752
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_intobj
+   segname __DATA_CONST
+      addr 0x0000000000036e60
+      size 0x0000000000000258
+    offset 224864
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 712
+  segname __DATA
+   vmaddr 0x0000000000038000
+   vmsize 0x0000000000004000
+  fileoff 229376
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 8
+    flags 0x0
+Section
+  sectname __objc_const
+   segname __DATA
+      addr 0x0000000000038000
+      size 0x00000000000009c8
+    offset 229376
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x00000000000389c8
+      size 0x0000000000000fd8
+    offset 231880
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x00000000000399a0
+      size 0x0000000000000188
+    offset 235936
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_superrefs
+   segname __DATA
+      addr 0x0000000000039b28
+      size 0x0000000000000018
+    offset 236328
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_ivar
+   segname __DATA
+      addr 0x0000000000039b40
+      size 0x000000000000002c
+    offset 236352
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_data
+   segname __DATA
+      addr 0x0000000000039b70
+      size 0x0000000000000140
+    offset 236400
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __data
+   segname __DATA
+      addr 0x0000000000039cb0
+      size 0x00000000000001e0
+    offset 236720
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __bss
+   segname __DATA
+      addr 0x0000000000039e90
+      size 0x00000000000000b0
+    offset 0
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000001
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x000000000003c000
+   vmsize 0x0000000000004000
+  fileoff 245760
+ filesize 14512
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 56
+         name @rpath/JiboQuickPrefs.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+      cmd LC_DYLD_CHAINED_FIXUPS
+  cmdsize 16
+  dataoff 245760
+ datasize 3816
+Load command 6
+      cmd LC_DYLD_EXPORTS_TRIE
+  cmdsize 16
+  dataoff 249576
+ datasize 376
+Load command 7
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 250336
+   nsyms 148
+  stroff 253288
+ strsize 3560
+Load command 8
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 11
+      iundefsym 12
+      nundefsym 136
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 252704
+  nindirectsyms 145
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 9
+     cmd LC_UUID
+ cmdsize 24
+    uuid 9F3D61DA-B7FC-3E82-B69E-BDAD6C61BA33
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 11
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 12
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 163840
+      cryptid 0
+          pad 0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libsqlite3.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 360.1.0
+compatibility version 9.0.0
+Load command 18
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 19
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/QuartzCore.framework/QuartzCore (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1.11.0
+compatibility version 1.2.0
+Load command 20
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 21
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 22
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 23
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 24
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 249952
+ datasize 384
+Load command 25
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 250336
+ datasize 0
+Load command 26
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 256848
+ datasize 3424
+$ lipo -archs /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib
+arm64 arm64e
+$ otool -L /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib (architecture arm64):
+	@rpath/JiboQuickWX.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib (architecture arm64e):
+	@rpath/JiboQuickWX.dylib (compatibility version 0.0.0, current version 0.0.0)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+	/System/Library/Frameworks/Foundation.framework/Foundation (compatibility version 300.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (compatibility version 150.0.0, current version 3502.0.0)
+	/System/Library/Frameworks/UIKit.framework/UIKit (compatibility version 1.0.0, current version 8506.1.101)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)
+$ otool -arch arm64 -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 872
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x0000000000008000
+  fileoff 0
+ filesize 32768
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 10
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x0000000000000b30
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __stubs
+   segname __TEXT
+      addr 0x0000000000004b30
+      size 0x000000000000018c
+    offset 19248
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 12 (size of stubs)
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x0000000000004cc0
+      size 0x0000000000000360
+    offset 19648
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x0000000000005020
+      size 0x0000000000000004
+    offset 20512
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x0000000000005028
+      size 0x0000000000000018
+    offset 20520
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x0000000000005040
+      size 0x0000000000000094
+    offset 20544
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x00000000000050d4
+      size 0x0000000000000105
+    offset 20692
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x00000000000051da
+      size 0x000000000000023e
+    offset 20954
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x0000000000005418
+      size 0x00000000000001d4
+    offset 21528
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x00000000000055ec
+      size 0x0000000000000098
+    offset 21996
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 552
+  segname __DATA_CONST
+   vmaddr 0x0000000000008000
+   vmsize 0x0000000000004000
+  fileoff 32768
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 6
+    flags 0x10
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x0000000000008000
+      size 0x0000000000000140
+    offset 32768
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 33 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x0000000000008140
+      size 0x00000000000000b0
+    offset 33088
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x00000000000081f0
+      size 0x00000000000003a0
+    offset 33264
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x0000000000008590
+      size 0x0000000000000008
+    offset 34192
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x0000000000008598
+      size 0x0000000000000018
+    offset 34200
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x00000000000085b0
+      size 0x0000000000000018
+    offset 34224
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 232
+  segname __DATA
+   vmaddr 0x000000000000c000
+   vmsize 0x0000000000004000
+  fileoff 49152
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 2
+    flags 0x0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x000000000000c000
+      size 0x00000000000000d8
+    offset 49152
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x000000000000c0d8
+      size 0x0000000000000048
+    offset 49368
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x0000000000010000
+   vmsize 0x0000000000004000
+  fileoff 65536
+ filesize 4656
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 56
+         name @rpath/JiboQuickWX.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+      cmd LC_DYLD_CHAINED_FIXUPS
+  cmdsize 16
+  dataoff 65536
+ datasize 1440
+Load command 6
+      cmd LC_DYLD_EXPORTS_TRIE
+  cmdsize 16
+  dataoff 66976
+ datasize 8
+Load command 7
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 67000
+   nsyms 52
+  stroff 68128
+ strsize 1152
+Load command 8
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 0
+      iundefsym 1
+      nundefsym 51
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 67832
+  nindirectsyms 73
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 9
+     cmd LC_UUID
+ cmdsize 24
+    uuid 37BF2384-4EA0-3A1A-945B-B9B046720E6A
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 11
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 12
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 16384
+      cryptid 0
+          pad 0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 18
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 19
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 20
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 21
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 22
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 66984
+ datasize 16
+Load command 23
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 67000
+ datasize 0
+Load command 24
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 69280
+ datasize 912
+$ otool -arch arm64e -l /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib
+/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuickWX.dylib:
+Load command 0
+      cmd LC_SEGMENT_64
+  cmdsize 872
+  segname __TEXT
+   vmaddr 0x0000000000000000
+   vmsize 0x0000000000008000
+  fileoff 0
+ filesize 32768
+  maxprot 0x00000005
+ initprot 0x00000005
+   nsects 10
+    flags 0x0
+Section
+  sectname __text
+   segname __TEXT
+      addr 0x0000000000004000
+      size 0x0000000000000b98
+    offset 16384
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __auth_stubs
+   segname __TEXT
+      addr 0x0000000000004b98
+      size 0x0000000000000210
+    offset 19352
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x80000408
+ reserved1 0 (index into indirect symbol table)
+ reserved2 16 (size of stubs)
+Section
+  sectname __objc_stubs
+   segname __TEXT
+      addr 0x0000000000004dc0
+      size 0x0000000000000360
+    offset 19904
+     align 2^5 (32)
+    reloff 0
+    nreloc 0
+     flags 0x80000400
+ reserved1 0
+ reserved2 0
+Section
+  sectname __init_offsets
+   segname __TEXT
+      addr 0x0000000000005120
+      size 0x0000000000000004
+    offset 20768
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000016
+ reserved1 0
+ reserved2 0
+Section
+  sectname __const
+   segname __TEXT
+      addr 0x0000000000005128
+      size 0x0000000000000018
+    offset 20776
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __gcc_except_tab
+   segname __TEXT
+      addr 0x0000000000005140
+      size 0x0000000000000094
+    offset 20800
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cstring
+   segname __TEXT
+      addr 0x00000000000051d4
+      size 0x0000000000000105
+    offset 20948
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __ustring
+   segname __TEXT
+      addr 0x00000000000052da
+      size 0x000000000000023e
+    offset 21210
+     align 2^1 (2)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_methname
+   segname __TEXT
+      addr 0x0000000000005518
+      size 0x00000000000001d4
+    offset 21784
+     align 2^0 (1)
+    reloff 0
+    nreloc 0
+     flags 0x00000002
+ reserved1 0
+ reserved2 0
+Section
+  sectname __unwind_info
+   segname __TEXT
+      addr 0x00000000000056ec
+      size 0x0000000000000098
+    offset 22252
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 1
+      cmd LC_SEGMENT_64
+  cmdsize 632
+  segname __DATA_CONST
+   vmaddr 0x0000000000008000
+   vmsize 0x0000000000004000
+  fileoff 32768
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 7
+    flags 0x10
+Section
+  sectname __auth_got
+   segname __DATA_CONST
+      addr 0x0000000000008000
+      size 0x0000000000000118
+    offset 32768
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 33 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __got
+   segname __DATA_CONST
+      addr 0x0000000000008118
+      size 0x0000000000000028
+    offset 33048
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000006
+ reserved1 68 (index into indirect symbol table)
+ reserved2 0
+Section
+  sectname __const
+   segname __DATA_CONST
+      addr 0x0000000000008140
+      size 0x00000000000000b0
+    offset 33088
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __cfstring
+   segname __DATA_CONST
+      addr 0x00000000000081f0
+      size 0x00000000000003a0
+    offset 33264
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_imageinfo
+   segname __DATA_CONST
+      addr 0x0000000000008590
+      size 0x0000000000000008
+    offset 34192
+     align 2^2 (4)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arraydata
+   segname __DATA_CONST
+      addr 0x0000000000008598
+      size 0x0000000000000018
+    offset 34200
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_arrayobj
+   segname __DATA_CONST
+      addr 0x00000000000085b0
+      size 0x0000000000000018
+    offset 34224
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x00000000
+ reserved1 0
+ reserved2 0
+Load command 2
+      cmd LC_SEGMENT_64
+  cmdsize 232
+  segname __DATA
+   vmaddr 0x000000000000c000
+   vmsize 0x0000000000004000
+  fileoff 49152
+ filesize 16384
+  maxprot 0x00000003
+ initprot 0x00000003
+   nsects 2
+    flags 0x0
+Section
+  sectname __objc_selrefs
+   segname __DATA
+      addr 0x000000000000c000
+      size 0x00000000000000d8
+    offset 49152
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000005
+ reserved1 0
+ reserved2 0
+Section
+  sectname __objc_classrefs
+   segname __DATA
+      addr 0x000000000000c0d8
+      size 0x0000000000000048
+    offset 49368
+     align 2^3 (8)
+    reloff 0
+    nreloc 0
+     flags 0x10000000
+ reserved1 0
+ reserved2 0
+Load command 3
+      cmd LC_SEGMENT_64
+  cmdsize 72
+  segname __LINKEDIT
+   vmaddr 0x0000000000010000
+   vmsize 0x0000000000004000
+  fileoff 65536
+ filesize 4656
+  maxprot 0x00000001
+ initprot 0x00000001
+   nsects 0
+    flags 0x0
+Load command 4
+          cmd LC_ID_DYLIB
+      cmdsize 56
+         name @rpath/JiboQuickWX.dylib (offset 24)
+   time stamp 1 Thu Jan  1 00:00:01 1970
+      current version 0.0.0
+compatibility version 0.0.0
+Load command 5
+      cmd LC_DYLD_CHAINED_FIXUPS
+  cmdsize 16
+  dataoff 65536
+ datasize 1440
+Load command 6
+      cmd LC_DYLD_EXPORTS_TRIE
+  cmdsize 16
+  dataoff 66976
+ datasize 8
+Load command 7
+     cmd LC_SYMTAB
+ cmdsize 24
+  symoff 67000
+   nsyms 52
+  stroff 68128
+ strsize 1152
+Load command 8
+            cmd LC_DYSYMTAB
+        cmdsize 80
+      ilocalsym 0
+      nlocalsym 1
+     iextdefsym 1
+     nextdefsym 0
+      iundefsym 1
+      nundefsym 51
+         tocoff 0
+           ntoc 0
+      modtaboff 0
+        nmodtab 0
+   extrefsymoff 0
+    nextrefsyms 0
+ indirectsymoff 67832
+  nindirectsyms 73
+      extreloff 0
+        nextrel 0
+      locreloff 0
+        nlocrel 0
+Load command 9
+     cmd LC_UUID
+ cmdsize 24
+    uuid F7DC34DB-CD9A-3B46-BFE5-872044B4646B
+Load command 10
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 2
+    minos 15.0
+      sdk 18.5
+   ntools 1
+     tool 3
+  version 1167.5
+Load command 11
+      cmd LC_SOURCE_VERSION
+  cmdsize 16
+  version 0.0
+Load command 12
+          cmd LC_ENCRYPTION_INFO_64
+      cmdsize 24
+     cryptoff 16384
+    cryptsize 16384
+      cryptid 0
+          pad 0
+Load command 13
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libobjc.A.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 228.0.0
+compatibility version 1.0.0
+Load command 14
+          cmd LC_LOAD_DYLIB
+      cmdsize 88
+         name /System/Library/Frameworks/Foundation.framework/Foundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 300.0.0
+Load command 15
+          cmd LC_LOAD_DYLIB
+      cmdsize 96
+         name /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 3502.0.0
+compatibility version 150.0.0
+Load command 16
+          cmd LC_LOAD_DYLIB
+      cmdsize 80
+         name /System/Library/Frameworks/UIKit.framework/UIKit (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 8506.1.101
+compatibility version 1.0.0
+Load command 17
+          cmd LC_LOAD_DYLIB
+      cmdsize 56
+         name /usr/lib/libSystem.B.dylib (offset 24)
+   time stamp 2 Thu Jan  1 00:00:02 1970
+      current version 1351.0.0
+compatibility version 1.0.0
+Load command 18
+          cmd LC_RPATH
+      cmdsize 40
+         path /var/jb/Library/Frameworks (offset 12)
+Load command 19
+          cmd LC_RPATH
+      cmdsize 32
+         path /var/jb/usr/lib (offset 12)
+Load command 20
+          cmd LC_RPATH
+      cmdsize 56
+         path @loader_path/.jbroot/Library/Frameworks (offset 12)
+Load command 21
+          cmd LC_RPATH
+      cmdsize 48
+         path @loader_path/.jbroot/usr/lib (offset 12)
+Load command 22
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 66984
+ datasize 16
+Load command 23
+      cmd LC_DATA_IN_CODE
+  cmdsize 16
+  dataoff 67000
+ datasize 0
+Load command 24
+      cmd LC_CODE_SIGNATURE
+  cmdsize 16
+  dataoff 69280
+ datasize 912
+$ nm -arch arm64 -g /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib
+U _CACurrentMediaTime
+                 U _CATransform3DGetAffineTransform
+                 U _CATransform3DIdentity
+                 U _CATransform3DMakeTranslation
+                 U _CFAbsoluteTimeGetCurrent
+                 U _CFBooleanGetValue
+                 U _CFGetTypeID
+                 U _CFNotificationCenterAddObserver
+                 U _CFNotificationCenterGetDarwinNotifyCenter
+                 U _CFNotificationCenterPostNotification
+                 U _CFNumberGetTypeID
+                 U _CFPreferencesAppSynchronize
+                 U _CFPreferencesCopyAppValue
+                 U _CFPreferencesSetAppValue
+                 U _CFRelease
+                 U _CFRetain
+                 U _CFStringTransform
+                 U _CGAffineTransformConcat
+                 U _CGAffineTransformEqualToTransform
+                 U _CGAffineTransformIdentity
+                 U _CGAffineTransformInvert
+                 U _CGAffineTransformIsIdentity
+                 U _CGAffineTransformMakeRotation
+                 U _CGAffineTransformMakeScale
+                 U _CGAffineTransformMakeTranslation
+                 U _CGAffineTransformScale
+                 U _CGBitmapContextCreate
+                 U _CGColorSpaceCreateDeviceRGB
+                 U _CGColorSpaceCreateWithName
+                 U _CGColorSpaceRelease
+                 U _CGContextConcatCTM
+                 U _CGContextDrawImage
+                 U _CGContextDrawLinearGradient
+                 U _CGContextRelease
+                 U _CGContextRestoreGState
+                 U _CGContextSaveGState
+                 U _CGContextScaleCTM
+                 U _CGContextSetFillColorWithColor
+                 U _CGContextSetInterpolationQuality
+                 U _CGContextSetLineCap
+                 U _CGContextSetLineJoin
+                 U _CGContextSetLineWidth
+                 U _CGContextSetStrokeColorWithColor
+                 U _CGDataProviderCreateWithCFData
+                 U _CGDataProviderRelease
+                 U _CGGradientCreateWithColors
+                 U _CGGradientRelease
+                 U _CGImageCreate
+                 U _CGImageCreateWithImageInRect
+                 U _CGImageGetHeight
+                 U _CGImageGetWidth
+                 U _CGImageRelease
+                 U _CGPointZero
+                 U _CGRectApplyAffineTransform
+                 U _CGRectContainsPoint
+                 U _CGRectDivide
+                 U _CGRectEqualToRect
+                 U _CGRectGetHeight
+                 U _CGRectGetMaxX
+                 U _CGRectGetMaxY
+                 U _CGRectGetMidX
+                 U _CGRectGetMidY
+                 U _CGRectGetMinX
+                 U _CGRectGetMinY
+                 U _CGRectGetWidth
+                 U _CGRectInset
+                 U _CGRectIntersection
+                 U _CGRectIsEmpty
+                 U _CGRectIsNull
+                 U _CGRectNull
+                 U _CGRectOffset
+                 U _CGRectStandardize
+                 U _CGRectZero
+                 U _CGSizeZero
+                 U _CMSampleBufferGetImageBuffer
+                 U _CMSampleBufferGetPresentationTimeStamp
+                 U _CMTimeGetSeconds
+                 U _CVPixelBufferGetBaseAddress
+                 U _CVPixelBufferGetBaseAddressOfPlane
+                 U _CVPixelBufferGetBytesPerRow
+                 U _CVPixelBufferGetBytesPerRowOfPlane
+                 U _CVPixelBufferGetHeight
+                 U _CVPixelBufferGetPixelFormatType
+                 U _CVPixelBufferGetWidth
+                 U _CVPixelBufferLockBaseAddress
+                 U _CVPixelBufferUnlockBaseAddress
+                 U _IOSurfaceCreate
+                 U _IOSurfaceGetBaseAddress
+                 U _IOSurfaceGetBytesPerRow
+                 U _IOSurfaceGetHeight
+                 U _IOSurfaceGetPixelFormat
+                 U _IOSurfaceGetWidth
+                 U _IOSurfaceLock
+                 U _IOSurfaceUnlock
+000000000001d048 T _JBSActionIsOn
+0000000000021c50 T _JBSAppDisplayName
+0000000000019670 T _JBSAppIconForCustomSlot
+0000000000018b04 T _JBSAppIconImage
+000000000001d614 T _JBSBrightnessGet
+000000000001d72c T _JBSBrightnessSet
+00000000000291b0 T _JBSCaptureScreenAny
+0000000000019890 T _JBSDefaultQuickActions
+00000000000219c4 T _JBSFrontBundleId
+00000000000218a8 T _JBSHapticImpact
+0000000000021938 T _JBSHapticNotify
+0000000000017978 T _JBSInstallRecordingHookCapture
+0000000000018aa0 T _JBSKnownBundleIdForName
+0000000000032c10 T _JBSLicenseCheckCode
+0000000000032a7c T _JBSLicenseIsUnlocked
+0000000000032b08 T _JBSLicenseSetUnlocked
+0000000000038698 T _JBSNotifyMostRecentBundleId
+0000000000038708 T _JBSNotifyOpenMostRecent
+000000000003866c T _JBSNotifyRecentBundleIds
+00000000000386d0 T _JBSNotifyResetCount
+000000000003865c T _JBSNotifyUnreadCount
+000000000003801c T _JBSNotifyWatchStart
+0000000000022930 T _JBSPanelAllIdents
+00000000000229fc T _JBSPanelOrderedIdents
+000000000002293c T _JBSPanelTitleForIdent
+0000000000021ef0 T _JBSPluginVersion
+000000000002977c T _JBSQuickCaptureScreen
+0000000000030034 T _JBSQuickGrabScreenImage
+0000000000020c4c T _JBSQuickLog
+0000000000030020 T _JBSQuickLongShotActive
+000000000003000c T _JBSQuickLongShotCancel
+000000000002ff60 T _JBSQuickLongShotStart
+00000000000288e4 T _JBSQuickOpenClipboardHistory
+0000000000020934 T _JBSQuickPrefBool
+00000000000208c4 T _JBSQuickPrefDouble
+0000000000020b2c T _JBSQuickPrefInt
+0000000000020a50 T _JBSQuickPrefString
+000000000002d20c T _JBSQuickRegionShotOpen
+00000000000216e4 T _JBSQuickSeedDefaults
+0000000000020b94 T _JBSQuickSetPref
+000000000001dcd8 T _JBSRecordingIsOn
+0000000000021efc T _JBSReleaseNotesSince
+0000000000016e28 T _JBSRespringNow
+0000000000017700 T _JBSRunQuickAction
+0000000000016af8 T _JBSSchemeIsAvailable
+00000000000211f8 T _JBSShotsPurge
+000000000003677c T _JBSShowSponsorNoticeIfNeeded
+00000000000222d4 T _JBSShowUpdateNotesIfNeeded
+0000000000022864 T _JBSShowUpdateNotesNow
+000000000001dca0 T _JBSSilentIsOn
+0000000000038c80 T _JBSSplitAvailable
+000000000003962c T _JBSSplitCloseFloat
+0000000000038c88 T _JBSSplitHasFloat
+0000000000038dd0 T _JBSSplitOpenFloat
+0000000000029780 T _JBSToastShow
+000000000001dc94 T _JBSTorchIsOn
+000000000001d310 T _JBSVolumeGet
+000000000001d518 T _JBSVolumeSet
+0000000000017a48 T _JBSWarmCustomTargets
+0000000000031fd8 T _JLSCaptureAvailable
+0000000000031fc0 T _JLSCaptureInit
+0000000000031d44 T _JLSCaptureSetPushEnabled
+0000000000032078 T _JLSCaptureStart
+00000000000322c8 T _JLSCaptureStop
+000000000003045c T _JLSEstimateShift
+0000000000030464 T _JLSEstimateShiftEx
+00000000000310ec T _JLSFlowCancel
+00000000000313e4 T _JLSFlowCountdownInt
+0000000000031310 T _JLSFlowFinish
+0000000000031078 T _JLSFlowInit
+00000000000310fc T _JLSFlowRecordingDidStart
+00000000000312a4 T _JLSFlowRecordingDidStop
+00000000000310bc T _JLSFlowStart
+0000000000031340 T _JLSFlowStatusText
+0000000000031118 T _JLSFlowTick
+0000000000031430 T _JLSFlowWantsStop
+0000000000030294 T _JLSGrayFree
+00000000000300dc T _JLSGrayFromRGBA
+0000000000030284 T _JLSGrayFromRGBABand
+0000000000030bc8 T _JLSGrayRefill
+0000000000030be8 T _JLSGrayRefillBand
+00000000000303a0 T _JLSGrayVariance
+000000000002fddc T _JLSHostCaptureStart
+000000000002f76c T _JLSHostCaptureStop
+00000000000302cc T _JLSMeanAbsDiff
+000000000002d964 T _JLSMonotonic
+0000000000031a3c T _JLSPngEncodeRGBA
+00000000000316f0 T _JLSPngWriteRGBA
+00000000000315e0 T _JLSQueueClear
+000000000003164c T _JLSQueueFreeFrame
+000000000003167c T _JLSQueueGetStats
+00000000000315d0 T _JLSQueueHasPending
+000000000003153c T _JLSQueuePop
+0000000000031444 T _JLSQueuePushLatest
+00000000000316bc T _JLSQueueResetStats
+0000000000031d58 T _JLSRGBAFromCVPixelBuffer
+000000000003241c T _JLSStitchCoreBegin
+00000000000324dc T _JLSStitchCoreCancel
+000000000003293c T _JLSStitchCoreCountdown
+0000000000032894 T _JLSStitchCoreEncodePNG
+0000000000032948 T _JLSStitchCoreFree
+000000000003237c T _JLSStitchCoreInit
+00000000000323f4 T _JLSStitchCoreSetInsets
+00000000000328d0 T _JLSStitchCoreStatus
+000000000003296c T _JLSStitchCoreStopNow
+0000000000032538 T _JLSStitchCoreTick
+0000000000030c08 T _JLSStitcherBegin
+0000000000030b78 T _JLSStitcherFree
+0000000000030b54 T _JLSStitcherInit
+0000000000030eb0 T _JLSStitcherPush
+0000000000030bb4 T _JLSStitcherSetInsets
+                 U _NSClassFromString
+                 U _NSFileModificationDate
+                 U _NSFilePosixPermissions
+                 U _NSFileSize
+                 U _NSFontAttributeName
+                 U _NSForegroundColorAttributeName
+                 U _NSInternalInconsistencyException
+                 U _NSLocalizedDescriptionKey
+                 U _NSRunLoopCommonModes
+                 U _NSSelectorFromString
+                 U _NSStringFromCGRect
+                 U _NSStringFromClass
+                 U _NSStringFromSelector
+                 U _NSStringFromUIEdgeInsets
+                 U _OBJC_CLASS_$_CABasicAnimation
+                 U _OBJC_CLASS_$_CADisplayLink
+                 U _OBJC_CLASS_$_CAGradientLayer
+                 U _OBJC_CLASS_$_CAKeyframeAnimation
+                 U _OBJC_CLASS_$_CALayer
+                 U _OBJC_CLASS_$_CAMediaTimingFunction
+                 U _OBJC_CLASS_$_CAShapeLayer
+                 U _OBJC_CLASS_$_CATransaction
+                 U _OBJC_CLASS_$_CIContext
+                 U _OBJC_CLASS_$_CIImage
+0000000000105a60 S _OBJC_CLASS_$_JBAngel
+0000000000105808 S _OBJC_CLASS_$_JBSClipEntry
+0000000000105880 S _OBJC_CLASS_$_JBSClipPanel
+0000000000105830 S _OBJC_CLASS_$_JBSClipStore
+0000000000105600 S _OBJC_CLASS_$_JBSHandleWindow
+00000000001059e8 S _OBJC_CLASS_$_JBSLS2Session
+0000000000105790 S _OBJC_CLASS_$_JBSQRDismisser
+00000000001056a0 S _OBJC_CLASS_$_JBSQuickAction
+0000000000105650 S _OBJC_CLASS_$_JBSQuickController
+0000000000105970 S _OBJC_CLASS_$_JBSRegionShotPanel
+00000000001056f0 S _OBJC_CLASS_$_JBSRingItemView
+0000000000105740 S _OBJC_CLASS_$_JBSRingView
+0000000000105920 S _OBJC_CLASS_$_JBSToolButton
+00000000001058d0 S _OBJC_CLASS_$_JBSToolGlyphView
+0000000000105a10 S _OBJC_CLASS_$_JBScreenRecorder
+0000000000105c68 S _OBJC_CLASS_$_JQSIconAskWindow
+                 U _OBJC_CLASS_$_NSArray
+                 U _OBJC_CLASS_$_NSAssertionHandler
+                 U _OBJC_CLASS_$_NSAttributedString
+                 U _OBJC_CLASS_$_NSBundle
+                 U _OBJC_CLASS_$_NSCache
+                 U _OBJC_CLASS_$_NSCharacterSet
+                 U _OBJC_CLASS_$_NSConstantArray
+                 U _OBJC_CLASS_$_NSConstantDictionary
+                 U _OBJC_CLASS_$_NSConstantDoubleNumber
+                 U _OBJC_CLASS_$_NSConstantIntegerNumber
+                 U _OBJC_CLASS_$_NSData
+                 U _OBJC_CLASS_$_NSDate
+                 U _OBJC_CLASS_$_NSDateFormatter
+                 U _OBJC_CLASS_$_NSDictionary
+                 U _OBJC_CLASS_$_NSDistributedNotificationCenter
+                 U _OBJC_CLASS_$_NSError
+                 U _OBJC_CLASS_$_NSException
+                 U _OBJC_CLASS_$_NSFileHandle
+                 U _OBJC_CLASS_$_NSFileManager
+                 U _OBJC_CLASS_$_NSHashTable
+                 U _OBJC_CLASS_$_NSInvocation
+                 U _OBJC_CLASS_$_NSJSONSerialization
+                 U _OBJC_CLASS_$_NSLayoutConstraint
+                 U _OBJC_CLASS_$_NSMapTable
+                 U _OBJC_CLASS_$_NSMethodSignature
+                 U _OBJC_CLASS_$_NSMutableArray
+                 U _OBJC_CLASS_$_NSMutableData
+                 U _OBJC_CLASS_$_NSMutableDictionary
+                 U _OBJC_CLASS_$_NSMutableIndexSet
+                 U _OBJC_CLASS_$_NSMutableSet
+                 U _OBJC_CLASS_$_NSMutableString
+                 U _OBJC_CLASS_$_NSNotificationCenter
+                 U _OBJC_CLASS_$_NSNull
+                 U _OBJC_CLASS_$_NSNumber
+                 U _OBJC_CLASS_$_NSObject
+                 U _OBJC_CLASS_$_NSOperationQueue
+                 U _OBJC_CLASS_$_NSPredicate
+                 U _OBJC_CLASS_$_NSRunLoop
+                 U _OBJC_CLASS_$_NSScanner
+                 U _OBJC_CLASS_$_NSSet
+                 U _OBJC_CLASS_$_NSString
+                 U _OBJC_CLASS_$_NSThread
+                 U _OBJC_CLASS_$_NSTimer
+                 U _OBJC_CLASS_$_NSURL
+                 U _OBJC_CLASS_$_NSURLComponents
+                 U _OBJC_CLASS_$_NSURLQueryItem
+                 U _OBJC_CLASS_$_NSUUID
+                 U _OBJC_CLASS_$_NSUserDefaults
+                 U _OBJC_CLASS_$_NSValue
+                 U _OBJC_CLASS_$_UIAction
+                 U _OBJC_CLASS_$_UIActivityIndicatorView
+                 U _OBJC_CLASS_$_UIAlertAction
+                 U _OBJC_CLASS_$_UIAlertController
+                 U _OBJC_CLASS_$_UIApplication
+                 U _OBJC_CLASS_$_UIBezierPath
+                 U _OBJC_CLASS_$_UIBlurEffect
+                 U _OBJC_CLASS_$_UIButton
+                 U _OBJC_CLASS_$_UIColor
+                 U _OBJC_CLASS_$_UIContextualAction
+                 U _OBJC_CLASS_$_UIControl
+                 U _OBJC_CLASS_$_UIDevice
+                 U _OBJC_CLASS_$_UIFont
+                 U _OBJC_CLASS_$_UIGestureRecognizer
+                 U _OBJC_CLASS_$_UIGraphicsImageRenderer
+                 U _OBJC_CLASS_$_UIGraphicsImageRendererFormat
+                 U _OBJC_CLASS_$_UIImage
+                 U _OBJC_CLASS_$_UIImageSymbolConfiguration
+                 U _OBJC_CLASS_$_UIImageView
+                 U _OBJC_CLASS_$_UIImpactFeedbackGenerator
+                 U _OBJC_CLASS_$_UILabel
+                 U _OBJC_CLASS_$_UILongPressGestureRecognizer
+                 U _OBJC_CLASS_$_UINotificationFeedbackGenerator
+                 U _OBJC_CLASS_$_UIPanGestureRecognizer
+                 U _OBJC_CLASS_$_UIPasteboard
+                 U _OBJC_CLASS_$_UIScreen
+                 U _OBJC_CLASS_$_UIScreenEdgePanGestureRecognizer
+                 U _OBJC_CLASS_$_UIScrollView
+                 U _OBJC_CLASS_$_UISearchTextField
+                 U _OBJC_CLASS_$_UIStackView
+                 U _OBJC_CLASS_$_UISwipeActionsConfiguration
+                 U _OBJC_CLASS_$_UISwipeGestureRecognizer
+                 U _OBJC_CLASS_$_UITableView
+                 U _OBJC_CLASS_$_UITableViewCell
+                 U _OBJC_CLASS_$_UITapGestureRecognizer
+                 U _OBJC_CLASS_$_UITextField
+                 U _OBJC_CLASS_$_UIView
+                 U _OBJC_CLASS_$_UIViewController
+                 U _OBJC_CLASS_$_UIVisualEffectView
+                 U _OBJC_CLASS_$_UIWindow
+                 U _OBJC_CLASS_$_UIWindowScene
+0000000000105e70 S _OBJC_CLASS_$__JQS0d5e4b2e
+0000000000105c18 S _OBJC_CLASS_$__JQS1027eee4
+0000000000105f10 S _OBJC_CLASS_$__JQS20f87281
+0000000000105b78 S _OBJC_CLASS_$__JQS4ebd6f28
+0000000000105ad8 S _OBJC_CLASS_$__JQS554d6b94
+0000000000105ee8 S _OBJC_CLASS_$__JQS5693c548
+0000000000106000 S _OBJC_CLASS_$__JQS56bfa748
+0000000000105d58 S _OBJC_CLASS_$__JQS573996df
+0000000000105fb0 S _OBJC_CLASS_$__JQS6151d131
+0000000000105da8 S _OBJC_CLASS_$__JQS61912705
+0000000000105cb8 S _OBJC_CLASS_$__JQS67543cb4
+0000000000105bc8 S _OBJC_CLASS_$__JQS91a3b30d
+0000000000106078 S _OBJC_CLASS_$__JQSa28eeb66
+0000000000105ce0 S _OBJC_CLASS_$__JQSb1c15099
+0000000000105f88 S _OBJC_CLASS_$__JQSd8d8a8fa
+0000000000105e48 S _OBJC_CLASS_$__JQSe4c26db8
+0000000000105dd0 S _OBJC_CLASS_$__JQSe8418aa5
+0000000000105b28 S _OBJC_CLASS_$__JQSe97d8538
+                 U _OBJC_EHTYPE_$_NSException
+                 U _OBJC_EHTYPE_id
+00000000001055b8 S _OBJC_IVAR_$__JQS20f87281._split
+00000000001055bc S _OBJC_IVAR_$__JQS20f87281._start
+00000000001055b4 S _OBJC_IVAR_$__JQS20f87281._tracking
+0000000000105a88 S _OBJC_METACLASS_$_JBAngel
+00000000001057e0 S _OBJC_METACLASS_$_JBSClipEntry
+00000000001058a8 S _OBJC_METACLASS_$_JBSClipPanel
+0000000000105858 S _OBJC_METACLASS_$_JBSClipStore
+0000000000105628 S _OBJC_METACLASS_$_JBSHandleWindow
+00000000001059c0 S _OBJC_METACLASS_$_JBSLS2Session
+00000000001057b8 S _OBJC_METACLASS_$_JBSQRDismisser
+00000000001056c8 S _OBJC_METACLASS_$_JBSQuickAction
+0000000000105678 S _OBJC_METACLASS_$_JBSQuickController
+0000000000105998 S _OBJC_METACLASS_$_JBSRegionShotPanel
+0000000000105718 S _OBJC_METACLASS_$_JBSRingItemView
+0000000000105768 S _OBJC_METACLASS_$_JBSRingView
+0000000000105948 S _OBJC_METACLASS_$_JBSToolButton
+00000000001058f8 S _OBJC_METACLASS_$_JBSToolGlyphView
+0000000000105a38 S _OBJC_METACLASS_$_JBScreenRecorder
+0000000000105c40 S _OBJC_METACLASS_$_JQSIconAskWindow
+                 U _OBJC_METACLASS_$_NSObject
+                 U _OBJC_METACLASS_$_UIControl
+                 U _OBJC_METACLASS_$_UIGestureRecognizer
+                 U _OBJC_METACLASS_$_UIScrollView
+                 U _OBJC_METACLASS_$_UITapGestureRecognizer
+                 U _OBJC_METACLASS_$_UIView
+                 U _OBJC_METACLASS_$_UIViewController
+                 U _OBJC_METACLASS_$_UIWindow
+0000000000105e98 S _OBJC_METACLASS_$__JQS0d5e4b2e
+0000000000105bf0 S _OBJC_METACLASS_$__JQS1027eee4
+0000000000105f38 S _OBJC_METACLASS_$__JQS20f87281
+0000000000105b50 S _OBJC_METACLASS_$__JQS4ebd6f28
+0000000000105ab0 S _OBJC_METACLASS_$__JQS554d6b94
+0000000000105ec0 S _OBJC_METACLASS_$__JQS5693c548
+0000000000106028 S _OBJC_METACLASS_$__JQS56bfa748
+0000000000105d30 S _OBJC_METACLASS_$__JQS573996df
+0000000000105fd8 S _OBJC_METACLASS_$__JQS6151d131
+0000000000105d80 S _OBJC_METACLASS_$__JQS61912705
+0000000000105c90 S _OBJC_METACLASS_$__JQS67543cb4
+0000000000105ba0 S _OBJC_METACLASS_$__JQS91a3b30d
+0000000000106050 S _OBJC_METACLASS_$__JQSa28eeb66
+0000000000105d08 S _OBJC_METACLASS_$__JQSb1c15099
+0000000000105f60 S _OBJC_METACLASS_$__JQSd8d8a8fa
+0000000000105e20 S _OBJC_METACLASS_$__JQSe4c26db8
+0000000000105df8 S _OBJC_METACLASS_$__JQSe8418aa5
+0000000000105b00 S _OBJC_METACLASS_$__JQSe97d8538
+                 U _UIAccessibilityConvertFrameToScreenCoordinates
+                 U _UIAccessibilityTraitButton
+                 U _UIAccessibilityTraitNotEnabled
+                 U _UIApplicationDidBecomeActiveNotification
+                 U _UIApplicationDidChangeStatusBarOrientationNotification
+                 U _UIApplicationWillResignActiveNotification
+                 U _UIDeviceOrientationDidChangeNotification
+                 U _UIEdgeInsetsZero
+                 U _UIFontWeightBold
+                 U _UIFontWeightMedium
+                 U _UIFontWeightRegular
+                 U _UIFontWeightSemibold
+                 U _UIGraphicsBeginImageContextWithOptions
+                 U _UIGraphicsEndImageContext
+                 U _UIGraphicsGetCurrentContext
+                 U _UIGraphicsGetImageFromCurrentImageContext
+                 U _UIImageJPEGRepresentation
+                 U _UIImagePNGRepresentation
+                 U _UIImageWriteToSavedPhotosAlbum
+                 U _UIKeyboardFrameEndUserInfoKey
+                 U _UIKeyboardIsLocalUserInfoKey
+                 U _UIKeyboardWillChangeFrameNotification
+                 U _UIKeyboardWillHideNotification
+                 U _UISceneDidActivateNotification
+                 U _UISceneDidDisconnectNotification
+                 U _UITableViewAutomaticDimension
+                 U _UITextFieldTextDidChangeNotification
+                 U _UIWindowLevelAlert
+                 U _UIWindowLevelNormal
+                 U _UIWindowLevelStatusBar
+                 U __Block_object_assign
+                 U __Block_object_dispose
+                 U __NSConcreteGlobalBlock
+                 U __NSConcreteStackBlock
+                 U __Unwind_Resume
+                 U ___CFConstantStringClassReference
+                 U ___NSArray0__struct
+                 U ___NSDictionary0__struct
+                 U ___kCFBooleanFalse
+                 U ___kCFBooleanTrue
+                 U ___memcpy_chk
+                 U ___memset_chk
+                 U ___objc_personality_v0
+                 U ___snprintf_chk
+                 U ___stack_chk_fail
+                 U ___stack_chk_guard
+                 U __dispatch_main_q
+                 U __dispatch_source_type_read
+                 U __dispatch_source_type_timer
+                 U __dyld_register_func_for_add_image
+                 U __objc_empty_cache
+                 U _accept
+                 U _access
+                 U _atan2
+                 U _bind
+                 U _bzero
+                 U _calloc
+                 U _class_addMethod
+                 U _class_copyMethodList
+                 U _class_getInstanceMethod
+                 U _class_getName
+                 U _class_getSuperclass
+                 U _close
+                 U _compress2
+                 U _compressBound
+                 U _crc32
+                 U _dispatch_after
+                 U _dispatch_async
+                 U _dispatch_get_global_queue
+                 U _dispatch_once
+                 U _dispatch_queue_create
+                 U _dispatch_resume
+                 U _dispatch_semaphore_create
+                 U _dispatch_semaphore_signal
+                 U _dispatch_semaphore_wait
+                 U _dispatch_set_target_queue
+                 U _dispatch_source_cancel
+                 U _dispatch_source_create
+                 U _dispatch_source_set_event_handler
+                 U _dispatch_source_set_timer
+                 U _dispatch_sync
+                 U _dispatch_time
+                 U _dladdr
+                 U _dlopen
+                 U _dlsym
+                 U _environ
+                 U _exp
+                 U _fclose
+                 U _fcntl
+                 U _fopen
+                 U _free
+                 U _fwrite
+                 U _hypot
+                 U _imp_implementationWithBlock
+0000000000097c08 T _jqsActivateApp
+000000000009fe50 T _jqsActivatingResponse
+000000000006f354 T _jqsAddIconSelectorName
+000000000006f770 T _jqsAlertCancelBlock
+000000000006f778 T _jqsAlertConfirmBlock
+000000000006f690 T _jqsAlertTextFieldConfigBlock
+0000000000106c00 S _jqsAlertWindow
+0000000000056540 T _jqsAnimateItem
+0000000000077540 T _jqsAnimateItemBlock
+000000000006714c T _jqsAnimateSplitClose
+00000000000a1624 T _jqsAnimationControllerHook
+0000000000066118 T _jqsAppDisplayName
+0000000000064a9c T _jqsAppIcon
+0000000000106c08 S _jqsAppIconCache
+0000000000047d44 T _jqsAppIsForeground
+0000000000075f48 T _jqsAppIsRunning
+0000000000065548 T _jqsAppLayoutsSelectorName
+0000000000106c10 S _jqsAppSceneBackgroundClass
+0000000000047e50 T _jqsApplicationControllerClassName
+000000000006ff4c T _jqsApplicationProxySelectorName
+0000000000077438 T _jqsApplyInterfaceStyle
+000000000007ebf8 T _jqsApplyLookTransform
+0000000000049618 T _jqsApplyOrientation
+000000000008a4ac T _jqsApplySceneOrientation
+0000000000077158 T _jqsApplySceneSettingsBlock
+0000000000077264 T _jqsApplySceneValues
+000000000009ce9c T _jqsApplySettingsBlock
+0000000000060b88 T _jqsApplySplitFrame
+0000000000091c68 T _jqsArcsVisibilityChanged
+0000000000097ba8 T _jqsBackgroundApp
+0000000000106c18 S _jqsBannerHookInstalled
+0000000000053c34 T _jqsBannerPairHook
+0000000000106c20 S _jqsBannerPendingItem
+0000000000106c28 S _jqsBannerTimer
+0000000000106c30 S _jqsBar
+000000000007129c T _jqsBarButtonsAlphaBlock
+00000000000713b4 T _jqsBarButtonsHideBlock
+0000000000071494 T _jqsBarButtonsTimeoutBlock
+000000000005da7c T _jqsBarColor
+0000000000106c38 S _jqsBlurContext
+0000000000066ea8 T _jqsBookmarkIconSelectorName
+0000000000106c40 S _jqsBridgeDetectOnce
+0000000000077cd0 T _jqsBridgeState
+00000000000498cc T _jqsBuildFloatWindow
+000000000007a83c T _jqsBuildGammaTable
+00000000000a3b64 T _jqsBuildGammaTableOnce
+0000000000106c48 S _jqsBundleIdCharacterSet
+000000000006ff64 T _jqsBundleURLSelectorName
+000000000009ac7c T _jqsCachedSceneHost
+0000000000106c50 S _jqsCapsWindow
+0000000000106410 D _jqsCapsZone
+0000000000077aa8 T _jqsCaptureGeometryBlock
+0000000000106c58 S _jqsCardDeckRestLoaded
+0000000000106c60 S _jqsCardDeckRestScales
+0000000000106c70 S _jqsCardDeckSampledAt
+0000000000106c78 S _jqsCardDeckScale
+00000000000885d4 T _jqsCardMenuButton
+0000000000089068 T _jqsCardMenuFire
+0000000000089064 T _jqsCardMenuFireBlock
+0000000000088e68 T _jqsCardMenuHitIndex
+0000000000106c80 S _jqsCardMenuKey
+000000000008823c T _jqsCardMenuOverlapAlpha
+0000000000106c88 S _jqsCardMenuSeq
+00000000000871e8 T _jqsCardMenuThrottle
+0000000000106c90 S _jqsCardMenuUpdateCount
+0000000000089df4 T _jqsCardMenusRetry
+0000000000078c0c T _jqsCellControlsAlphaAnimation
+0000000000078da8 T _jqsCellControlsAutoHide
+0000000000078cd0 T _jqsCellControlsHideCompletion
+000000000007d504 T _jqsCellPan
+000000000007d3fc T _jqsCellTap
+0000000000077880 T _jqsCheckBridgeSymbolBlock
+00000000000a2a8c T _jqsCheckPendingSwap
+000000000009cf9c T _jqsCheckSplitRole
+00000000000a2840 T _jqsCleanStaleSplitClips
+0000000000062fd4 T _jqsCleanupSplitClip
+000000000005a34c T _jqsClearSceneBackground
+0000000000082024 T _jqsClearSplitCard
+0000000000055734 T _jqsClearSplitOverlays
+0000000000055ca8 T _jqsClearSplitState
+0000000000056d18 T _jqsClearVisibleItemContainers
+00000000000523b8 T _jqsCloseAndRelaunch
+000000000008bce4 T _jqsCloseBundle
+000000000004d754 T _jqsCloseItem
+0000000000051514 T _jqsCloseItemEx
+000000000005147c T _jqsCloseItemForBundle
+000000000007cb28 T _jqsCloseScreen
+000000000007cbb0 T _jqsCloseScreenAndCollapse
+000000000007ecc8 T _jqsCloseScreenBlock
+000000000009d168 T _jqsCloseSplitMenuIfCurrent
+0000000000087fa8 T _jqsCloseSplitPair
+0000000000067008 T _jqsCloseSplitPartner
+0000000000106c98 S _jqsClosedDates
+0000000000106408 D _jqsCompactKeyboardState
+0000000000106400 D _jqsCompactKeyboardToken
+000000000009aba4 T _jqsCompareItemsByRaised
+0000000000078078 T _jqsCompareRaisedBlock
+0000000000059be0 T _jqsComputeIslandSide
+000000000007cbf8 T _jqsControlButton
+0000000000077e10 T _jqsControlsAlphaBlock
+0000000000077eb0 T _jqsControlsHideBlock
+0000000000077f40 T _jqsControlsTimeoutBlock
+0000000000059a1c T _jqsConvertRectToWindow
+0000000000106ca0 S _jqsCornerRadius
+0000000000106ca8 S _jqsCornerRadiusFound
+000000000007714c T _jqsCoverAlphaBlock
+0000000000106cb0 S _jqsCoverBundleIds
+0000000000077154 T _jqsCoverRemoveBlock
+0000000000106cb8 S _jqsCoverTimer
+00000000000857e8 T _jqsCreateCardMenu
+0000000000082814 T _jqsCreateSplitPair
+000000000003f2c4 T _jqsCurrentGeometry
+0000000000106cc0 S _jqsCurrentSplitPair
+000000000003a3d4 T _jqsCurrentThreadVScreenTarget
+0000000000106cc8 S _jqsCurrentVScreenTarget
+0000000000098e04 T _jqsDefaultSplitFrame
+00000000000651d4 T _jqsDeleteAppLayout
+0000000000087ea4 T _jqsDeleteSplitPairFiles
+00000000000a1350 T _jqsDeletedDisplayItemHook
+0000000000106cd0 S _jqsDeletedItemAt
+00000000000a3b34 T _jqsDetectBridgeOnce
+000000000008ba24 T _jqsDeviceOrientationForItem
+000000000006f73c T _jqsDismissAlertWindowBlock
+000000000007f6f4 T _jqsDismissApp
+000000000009f8a0 T _jqsDismissSnapshot
+000000000007f6e8 T _jqsDismissTapBlock
+000000000005a03c T _jqsDisplayCornerRadius
+000000000008380c T _jqsDisplayModeName
+00000000000662c4 T _jqsDominantColor
+000000000007b14c T _jqsDotsFadeIn
+000000000007ac94 T _jqsDotsImage
+0000000000106cd8 S _jqsDotsImageCache
+0000000000106ce0 S _jqsDotsOutKey
+0000000000106ce1 S _jqsDotsSeqKey
+0000000000091e54 T _jqsDragItem
+000000000007aee0 T _jqsDrawDots
+0000000000066a78 T _jqsDrawSplitIcon
+0000000000106ce8 S _jqsDynamicBackgroundColor
+0000000000106cf0 S _jqsEdgeGestureRecognizer
+00000000000838d8 T _jqsEffectiveDisplayModeName
+00000000000599a8 T _jqsEffectiveSplitRatio
+000000000009a850 T _jqsEmptyBlock
+0000000000098230 T _jqsEnsureKeyboardWindow
+00000000000a3d84 T _jqsEnsureLocalServerStarted
+00000000000657d4 T _jqsEnsureSplitWebClip
+000000000008c1e4 T _jqsEnterDirectFullscreen
+000000000009fe28 T _jqsEventGestureResponse
+00000000000a1e28 T _jqsExecuteTransitionHook
+000000000008c014 T _jqsExitDirectFullscreen
+000000000006536c T _jqsExtractWebClipId
+0000000000071048 T _jqsFBSceneManagerClassName
+000000000007a894 T _jqsFadeDotsOut
+0000000000087078 T _jqsFadeInCardMenu
+000000000009cea0 T _jqsFadeOutRemoveView
+0000000000097b24 T _jqsFadeShrinkView
+000000000009d004 T _jqsFadeShrinkView80
+0000000000067b7c T _jqsFadeSnapshotCover
+0000000000076268 T _jqsFadeSplitCover
+00000000000835e0 T _jqsFadeViewsOut
+000000000009b340 T _jqsFindSceneHost
+0000000000097920 T _jqsFinishMinimize
+00000000000489bc T _jqsFinishOpenFloatWindow
+000000000003a188 T _jqsFixedBoundsForBundle
+000000000009046c T _jqsFixedPointForItem
+000000000003f3dc T _jqsFixedSize
+000000000008bce0 T _jqsFocusBundle
+0000000000106cf8 S _jqsFocusedBundleId
+0000000000106d00 S _jqsFocusedSplitRole
+0000000000075324 T _jqsFollowSizeAnimation
+000000000004187c T _jqsForegroundAppChanged
+0000000000067e3c T _jqsForegroundBundleId
+00000000000771c8 T _jqsForegroundScene
+0000000000064cac T _jqsForegroundWebClipId
+000000000006f8e0 T _jqsForwardTouchBlock
+00000000000680d4 T _jqsFrontMostApplicationSelectorName
+0000000000106d08 S _jqsFullInsetsFrom
+0000000000106d10 S _jqsFullscreenBundle
+0000000000106d18 S _jqsFullscreenSavedScale
+0000000000106d20 S _jqsFullscreenSavedSpot
+0000000000107000 S _jqsGammaTable
+0000000000107400 S _jqsGammaTableOnce
+000000000009dff8 T _jqsGestureFixedPoint
+0000000000093d68 T _jqsGestureManagerClassName
+0000000000092510 T _jqsGesturePointForItem
+0000000000092404 T _jqsGestureStartPoint
+0000000000084de4 T _jqsGroupKeyForContainer
+0000000000107408 S _jqsHandOffItem
+000000000008f604 T _jqsHandOffSplitToFullscreen
+000000000008f600 T _jqsHandOffToFullscreen
+0000000000041984 T _jqsHandleForegroundApp
+000000000009c1a8 T _jqsHandleLayoutState
+0000000000099bd4 T _jqsHandleSplitPairRequest
+0000000000107410 S _jqsHandledLayoutAt
+0000000000107418 S _jqsHandledLayoutKey
+00000000000609e8 T _jqsHaptic
+0000000000107420 S _jqsHapticHeavy
+0000000000107428 S _jqsHapticLight
+0000000000107430 S _jqsHapticMedium
+0000000000107438 S _jqsHeaderClipIdKey
+0000000000107439 S _jqsHeaderTitleKey
+0000000000107440 S _jqsHexCharacterSet
+00000000000970cc T _jqsHideFloatingWindow
+0000000000084224 T _jqsHideIslandCard
+000000000004ff98 T _jqsHideKbModeList
+000000000008e238 T _jqsHideLaunchCover
+000000000009d080 T _jqsHideResetView
+00000000000805c0 T _jqsHideSplitItemWindow
+0000000000080614 T _jqsHideSplitWindowCompletion
+0000000000068e40 T _jqsHideToastWindow
+0000000000097ba0 T _jqsHideView
+0000000000091cb4 T _jqsHomeButtonTapped
+000000000009d3b0 T _jqsHomeGestureClassName
+0000000000077130 T _jqsHomePressSelectorName
+000000000007f034 T _jqsHookMethod
+00000000000758bc T _jqsHostCornerRadius
+0000000000107448 S _jqsHostCoverKey
+0000000000107449 S _jqsHostOverlayKey
+0000000000063560 T _jqsHostRecoveryEstablished
+00000000000637e8 T _jqsHostRecoveryProtects
+00000000000633c4 T _jqsHostRecoverySuppressPair
+000000000010744a S _jqsHostSavedTitleKey
+000000000007ca64 T _jqsHueColor
+0000000000107450 S _jqsIconAskWindow
+000000000007c4e0 T _jqsIconColors
+0000000000107458 S _jqsIconImageCache
+00000000000a2478 T _jqsIconModelHook
+000000000009fd88 T _jqsInMultitasking
+000000000006f8e8 T _jqsInstallKeyboardObservers
+0000000000089d04 T _jqsInstallScrollViewHook
+00000000000470e8 T _jqsInstallSwitcherHooks
+0000000000097aa4 T _jqsInvalidateSceneView
+0000000000042e6c T _jqsInverseTransformPoint
+000000000008bfac T _jqsIsDirectFullscreen
+000000000006902c T _jqsIsIconVisibleSelectorName
+000000000005dc5c T _jqsIsLandscapeOnly
+0000000000068fa0 T _jqsIsNotSplitBundle
+000000000005d01c T _jqsIsSplitBundle
+0000000000073460 T _jqsIsSplitPair
+0000000000084d40 T _jqsIsSwitcherVisible
+000000000006d398 T _jqsIsWebAppSplit
+0000000000084d34 T _jqsIslandCloseCompletion
+0000000000059b6c T _jqsIslandSide
+00000000001063d0 D _jqsIslandSideValue
+0000000000091d98 T _jqsItemAction
+0000000000052570 T _jqsItemInfo
+0000000000077c40 T _jqsItemIsLocked
+0000000000078004 T _jqsItemIsSmall
+000000000007892c T _jqsItemResizing
+0000000000107460 S _jqsItemsByBundle
+00000000000531a8 T _jqsItemsSnapshot
+0000000000076b38 T _jqsJPEGData
+0000000000107468 S _jqsKbDebugState
+00000000001063f8 D _jqsKbDebugToken
+0000000000106398 D _jqsKbDidShowToken
+0000000000106394 D _jqsKbModeListToken
+0000000000106448 D _jqsKbNoAvoidState
+0000000000106440 D _jqsKbNoAvoidToken
+00000000001063f0 D _jqsKbOrientState
+00000000001063e8 D _jqsKbOrientToken
+0000000000106388 D _jqsKbRadiusState
+00000000001063fc D _jqsKbRadiusToken
+0000000000106390 D _jqsKbWillHideToken
+0000000000106380 D _jqsKbWillShowToken
+000000000010642c D _jqsKeyboardActionToken
+0000000000098d8c T _jqsKeyboardArcColor
+000000000009bfdc T _jqsKeyboardButtonAction
+0000000000107470 S _jqsKeyboardClaimAt
+0000000000107478 S _jqsKeyboardClaimRole
+0000000000107480 S _jqsKeyboardCornersShown
+0000000000106428 D _jqsKeyboardCornersToken
+0000000000107481 S _jqsKeyboardExtA
+0000000000107482 S _jqsKeyboardExtGlobe
+0000000000107488 S _jqsKeyboardFrame
+0000000000106434 D _jqsKeyboardGlobeToken
+000000000009afa8 T _jqsKeyboardHeight
+00000000001074a8 S _jqsKeyboardHeightChangedAt
+00000000001074b0 S _jqsKeyboardHeightSavedAt
+00000000001074b8 S _jqsKeyboardHeightSeen
+00000000001074c0 S _jqsKeyboardHeightSeenAt
+0000000000106430 D _jqsKeyboardHeightToken
+00000000001074c8 S _jqsKeyboardHeightValue
+00000000001074d0 S _jqsKeyboardHeights
+000000000005381c T _jqsKeyboardHostClassName
+000000000009b630 T _jqsKeyboardHostFrame
+00000000001074d8 S _jqsKeyboardHostHeight
+00000000001074e0 S _jqsKeyboardHostWidth
+00000000001074e8 S _jqsKeyboardLayoutAt
+00000000001074f0 S _jqsKeyboardLayoutDirty
+00000000001074f8 S _jqsKeyboardObserversOnce
+0000000000107500 S _jqsKeyboardPanTargets
+0000000000099248 T _jqsKeyboardPlaceholderView
+0000000000107508 S _jqsKeyboardReportedA
+0000000000107509 S _jqsKeyboardReportedB
+0000000000107510 S _jqsKeyboardReportedExtra
+0000000000107518 S _jqsKeyboardReportedPid
+0000000000107520 S _jqsKeyboardReportedState
+0000000000107528 S _jqsKeyboardReportedWidth
+0000000000107530 S _jqsKeyboardRoot
+0000000000106418 D _jqsKeyboardScale
+0000000000107538 S _jqsKeyboardShownAt
+0000000000106438 D _jqsKeyboardStyleValue
+0000000000107540 S _jqsKeyboardTargetKey
+0000000000107541 S _jqsKeyboardToolbar
+0000000000107548 S _jqsKeyboardWindow
+000000000006ff34 T _jqsLSApplicationProxyClassName
+0000000000107550 S _jqsLandscapeForcedIds
+0000000000107558 S _jqsLandscapeIslandApplied
+0000000000107560 S _jqsLandscapeOnlyCache
+0000000000107568 S _jqsLandscapeToggleTimes
+0000000000107570 S _jqsLastSplitPairKey
+0000000000083454 T _jqsLaunchCompletion
+00000000000486cc T _jqsLaunchFloatItem
+0000000000061030 T _jqsLaunchOtherSplitApp
+000000000009fb68 T _jqsLaunchSplitApp
+000000000006b3cc T _jqsLaunchSplitPartner
+00000000000778c0 T _jqsLayoutAllItems
+00000000000432a8 T _jqsLayoutFloatWindow
+0000000000084420 T _jqsLayoutIslandCard
+000000000005005c T _jqsLayoutKeyboardHost
+000000000009b970 T _jqsLayoutKeyboardWindow
+00000000000790b8 T _jqsLayoutSidebar
+0000000000083658 T _jqsLayoutSplitCardAnimation
+0000000000058c88 T _jqsLayoutSplitDivider
+00000000000574b4 T _jqsLayoutSplitItem
+000000000005a7fc T _jqsLayoutSplitMenu
+0000000000069044 T _jqsLayoutSplitMenuApps
+0000000000073e40 T _jqsLayoutSplitOverlayBlock
+0000000000075218 T _jqsLayoutSplitShieldBlock
+0000000000068170 T _jqsLayoutSplitTick
+0000000000057250 T _jqsLayoutSplitWindows
+0000000000107578 S _jqsLayoutStateCacheKey
+0000000000107580 S _jqsLayoutStateCacheText
+0000000000107588 S _jqsLayoutStateCacheTime
+0000000000065624 T _jqsLayoutStateDescription
+000000000006620c T _jqsLightenedColor
+00000000000548f4 T _jqsLoadPreferences
+0000000000107590 S _jqsLocalServerOnce
+0000000000107598 S _jqsLocalServerSource
+00000000001075a0 S _jqsLocalServerStarted
+0000000000077df8 T _jqsLockScreenManagerClassName
+000000000008bd6c T _jqsLog
+000000000007f24c T _jqsLogNaNLayer
+000000000008f698 T _jqsLongPressDrag
+000000000007afa0 T _jqsLookTransform
+0000000000065560 T _jqsMainSwitcherModel
+00000000001075a4 S _jqsMainThreadPort
+0000000000090658 T _jqsMakeCap
+00000000000994c8 T _jqsMakeCornerPanTarget
+0000000000092f10 T _jqsMakeResizeTarget
+000000000008bb04 T _jqsMakeSceneView
+0000000000073d50 T _jqsMakeSplitCover
+000000000005e490 T _jqsMakeTarget
+0000000000070e88 T _jqsMatchAlphaBlock
+000000000005d79c T _jqsMatchOpacity
+00000000000704b0 T _jqsMatchOpacityBlock
+000000000008031c T _jqsMinimizeAppBlock
+000000000008f608 T _jqsMinimizeBundle
+0000000000078760 T _jqsMinimizedItems
+00000000001075a8 S _jqsNaNLogCount
+000000000009aba0 T _jqsNoopBlock
+000000000009b53c T _jqsNormalizedTransform
+000000000006432c T _jqsNoteInstalledWebClipsChanged
+000000000007fa60 T _jqsOpenAppAtPoint
+000000000007fd1c T _jqsOpenAppCompletion
+000000000007fcf8 T _jqsOpenAppRetry
+0000000000051d94 T _jqsOpenApplication
+0000000000051c0c T _jqsOpenApplicationQuick
+000000000009729c T _jqsOpenFloatAfterCheck
+0000000000047e80 T _jqsOpenFloatWindow
+000000000008d2f4 T _jqsOpenNativeFullscreen
+0000000000093d80 T _jqsOpenSplitPair
+00000000000469bc T _jqsOpenURLInBackground
+00000000001075ac S _jqsOpeningSplitPair
+00000000001063c8 D _jqsOrientation
+000000000003a0a0 T _jqsOrientationForBundle
+000000000008ba04 T _jqsOrientationInMask
+000000000003a2b8 T _jqsOrientationTransform
+00000000001075b0 S _jqsOrigActivatingResponse
+00000000001075b8 S _jqsOrigAnimationController
+00000000001075c0 S _jqsOrigBannerExecute
+00000000001075c8 S _jqsOrigBookmarkLaunch
+00000000001075d0 S _jqsOrigDeletedDisplayItem
+00000000001075d8 S _jqsOrigDidMoveToWindow
+00000000001075e0 S _jqsOrigEventGestureEndResponse
+00000000001075e8 S _jqsOrigExecuteTransition
+00000000001075f0 S _jqsOrigIconModelMethod
+00000000001075f8 S _jqsOrigInMultitasking
+0000000000107600 S _jqsOrigLayerSetAnchorPoint
+0000000000107608 S _jqsOrigLayerSetPosition
+0000000000107610 S _jqsOrigLayoutSubviews
+0000000000107618 S _jqsOrigSceneSettingsUpdate
+0000000000107620 S _jqsOrigScrollShouldBegin
+0000000000107628 S _jqsOrigScrollWillEndDragging
+0000000000107630 S _jqsOrigSetTitleItems
+0000000000107638 S _jqsOrigSetTitleItemsAnimated
+0000000000107640 S _jqsOrigShortcutItems
+0000000000107648 S _jqsOrigShortcutLaunch
+0000000000107650 S _jqsOrigShouldAddBreadcrumb
+0000000000107658 S _jqsOrigShouldBeginBottomEdgePan
+0000000000107660 S _jqsOrigSwitcherDidScroll
+0000000000107668 S _jqsOrigSwitcherHandleTap
+0000000000107670 S _jqsOrigSwitcherLayoutSubviews
+0000000000107678 S _jqsOrigSwitcherLayoutVisible
+0000000000107680 S _jqsOrigSwitcherPanBegan
+0000000000107688 S _jqsOrigSwitcherPanChanged
+0000000000107690 S _jqsOrigSwitcherPanEnded
+0000000000107698 S _jqsOrigSwitcherShouldBegin
+00000000001076a0 S _jqsOrigSystemServiceHandleOpen
+00000000001076a8 S _jqsOverlayShieldKey
+00000000001076a9 S _jqsOverlayStampKey
+00000000001076b0 S _jqsPageStatusViews
+0000000000055694 T _jqsPairKey
+000000000007db04 T _jqsPanGesturePoint
+00000000001076b8 S _jqsPanel
+000000000009744c T _jqsPanelAnchorPoint
+00000000001076c0 S _jqsPendingCardMenus
+0000000000063be0 T _jqsPendingSplitPair
+00000000001076c8 S _jqsPendingSplitPairId
+00000000001076d0 S _jqsPendingSplitPairTime
+00000000000493e8 T _jqsPickOrientation
+0000000000093348 T _jqsPinchItem
+00000000001076d8 S _jqsPingState
+00000000001076e0 S _jqsPingTimes
+000000000003a704 T _jqsPingTouchBridge
+000000000003a6fc T _jqsPingTouchBridgeAsync
+00000000001076e8 S _jqsPinyinCache
+000000000007a66c T _jqsPlaceSidebarWindow
+0000000000042c20 T _jqsPointInFloatWindow
+000000000003f474 T _jqsPointInSplitHandle
+0000000000077a30 T _jqsPostTouchKickBlock
+00000000001063a1 D _jqsPrefBannerOnTop
+00000000001063a0 D _jqsPrefBannerPair
+00000000000547f0 T _jqsPrefBool
+00000000001063a2 D _jqsPrefBreakOnClose
+000000000010639e D _jqsPrefCardMenu
+000000000010639d D _jqsPrefCardPull
+00000000001063a3 D _jqsPrefCompactKeyboard
+00000000001063b3 D _jqsPrefDimInactive
+0000000000054860 T _jqsPrefDouble
+000000000010639c D _jqsPrefEnabled
+00000000001063b8 D _jqsPrefFloatScale
+000000000010639f D _jqsPrefHoldPair
+00000000001076f0 S _jqsPrefIconMenu
+00000000001063a8 D _jqsPrefKbDockHeight
+00000000001063b2 D _jqsPrefKbSpaceMic
+00000000001063b0 D _jqsPrefKbToolbar
+00000000001063b1 D _jqsPrefKbWxGlobe
+00000000001076f1 S _jqsPrefLandscapeIsland
+00000000001063b5 D _jqsPrefLog
+00000000001076f8 S _jqsPrefReserved
+00000000001076ff S _jqsPrefReservedLast
+00000000001063b4 D _jqsPrefThrowClose
+0000000000054bfc T _jqsPreferencesChanged
+0000000000107700 S _jqsPreviewFractionX
+0000000000107708 S _jqsPreviewFractionY
+000000000008e644 T _jqsPrewarmApp
+0000000000041b9c T _jqsPruneFloatRecords
+0000000000054e08 T _jqsPublishCompactKeyboardState
+0000000000076d4c T _jqsPublishKeyboardOrientation
+0000000000076f78 T _jqsPublishKeyboardRadius
+000000000003ef6c T _jqsRaiseItem
+0000000000107710 S _jqsRaiseSeq
+0000000000070ef4 T _jqsReadSceneSettings
+000000000004d318 T _jqsReapDeadItems
+0000000000107718 S _jqsReapTimer
+0000000000085eb0 T _jqsRebuildCardMenuRow
+0000000000051b18 T _jqsRecentlyClosed
+00000000000491a4 T _jqsRecordFloatPid
+000000000008b888 T _jqsRecordLaunchError
+0000000000056eec T _jqsRecordSplitPair
+0000000000107720 S _jqsRecordedPairAt
+0000000000107728 S _jqsRecordedPairKey
+000000000009ad48 T _jqsRefreshKeyboardHeight
+0000000000044cd8 T _jqsRefreshPanelCells
+000000000005db18 T _jqsRefreshSplitMenuIcons
+00000000000a39bc T _jqsRegisterIconActions
+00000000000a3d54 T _jqsRegisterKeyboardObserversOnce
+000000000009bf98 T _jqsRelayoutItem
+000000000009ad30 T _jqsRemoteKeyboardsClassName
+000000000005687c T _jqsRemoveOverlayView
+0000000000062ce8 T _jqsRemoveSplitClip
+000000000009c16c T _jqsRemoveViewBlock
+0000000000107730 S _jqsRenameAlertWindow
+0000000000046e90 T _jqsRequestPanelRefresh
+000000000009806c T _jqsResetKeyboardLayoutBlock
+000000000005f55c T _jqsResetSplitClips
+0000000000063368 T _jqsResetSplitHostLaunchRetries
+0000000000091de4 T _jqsResetView
+00000000000978b0 T _jqsResetViewTransform
+000000000006febc T _jqsResignSplitMenuFieldBlock
+0000000000106420 D _jqsResizeCorner
+00000000000928dc T _jqsResizeItem
+0000000000047d38 T _jqsRestoreFloatWindow
+000000000009712c T _jqsRestoreMinimizedItem
+0000000000068174 T _jqsRestoreSplitChromeIfNeeded
+00000000000539e8 T _jqsRestoreSplitClips
+00000000000a2d68 T _jqsRestoreSplitIfNeeded
+0000000000063cd4 T _jqsRetrySplitHostLaunch
+000000000009a854 T _jqsRetrySplitTap
+000000000009ff40 T _jqsRevealFloatWindow
+000000000005a120 T _jqsRoundedRectPath
+00000000000541b4 T _jqsRunOnMain
+0000000000054204 T _jqsRunOnMainGlobal
+000000000009a32c T _jqsRunOnMainSync
+0000000000066e38 T _jqsSBIconControllerClassName
+0000000000065530 T _jqsSBMainSwitcherCoordinatorName
+0000000000065518 T _jqsSBMainWorkspaceName
+0000000000082ac4 T _jqsSaveAndTeardownSplit
+000000000008e400 T _jqsSaveAppShot
+0000000000076858 T _jqsSaveSplitGroupBlock
+000000000005951c T _jqsSaveSplitPair
+000000000006f160 T _jqsSaveSplitPairName
+000000000006eb88 T _jqsSaveSplitToHome
+0000000000076344 T _jqsSavedSplitGroup
+0000000000107738 S _jqsSavedSpotX
+0000000000107740 S _jqsSavedSpotY
+0000000000107748 S _jqsSavedWantScale
+000000000007811c T _jqsScaledScreenSize
+0000000000107750 S _jqsSceneBackgroundClass
+0000000000107758 S _jqsSceneDeviceOrientations
+0000000000047e68 T _jqsSceneHandleRequestClassName
+0000000000107760 S _jqsSceneHooksInstalled
+0000000000107768 S _jqsSceneHostClass
+0000000000107770 S _jqsSceneHostMap
+0000000000107778 S _jqsSceneHostRequester
+0000000000107780 S _jqsSceneHostTracking
+0000000000107788 S _jqsSceneInsets
+00000000001077a8 S _jqsSceneInsetsReady
+000000000008a53c T _jqsSceneInterceptUpdate
+0000000000047dec T _jqsSceneManager
+00000000001077b0 S _jqsSceneOrientations
+00000000001077b8 S _jqsScenePeripheryInsets
+00000000001077d8 S _jqsSceneRecords
+00000000001077e0 S _jqsSceneSettingsValues
+00000000001077e8 S _jqsSceneStatusBarHeight
+000000000007aba0 T _jqsScheduleDotsFadeIn
+0000000000077020 T _jqsScheduleHomePress
+00000000000990d4 T _jqsScheduleKeyboardCornersHide
+000000000005567c T _jqsSchedulePreferencesReload
+0000000000070954 T _jqsScreenInsets
+0000000000068e68 T _jqsSearchFieldText
+0000000000099334 T _jqsSendKeyboardAction
+000000000003bc80 T _jqsSendText
+000000000003ae88 T _jqsSendTouchEvents
+00000000001077f0 S _jqsServiceHooksInstalled
+000000000007f5b0 T _jqsSetAnchorPointHook
+0000000000091adc T _jqsSetArcsOpacity
+0000000000087270 T _jqsSetCardMenuRowVisible
+00000000000789ec T _jqsSetCellControlsVisible
+000000000003e6bc T _jqsSetControlsVisible
+00000000000647dc T _jqsSetIconImageSelector
+0000000000098074 T _jqsSetKeyboardCorners
+000000000007dd14 T _jqsSetLook
+0000000000050af0 T _jqsSetMinimized
+00000000000781a8 T _jqsSetPanelExpanded
+0000000000065f70 T _jqsSetPendingSplitPair
+000000000007f0cc T _jqsSetPositionHook
+0000000000056a54 T _jqsSetSplitButtonsVisible
+000000000006d83c T _jqsSetSplitChrome
+0000000000061d24 T _jqsSetSplitClipId
+0000000000055f80 T _jqsSetSplitCover
+00000000000611c4 T _jqsSetSplitFocus
+000000000003e898 T _jqsSetSplitMenuMode
+000000000005585c T _jqsSetSplitWindowsVisible
+00000000000a12b0 T _jqsSetTitleItemsAnimatedHook
+00000000000a0e9c T _jqsSetTitleItemsHook
+000000000003a4ac T _jqsSetVScreenTarget
+0000000000084d3c T _jqsSetViewCenterAnimation
+00000000000469a4 T _jqsShellOptionsClassName
+00000000000468dc T _jqsShellServiceClassName
+00000000001077f8 S _jqsShelveCounter
+000000000009c6c0 T _jqsShelveSplitItem
+000000000007a5c8 T _jqsShelvedAtComparator
+00000000000a2d94 T _jqsShortcutItemsHook
+00000000000a3598 T _jqsShortcutLaunchHook
+00000000000a2364 T _jqsShouldAddBreadcrumbHook
+000000000009d240 T _jqsShouldBeginBottomEdgePan
+0000000000090848 T _jqsShowCaps
+000000000005fca0 T _jqsShowClip
+0000000000084b9c T _jqsShowItemWindowAnimation
+000000000009bf84 T _jqsShowKeyboardWindowBlock
+000000000008e950 T _jqsShowLaunchCover
+000000000009717c T _jqsShowPanelBlock
+000000000006eba8 T _jqsShowRenameAlert
+000000000009d0f8 T _jqsShowResetView
+000000000007ffbc T _jqsShowSplitCard
+00000000000806c4 T _jqsShowSplitCardWindow
+000000000009d9fc T _jqsShowSwitcherHint
+0000000000068250 T _jqsShowToast
+0000000000097184 T _jqsShowUnsupportedItem
+000000000009d0f0 T _jqsShowView
+00000000000977fc T _jqsShrinkViewToPoint
+000000000007b4c8 T _jqsSidebar
+000000000007a258 T _jqsSidebarBarAlpha
+000000000007a0f4 T _jqsSidebarBarAlphaAnimation
+000000000007be10 T _jqsSidebarBarPan
+000000000007a838 T _jqsSidebarBarRefreshAnimation
+000000000007eea0 T _jqsSidebarBarUpdateAnimation
+000000000007a178 T _jqsSidebarFlashBar
+000000000007a4fc T _jqsSidebarFlashEnd
+0000000000078ed8 T _jqsSidebarPanelCloseCompletion
+000000000007df68 T _jqsSidebarPanelDimAnimation
+000000000007c1f8 T _jqsSidebarPanelPan
+0000000000078930 T _jqsSidebarPanelResetAnimation
+000000000007eeac T _jqsSidebarPanelResetAnimation2
+0000000000078e04 T _jqsSidebarPanelSlideOutAnimation
+000000000007bcfc T _jqsSidebarTouchChanged
+00000000000778b4 T _jqsSignalDoneBlock
+0000000000077a9c T _jqsSignalPongBlock
+0000000000077078 T _jqsSimulateHomePress
+00000000000756e0 T _jqsSingleAppBundleId
+0000000000067974 T _jqsSnapshotCoverWindow
+00000000000420dc T _jqsSnapshotFloatWindow
+0000000000059378 T _jqsSnapshotItem
+0000000000107800 S _jqsSnapshotSeq
+0000000000107808 S _jqsSnapshotSource
+0000000000107810 S _jqsSnapshotWindow
+0000000000107818 S _jqsSplitAppListCache
+0000000000107820 S _jqsSplitAppListCacheAt
+0000000000107828 S _jqsSplitAwayAt
+0000000000107830 S _jqsSplitAwaySince
+000000000006d938 T _jqsSplitBarButton
+0000000000107848 S _jqsSplitBarDragZone
+0000000000107850 S _jqsSplitBottomBundleId
+0000000000091914 T _jqsSplitButtonTapped
+000000000005a784 T _jqsSplitCapColor
+0000000000107858 S _jqsSplitCardBundleId
+0000000000080f60 T _jqsSplitCardClose
+0000000000107860 S _jqsSplitCardCloseTarget
+0000000000107868 S _jqsSplitCardFromDock
+0000000000107870 S _jqsSplitCardPendingBundleId
+0000000000107878 S _jqsSplitCardShown
+0000000000107879 S _jqsSplitCardSwitching
+0000000000107880 S _jqsSplitCardTimer
+00000000000838f0 T _jqsSplitCardTimerTick
+0000000000107888 S _jqsSplitCardWindow
+00000000000647f4 T _jqsSplitClipIcon
+0000000000061c0c T _jqsSplitClipIdForPair
+0000000000062f14 T _jqsSplitClipIsShown
+0000000000107890 S _jqsSplitClipKey
+0000000000107898 S _jqsSplitClipMissedIds
+00000000001078a0 S _jqsSplitClipPending
+00000000001078a8 S _jqsSplitClipSynced
+0000000000064578 T _jqsSplitClipTitle
+00000000001078b0 S _jqsSplitClipTitleLocked
+00000000001078b8 S _jqsSplitCornerSeq
+00000000000767c4 T _jqsSplitCoverAlphaBlock
+00000000000767cc T _jqsSplitCoverFadeBlock
+0000000000076080 T _jqsSplitCoverTimerBlock
+00000000001078c0 S _jqsSplitDocked
+00000000001078c8 S _jqsSplitDragAnchorX
+00000000001078d0 S _jqsSplitDragAnchorY
+00000000001078d8 S _jqsSplitDragLifted
+00000000001078e0 S _jqsSplitDragStart
+00000000001078f0 S _jqsSplitDragStartFrame
+0000000000107910 S _jqsSplitDragging
+0000000000107911 S _jqsSplitEnabled
+0000000000107912 S _jqsSplitFlashing
+0000000000107918 S _jqsSplitFrame
+000000000009b790 T _jqsSplitFrameRect
+0000000000107938 S _jqsSplitFrameStamp
+0000000000107940 S _jqsSplitFrameStamps
+0000000000107980 S _jqsSplitGestureArmed
+0000000000107988 S _jqsSplitGestureRecognizer
+0000000000107990 S _jqsSplitGestureTime
+00000000000767d4 T _jqsSplitGroupBasePath
+0000000000073574 T _jqsSplitGroupForKey
+0000000000107998 S _jqsSplitGroups
+00000000001079a0 S _jqsSplitHostActive
+00000000001079a8 S _jqsSplitHostCheckAt
+00000000001079b0 S _jqsSplitHostRequest
+00000000001079b8 S _jqsSplitHostSourceLayer
+00000000001079c0 S _jqsSplitHostSyncAt
+00000000001079c8 S _jqsSplitHostSyncPending
+00000000001079c9 S _jqsSplitHostSynced
+00000000001079d0 S _jqsSplitHostView
+000000000004fa74 T _jqsSplitItem
+000000000005e7b0 T _jqsSplitItemDrag
+00000000001079d8 S _jqsSplitItemDragZone
+00000000001079e0 S _jqsSplitKeepBundleIds
+00000000001079e8 S _jqsSplitKeyboardDismissedAt
+00000000001079f0 S _jqsSplitLaunchActive
+00000000001079f8 S _jqsSplitLaunching
+0000000000107a00 S _jqsSplitLift
+0000000000060e44 T _jqsSplitMenuButton
+000000000005e640 T _jqsSplitMenuButtonHighlight
+000000000005cbb4 T _jqsSplitMenuCenter
+00000000000612ac T _jqsSplitMenuFocus
+0000000000061320 T _jqsSplitMenuOrientation
+0000000000061724 T _jqsSplitMenuRename
+000000000006d090 T _jqsSplitMenuSearchTick
+00000000000610dc T _jqsSplitMenuSwap
+0000000000107a08 S _jqsSplitMenuTimerKey
+000000000005e708 T _jqsSplitMenuToggle
+0000000000107a10 S _jqsSplitMiniRole
+000000000006f420 T _jqsSplitNameConfirmBlock
+000000000006d5f0 T _jqsSplitOrientationForItem
+0000000000107a18 S _jqsSplitOverlayWindow
+0000000000107a20 S _jqsSplitOverlays
+00000000000754d8 T _jqsSplitPairFrame
+00000000000667b4 T _jqsSplitPairKeyForBundles
+0000000000072dfc T _jqsSplitPairKeyForClipId
+0000000000065ffc T _jqsSplitPairName
+0000000000053fec T _jqsSplitPairRequest
+0000000000061f5c T _jqsSplitPairURL
+000000000006d8c4 T _jqsSplitPillColor
+0000000000107a28 S _jqsSplitRaisedMark
+00000000001063c0 D _jqsSplitRatioCurrent
+0000000000058ab4 T _jqsSplitRectForRole
+0000000000107a30 S _jqsSplitSavedFrames
+00000000001063e0 D _jqsSplitScaleBeforeDrag
+000000000009917c T _jqsSplitSlotIndex
+0000000000107b30 S _jqsSplitSlotsReady
+0000000000107b31 S _jqsSplitStarting
+000000000005f824 T _jqsSplitSwapAtPoint
+0000000000107b38 S _jqsSplitSwapPendingId
+0000000000107b40 S _jqsSplitSwapTime
+00000000000823c4 T _jqsSplitSwitchCompletion
+0000000000107b48 S _jqsSplitSyncAt
+000000000004d75c T _jqsSplitTick
+0000000000107b50 S _jqsSplitTickAt
+0000000000107b58 S _jqsSplitTickTimer
+0000000000107b60 S _jqsSplitTopBundleId
+0000000000066f8c T _jqsSplitTrackColor
+0000000000063624 T _jqsSplitWatchdog
+0000000000107b68 S _jqsSplitWatchdogArmed
+0000000000107b70 S _jqsSplitWatchdogStamp
+0000000000107b78 S _jqsSplitWatchdogStarted
+00000000001063d8 D _jqsSplitWindowCount
+00000000000568f8 T _jqsSplitWindows
+00000000000a3b94 T _jqsStartLocalServerOnce
+0000000000070300 T _jqsStartRingSpin
+000000000006b914 T _jqsStartSplit
+00000000000a26f8 T _jqsStartSplitClipTimer
+0000000000099a4c T _jqsStartSplitPair
+0000000000107b80 S _jqsStatusBarClass
+000000000006dba4 T _jqsStatusBarHost
+000000000006d418 T _jqsStopThrowing
+000000000008b3e8 T _jqsStringContainsWord
+0000000000059c68 T _jqsSwapIcon
+00000000000917c8 T _jqsSwapSplitRole
+000000000005fa58 T _jqsSwapSplitRoles
+0000000000060ff4 T _jqsSwapToOtherApp
+0000000000107b88 S _jqsSwapWatchStartedAt
+000000000008032c T _jqsSwitchSplitCard
+0000000000081388 T _jqsSwitchSplitCardAnimated
+0000000000082548 T _jqsSwitchSplitTo
+0000000000064f04 T _jqsSwitcherAppLayouts
+0000000000107b90 S _jqsSwitcherBundleId
+000000000009d228 T _jqsSwitcherClassName
+00000000000470b8 T _jqsSwitcherContainerClassName
+0000000000107b98 S _jqsSwitcherController
+00000000000470d0 T _jqsSwitcherControllerClassName
+0000000000107ba0 S _jqsSwitcherHintWindow
+0000000000107ba8 S _jqsSwitcherHooksInstalled
+0000000000107ba9 S _jqsSwitcherHooksReady
+000000000007ef68 T _jqsSwitcherLayerClassName
+0000000000107baa S _jqsSwitcherPanActive
+000000000009d3c8 T _jqsSwitcherPanBegan
+0000000000107bb0 S _jqsSwitcherPanBeganAt
+000000000009e1c8 T _jqsSwitcherPanChanged
+000000000009e534 T _jqsSwitcherPanEnded
+0000000000107bb8 S _jqsSwitcherPanHintAt
+0000000000107bc0 S _jqsSwitcherPanState
+0000000000107bc8 S _jqsSwitcherPanStillSince
+0000000000107bd0 S _jqsSwitcherPanX
+0000000000107bd8 S _jqsSwitcherPanY
+0000000000107be0 S _jqsSwitcherPanning
+0000000000107be8 S _jqsSwitcherScrollClass
+0000000000107bf0 S _jqsSwitcherTransitionActive
+0000000000064d34 T _jqsSwitcherTransitioning
+0000000000107bf8 S _jqsSymbolFallbacks
+000000000005e1a0 T _jqsSymbolImage
+0000000000065eb0 T _jqsSyncSplitClipOnce
+0000000000061a20 T _jqsSyncSplitClipPair
+00000000000714fc T _jqsSyncSplitHost
+0000000000062dc4 T _jqsSyncSplitWebClip
+0000000000041eb8 T _jqsSyncUnderLock
+00000000000622f4 T _jqsSyncWebClip
+000000000008a78c T _jqsSystemServiceHandleOpen
+0000000000107c00 S _jqsTapGestureRecognizer
+00000000000542cc T _jqsTeardownSplit
+00000000000828b8 T _jqsTeardownSplitKeeping
+000000000007ee3c T _jqsThrowBumpCheck
+000000000007ed98 T _jqsThrowCompletion
+000000000007dfb4 T _jqsThrowItem
+000000000009cf98 T _jqsThunkBlock
+0000000000107c08 S _jqsToastSeq
+0000000000107c10 S _jqsToastWindow
+000000000008f618 T _jqsToggleControls
+000000000008e1e8 T _jqsToggleDirectFullscreen
+000000000007669c T _jqsToneColorBlock
+0000000000076504 T _jqsToneColors
+000000000006ff7c T _jqsToneGradientLayer
+0000000000107c18 S _jqsToneStampKey
+0000000000107c20 S _jqsTouchAckState
+0000000000107c28 S _jqsTouchAckTokens
+0000000000107c30 S _jqsTouchBridgeEnabled
+0000000000039f20 T _jqsTouchBridgeHasBundle
+0000000000107c38 S _jqsTouchBundles
+000000000008bc9c T _jqsTouchDownItem
+0000000000107c40 S _jqsTouchLastAck
+0000000000107c48 S _jqsTouchLastKick
+0000000000107c50 S _jqsTouchOrientations
+0000000000039fc8 T _jqsTouchPidForBundle
+0000000000107c58 S _jqsTouchPids
+0000000000097e28 T _jqsTrackSceneHost
+0000000000075c30 T _jqsTrackSplitCover
+000000000003a270 T _jqsTransformForBundle
+0000000000084e74 T _jqsUpdateCardMenu
+0000000000086858 T _jqsUpdateCardMenuAlphas
+00000000000894a8 T _jqsUpdateCardMenus
+0000000000092680 T _jqsUpdateEdgeHint
+00000000000622dc T _jqsUpdateOnDiskSelector
+000000000005d104 T _jqsUpdateRing
+000000000008baa4 T _jqsUpdateSceneOrientation
+0000000000054f34 T _jqsUpdateSceneSettings
+000000000007a2d8 T _jqsUpdateSidebarBar
+0000000000073670 T _jqsUpdateSplitTitle
+000000000006ddb0 T _jqsUpdateStatusBarVisibility
+000000000005cc38 T _jqsUpdateWashLayer
+000000000004fc04 T _jqsUpdateWindowLevels
+0000000000107c60 S _jqsVScreenTarget
+0000000000064c0c T _jqsValueForKeySafe
+0000000000075e64 T _jqsViewScaleFactor
+000000000008b570 T _jqsWaitForScene
+00000000000680ec T _jqsWarmBundleAsync
+00000000000702d4 T _jqsWashColor
+00000000000834d8 T _jqsWashColorForBundle
+0000000000064ffc T _jqsWebClipIdFromLayout
+0000000000066f74 T _jqsWebClipKeyName
+0000000000061e8c T _jqsWebClipWithId
+000000000004648c T _jqsWindowGeom
+0000000000067d84 T _jqsWindowWithScene
+0000000000053e7c T _jqs_b0
+                 U _kCAAnimationLinear
+                 U _kCACornerCurveContinuous
+                 U _kCAFillModeBoth
+                 U _kCAFillModeForwards
+                 U _kCAFillRuleEvenOdd
+                 U _kCAGradientLayerConic
+                 U _kCALineCapRound
+                 U _kCALineJoinRound
+                 U _kCAMediaTimingFunctionEaseInEaseOut
+                 U _kCAMediaTimingFunctionEaseOut
+                 U _kCAMediaTimingFunctionLinear
+                 U _kCFAbsoluteTimeIntervalSince1970
+                 U _kCFBooleanFalse
+                 U _kCFBooleanTrue
+                 U _kCFStringTransformStripDiacritics
+                 U _kCFStringTransformToLatin
+                 U _kCGColorSpaceSRGB
+                 U _kIOSurfaceBytesPerElement
+                 U _kIOSurfaceHeight
+                 U _kIOSurfacePixelFormat
+                 U _kIOSurfaceWidth
+00000000000e90f8 S _kJBSQuickDomain
+00000000000e9100 S _kJBSQuickPrefsChanged
+                 U _listen
+                 U _malloc
+                 U _memcpy
+                 U _memset_pattern16
+                 U _method_getImplementation
+                 U _method_getName
+                 U _method_getNumberOfArguments
+                 U _method_getReturnType
+                 U _method_getTypeEncoding
+                 U _method_setImplementation
+                 U _notify_cancel
+                 U _notify_get_state
+                 U _notify_post
+                 U _notify_register_check
+                 U _notify_register_dispatch
+                 U _notify_set_state
+                 U _objc_alloc
+                 U _objc_alloc_init
+                 U _objc_autorelease
+                 U _objc_autoreleasePoolPop
+                 U _objc_autoreleasePoolPush
+                 U _objc_autoreleaseReturnValue
+                 U _objc_begin_catch
+                 U _objc_copyWeak
+                 U _objc_destroyWeak
+                 U _objc_end_catch
+                 U _objc_enumerationMutation
+                 U _objc_exception_rethrow
+                 U _objc_exception_throw
+                 U _objc_getAssociatedObject
+                 U _objc_getClass
+                 U _objc_getClassList
+                 U _objc_initWeak
+                 U _objc_loadWeakRetained
+                 U _objc_msgSend
+                 U _objc_msgSendSuper
+                 U _objc_msgSendSuper2
+                 U _objc_opt_class
+                 U _objc_opt_isKindOfClass
+                 U _objc_opt_new
+                 U _objc_opt_respondsToSelector
+                 U _objc_release
+                 U _objc_retain
+                 U _objc_retainAutorelease
+                 U _objc_retainAutoreleaseReturnValue
+                 U _objc_retainAutoreleasedReturnValue
+                 U _objc_retainBlock
+                 U _objc_setAssociatedObject
+                 U _objc_setProperty_nonatomic_copy
+                 U _objc_storeStrong
+                 U _objc_storeWeak
+                 U _objc_sync_enter
+                 U _objc_sync_exit
+                 U _objc_terminate
+                 U _objc_unsafeClaimAutoreleasedReturnValue
+                 U _object_getClass
+                 U _object_isClass
+                 U _posix_spawn
+                 U _posix_spawn_file_actions_addopen
+                 U _posix_spawn_file_actions_destroy
+                 U _posix_spawn_file_actions_init
+                 U _pow
+                 U _proc_name
+                 U _realloc
+                 U _recv
+                 U _sel_getName
+                 U _sel_registerName
+                 U _send
+                 U _setsockopt
+                 U _sin
+                 U _snprintf
+                 U _socket
+                 U _sqlite3_bind_int
+                 U _sqlite3_bind_int64
+                 U _sqlite3_bind_null
+                 U _sqlite3_bind_text
+                 U _sqlite3_busy_timeout
+                 U _sqlite3_changes
+                 U _sqlite3_close
+                 U _sqlite3_column_int
+                 U _sqlite3_column_int64
+                 U _sqlite3_column_text
+                 U _sqlite3_errmsg
+                 U _sqlite3_exec
+                 U _sqlite3_finalize
+                 U _sqlite3_free
+                 U _sqlite3_open_v2
+                 U _sqlite3_prepare_v2
+                 U _sqlite3_step
+                 U _strcmp
+                 U _strrchr
+                 U _strstr
+                 U _sysctlbyname
+                 U _usleep
+$ nm -arch arm64 -g /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/tmpgy1zclit/var/jb/Library/PreferenceBundles/JiboQuickPrefs.bundle/JiboQuickPrefs
+U _CACurrentMediaTime
+                 U _CFBooleanGetValue
+                 U _CFGetTypeID
+                 U _CFNotificationCenterGetDarwinNotifyCenter
+                 U _CFNotificationCenterPostNotification
+                 U _CFNumberGetTypeID
+                 U _CFPreferencesAppSynchronize
+                 U _CFPreferencesCopyAppValue
+                 U _CFPreferencesCopyMultiple
+                 U _CFPreferencesSetAppValue
+                 U _CFRelease
+000000000001892c T _JBSLicenseCheckCode
+0000000000018798 T _JBSLicenseIsUnlocked
+0000000000018824 T _JBSLicenseSetUnlocked
+                 U _NSClassFromString
+                 U _NSFileSize
+                 U _NSFontAttributeName
+                 U _NSSelectorFromString
+                 U _NSSetUncaughtExceptionHandler
+                 U _NSStringFromSelector
+                 U _OBJC_CLASS_$_CAGradientLayer
+0000000000039d60 S _OBJC_CLASS_$_JBSAppPickerController
+0000000000039db0 S _OBJC_CLASS_$_JBSOrderPickerController
+0000000000039e00 S _OBJC_CLASS_$_JBSQuickPrefsController
+0000000000039e78 S _OBJC_CLASS_$_JiboQuickPrefsController
+                 U _OBJC_CLASS_$_NSArray
+                 U _OBJC_CLASS_$_NSBundle
+                 U _OBJC_CLASS_$_NSCharacterSet
+                 U _OBJC_CLASS_$_NSConstantArray
+                 U _OBJC_CLASS_$_NSConstantDictionary
+                 U _OBJC_CLASS_$_NSConstantIntegerNumber
+                 U _OBJC_CLASS_$_NSData
+                 U _OBJC_CLASS_$_NSDate
+                 U _OBJC_CLASS_$_NSDictionary
+                 U _OBJC_CLASS_$_NSFileHandle
+                 U _OBJC_CLASS_$_NSFileManager
+                 U _OBJC_CLASS_$_NSIndexPath
+                 U _OBJC_CLASS_$_NSJSONSerialization
+                 U _OBJC_CLASS_$_NSLayoutConstraint
+                 U _OBJC_CLASS_$_NSMutableArray
+                 U _OBJC_CLASS_$_NSMutableDictionary
+                 U _OBJC_CLASS_$_NSMutableSet
+                 U _OBJC_CLASS_$_NSNull
+                 U _OBJC_CLASS_$_NSNumber
+                 U _OBJC_CLASS_$_NSScanner
+                 U _OBJC_CLASS_$_NSSet
+                 U _OBJC_CLASS_$_NSString
+                 U _OBJC_CLASS_$_NSTimer
+                 U _OBJC_CLASS_$_NSURL
+                 U _OBJC_CLASS_$_UIAction
+                 U _OBJC_CLASS_$_UIAlertAction
+                 U _OBJC_CLASS_$_UIAlertController
+                 U _OBJC_CLASS_$_UIApplication
+                 U _OBJC_CLASS_$_UIButton
+                 U _OBJC_CLASS_$_UIColor
+                 U _OBJC_CLASS_$_UIColorPickerViewController
+                 U _OBJC_CLASS_$_UIControl
+                 U _OBJC_CLASS_$_UIFont
+                 U _OBJC_CLASS_$_UIImage
+                 U _OBJC_CLASS_$_UIImageSymbolConfiguration
+                 U _OBJC_CLASS_$_UIImageView
+                 U _OBJC_CLASS_$_UILabel
+                 U _OBJC_CLASS_$_UINotificationFeedbackGenerator
+                 U _OBJC_CLASS_$_UIPasteboard
+                 U _OBJC_CLASS_$_UIScreen
+                 U _OBJC_CLASS_$_UISlider
+                 U _OBJC_CLASS_$_UISwitch
+                 U _OBJC_CLASS_$_UITableView
+                 U _OBJC_CLASS_$_UITableViewCell
+                 U _OBJC_CLASS_$_UITextField
+                 U _OBJC_CLASS_$_UITextView
+                 U _OBJC_CLASS_$_UIView
+                 U _OBJC_CLASS_$_UIViewController
+                 U _OBJC_EHTYPE_$_NSException
+                 U _OBJC_EHTYPE_id
+0000000000039d88 S _OBJC_METACLASS_$_JBSAppPickerController
+0000000000039dd8 S _OBJC_METACLASS_$_JBSOrderPickerController
+0000000000039e28 S _OBJC_METACLASS_$_JBSQuickPrefsController
+0000000000039e50 S _OBJC_METACLASS_$_JiboQuickPrefsController
+                 U _OBJC_METACLASS_$_NSObject
+                 U _OBJC_METACLASS_$_UIViewController
+                 U _UIFontWeightMedium
+                 U _UIFontWeightRegular
+                 U _UIFontWeightSemibold
+                 U _UIImagePNGRepresentation
+                 U __Block_object_assign
+                 U __NSConcreteGlobalBlock
+                 U __NSConcreteStackBlock
+                 U __Unwind_Resume
+                 U ___CFConstantStringClassReference
+                 U ___NSArray0__struct
+                 U ___NSDictionary0__struct
+                 U ___kCFBooleanFalse
+                 U ___kCFBooleanTrue
+                 U ___objc_personality_v0
+                 U ___stack_chk_fail
+                 U ___stack_chk_guard
+                 U __dispatch_main_q
+                 U __objc_empty_cache
+                 U _dispatch_after
+                 U _dispatch_async
+                 U _dispatch_get_global_queue
+                 U _dispatch_once
+                 U _dispatch_queue_create
+                 U _dispatch_time
+                 U _dladdr
+                 U _dlopen
+                 U _kCACornerCurveContinuous
+                 U _kCFBooleanFalse
+                 U _kCFBooleanTrue
+                 U _kCFPreferencesAnyHost
+                 U _kCFPreferencesCurrentUser
+                 U _objc_alloc
+                 U _objc_alloc_init
+                 U _objc_autoreleaseReturnValue
+                 U _objc_begin_catch
+                 U _objc_copyWeak
+                 U _objc_destroyWeak
+                 U _objc_end_catch
+                 U _objc_enumerationMutation
+                 U _objc_getAssociatedObject
+                 U _objc_getClass
+                 U _objc_initWeak
+                 U _objc_loadWeakRetained
+                 U _objc_msgSend
+                 U _objc_msgSendSuper2
+                 U _objc_opt_class
+                 U _objc_opt_isKindOfClass
+                 U _objc_opt_new
+                 U _objc_opt_respondsToSelector
+                 U _objc_release
+                 U _objc_retain
+                 U _objc_retainAutorelease
+                 U _objc_retainAutoreleaseReturnValue
+                 U _objc_retainAutoreleasedReturnValue
+                 U _objc_retainBlock
+                 U _objc_setAssociatedObject
+                 U _objc_setProperty_nonatomic_copy
+                 U _objc_storeStrong
+                 U _sel_registerName
+                 U _sqlite3_close
+                 U _sqlite3_column_int64
+                 U _sqlite3_exec
+                 U _sqlite3_finalize
+                 U _sqlite3_open_v2
+                 U _sqlite3_prepare_v2
+                 U _sqlite3_step
+                 U dyld_stub_binder
+{
+  "scheme": "rootless",
+  "deb_sha256": "955257778a612d068f5a6c21be38be820acfbd3b2f85faadbbf0a449c7e6aafd",
+  "deb_bytes": 1443900,
+  "native_binaries": [
+    {
+      "name": "JiboQuick.dylib",
+      "sha256": "0e399703738d4b5f7e7edc4a9aeb13b1d1fa85e45bd7ddacf3c48aba9a6de7b6",
+      "slices": [
+        "arm64",
+        "arm64e"
+      ]
+    },
+    {
+      "name": "JiboQuickPrefs",
+      "sha256": "018fe008799e58d9964c4c10756ecd5ff81b914c3803c0584d01c893f6ba8413",
+      "slices": [
+        "arm64",
+        "arm64e"
+      ]
+    },
+    {
+      "name": "JiboQuickWX.dylib",
+      "sha256": "0e56261363593652eb44a87ef527b4dad7c9112bcb638b39fc13f759c5cfb7d0",
+      "slices": [
+        "arm64",
+        "arm64e"
+      ]
+    }
+  ],
+  "package_checks": "PASS",
+  "device_tested": false
+}
