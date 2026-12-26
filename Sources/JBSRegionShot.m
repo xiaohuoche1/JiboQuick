@@ -179,6 +179,10 @@ static UIImage *JBSCropFromImage(UIImage *src, CGRect rect, CGSize screen) {
     return img;
 }
 
+/* 区域截图收尾：裁剪图只是给识别/保存用的中间件，关了浮层就清掉；
+ * 保留最新 1 张，方便刚保存完还想看的那一下。 */
+static void JBSShotsPurgeAfterRegionShot(void) { JBSShotsPurge(1); }
+
 static NSString *JBSShotPath(void) {
     NSString *dir = @"/var/mobile/Library/JiboQuick/shots";
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES
@@ -1279,6 +1283,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     if (_finished) return;
     _finished = YES;
     JBSQuickLog(@"区域截图：动作完成，自动关闭浮层");
+    JBSShotsPurgeAfterRegionShot();
     [self closeUIKeepHandleHidden];
     [[JBSQuickController shared] restoreHandleAfterRegionShot];
 }
@@ -1287,6 +1292,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     if (_finished) return;
     _finished = YES;
     JBSQuickLog(@"区域截图：取消");
+    JBSShotsPurgeAfterRegionShot();
     [self closeUIKeepHandleHidden];
     [[JBSQuickController shared] restoreHandleAfterRegionShot];
 }

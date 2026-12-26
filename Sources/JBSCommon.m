@@ -154,6 +154,35 @@ void JBSQuickLog(NSString *format, ...) {
     });
 }
 
+/* 清理截图临时目录：长截图/区域截图都把工作副本写在
+ * /var/mobile/Library/JiboQuick/shots，成品已经进了相册，这些只是缓存。
+ * keepNewest 是保留最新的几张（0 = 全清）。 */
+void JBSShotsPurge(NSUInteger keepNewest) {
+    NSString *dir = @"/var/mobile/Library/JiboQuick/shots";
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:dir error:NULL];
+    if (!items.count) return;
+    NSMutableArray<NSString *> *files = [NSMutableArray array];
+    for (NSString *name in items) {
+        NSString *p = [dir stringByAppendingPathComponent:name];
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:p isDirectory:&isDir] || isDir) continue;
+        [files addObject:p];
+    }
+    if (!files.count) return;
+    [files sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        NSDate *da = [fm attributesOfItemAtPath:a error:NULL][NSFileModificationDate];
+        NSDate *db = [fm attributesOfItemAtPath:b error:NULL][NSFileModificationDate];
+        return [(db ?: NSDate.distantPast) compare:(da ?: NSDate.distantPast)];
+    }];
+    NSUInteger removed = 0;
+    for (NSUInteger i = keepNewest; i < files.count; i++) {
+        if ([fm removeItemAtPath:files[i] error:NULL]) removed++;
+    }
+    if (removed) JBSQuickLog(@"清理 shots 缓存：删了 %lu 个，保留 %lu 个",
+                             (unsigned long)removed, (unsigned long)MIN(keepNewest, files.count));
+}
+
 void JBSQuickSeedDefaults(void) {
     /* 1.3.62 一次性迁移：这个开关以前形同虚设（扫一扫那三行绕开它常显），
      * 老用户域里被播种成 0，开关修好之后如果还停在 0，用户会以为"没修"。

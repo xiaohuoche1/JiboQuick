@@ -85,9 +85,14 @@ def main():
 set -e
 JBROOT=""
 if [ -d /var/jb ]; then JBROOT=/var/jb; fi
+LOG=/var/mobile/Library/JiboQuick/install.log
+mkdir -p /var/mobile/Library/JiboQuick 2>/dev/null || true
+echo "---- $(date) ----" >> "$LOG" 2>/dev/null || true
 BUNDLE="$JBROOT/Library/PreferenceBundles/JiboQuickPrefs.bundle"
-[ -f "$BUNDLE/JiboQuickPrefs" ] && chmod 0755 "$BUNDLE/JiboQuickPrefs"
-[ -f "$BUNDLE/JiboQuickPrefs" ] && chown 0:0 "$BUNDLE/JiboQuickPrefs"
+if [ -f "$BUNDLE/JiboQuickPrefs" ]; then
+  chmod 0755 "$BUNDLE/JiboQuickPrefs" || true
+  chown 0:0 "$BUNDLE/JiboQuickPrefs" || true
+fi
 mkdir -p /var/mobile/Library/JiboQuick
 chmod 0755 /var/mobile/Library/JiboQuick
 chown mobile:mobile /var/mobile/Library/JiboQuick 2>/dev/null || true
@@ -98,12 +103,12 @@ chown mobile:mobile /var/mobile/Library/JiboQuick/ocr 2>/dev/null || true
 # ---- 取字守护进程 ----
 # 无根/隐根的 jbroot 都是 /var/jb；真出现别的位置就按实际路径改 plist 里的 ProgramArguments
 TOOL="$JBROOT/usr/bin/jqocr"
-[ -f "$TOOL" ] && chmod 0755 "$TOOL"
-[ -f "$TOOL" ] && chown 0:0 "$TOOL"
+if [ -f "$TOOL" ]; then
+  chmod 0755 "$TOOL" || true
+  chown 0:0 "$TOOL" || true
+fi
 PLIST="$JBROOT/Library/LaunchDaemons/com.jiboteng.jiboquick.ocr.plist"
-LOG=/var/mobile/Library/JiboQuick/install.log
 {
-  echo "---- $(date) ----"
   echo "JBROOT=$JBROOT"
   echo "TOOL=$TOOL exists=$([ -f "$TOOL" ] && echo yes || echo no)"
   echo "PLIST=$PLIST exists=$([ -f "$PLIST" ] && echo yes || echo no)"

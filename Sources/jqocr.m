@@ -65,6 +65,30 @@ static CGImageRef JQCopyOpaqueImage(CGImageRef src) {
     return out;
 }
 
+/* 按系统报告的可用语言选 revision —— Snapper 3 就是这么做的：
+ * 先问 supportedRecognitionLanguagesForTextRecognitionLevel:revision:，
+ * 只在"支持中文"的 revision 里挑，语言列表也用系统报的那一份，
+ * 而不是硬塞 ["zh-Hans","en-US"]（塞了不支持的语言，精确档可能整条推理失败）。 */
+static NSArray<NSString *> *JQSupportedLanguages(NSInteger level, NSInteger revision) {
+    NSError *err = nil;
+    NSArray<NSString *> *langs = nil;
+    @try {
+        langs = [VNRecognizeTextRequest supportedRecognitionLanguagesForTextRecognitionLevel:
+                 (VNRequestTextRecognitionLevel)level revision:(NSUInteger)revision error:&err];
+    } @catch (id e) {}
+    if (err && !langs.count) JQLog(@"语言表 rev%ld 取不到：%@", (long)revision, err.localizedDescription);
+    return langs ?: @[];
+}
+
+static NSArray<NSString *> *JQPickLanguages(NSArray<NSString *> *supported) {
+    if (!supported.count) return @[@"zh-Hans", @"en-US"];
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSString *want in @[@"zh-Hans", @"zh-Hant", @"en-US"]) {
+        if ([supported containsObject:want]) [out addObject:want];
+    }
+    return out.count ? out : supported;
+}
+
 static NSString *JQTextOnce(CGImageRef cg, NSInteger level, NSArray<NSString *> *langs,
                             NSInteger revision, BOOL cpuOnly, NSString **errOut) {
     NSError *err = nil;
@@ -96,14 +120,32 @@ static NSString *JQRecognizeFile(NSString *pngPath, NSString **errOut) {
     CGImageRef cg = JQCopyOpaqueImage(img.CGImage);
     if (!cg) { if (errOut) *errOut = @"位图建不起来"; return nil; }
 
+    const NSInteger kLevelAccurate = VNRequestTextRecognitionLevelAccurate;
+    const NSInteger kLevelFast = VNRequestTextRecognitionLevelFast;
+
+    /* 从高到低找"精确档且支持中文"的 revision，这就是 Snapper 的 getCappedOCRRevision 思路 */
+    NSInteger zhRev = 0;
+    for (NSInteger rev = 3; rev >= 1; rev--) {
+        NSArray *sup = JQSupportedLanguages(kLevelAccurate, rev);
+        if (!sup.count) continue;
+        BOOL hasZh = [sup containsObject:@"zh-Hans"] || [sup containsObject:@"zh-Hant"];
+        JQLog(@"rev%ld 精确档语言 %lu 项 含中文=%d", (long)rev, (unsigned long)sup.count, hasZh);
+        if (hasZh) { zhRev = rev; break; }
+    }
+    if (!zhRev) zhRev = 2;   /* 系统没报出来也别放弃，按最常见的一版试 */
+
+    NSArray<NSString *> *zhLangs = JQPickLanguages(JQSupportedLanguages(kLevelAccurate, zhRev));
+    JQLog(@"选用 rev%ld 语言=%@", (long)zhRev, [zhLangs componentsJoinedByString:@","]);
+
     NSArray *attempts = @[
-        @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"rev2-中英",
-          @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @NO},
-        @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"rev2-中英-纯CPU",
-          @"langs": @[@"zh-Hans", @"en-US"], @"rev": @2, @"cpu": @YES},
-        @{@"lv": @(VNRequestTextRecognitionLevelAccurate), @"name": @"rev3-中英",
-          @"langs": @[@"zh-Hans", @"zh-Hant", @"en-US"], @"rev": @3, @"cpu": @NO},
-        @{@"lv": @(VNRequestTextRecognitionLevelFast), @"name": @"Fast", @"rev": @0, @"cpu": @NO},
+        @{@"lv": @(kLevelAccurate), @"name": [NSString stringWithFormat:@"rev%ld-中文", (long)zhRev],
+          @"langs": zhLangs, @"rev": @(zhRev), @"cpu": @NO},
+        @{@"lv": @(kLevelAccurate), @"name": [NSString stringWithFormat:@"rev%ld-中文-纯CPU", (long)zhRev],
+          @"langs": zhLangs, @"rev": @(zhRev), @"cpu": @YES},
+        @{@"lv": @(kLevelAccurate), @"name": @"rev2-中文", @"langs": @[@"zh-Hans", @"en-US"],
+          @"rev": @2, @"cpu": @NO},
+        @{@"lv": @(kLevelFast), @"name": @"Fast",
+          @"langs": JQPickLanguages(JQSupportedLanguages(kLevelFast, 0)), @"rev": @0, @"cpu": @NO},
     ];
     NSString *out = nil;
     NSMutableArray<NSString *> *errs = [NSMutableArray array];

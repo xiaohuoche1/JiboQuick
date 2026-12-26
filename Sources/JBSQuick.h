@@ -99,6 +99,9 @@ NSArray<NSString *> *JBSPanelAllIdents(void);
 
 /* 首次安装播种默认值。缺失键就写一份，已有键绝不覆盖 ——
  * 0.8.9 那个"呼出永远失效"就是因为只写不播种，Root.plist 的 default 只是显示值。 */
+/* 清理 shots 截图缓存目录，keepNewest 张之外的都删掉（0 = 全清）。 */
+void JBSShotsPurge(NSUInteger keepNewest);
+
 void JBSQuickSeedDefaults(void);
 
 NS_ASSUME_NONNULL_END

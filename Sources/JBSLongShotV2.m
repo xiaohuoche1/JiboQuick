@@ -491,6 +491,8 @@ static JBSLS2Session *gLS2 = nil;
                          ? [NSString stringWithFormat:@"长截图已存到相册 · %d×%d", w, rows]
                          : @"没滑够，这张长图太短（只多出几行），再试一次");
         });
+        /* 成品已经进相册，shots 里那份只是缓存：收尾就清掉旧的，只留刚写的这张 */
+        JBSShotsPurge(1);
         JLSStitchCoreFree(c);
         /* 不 free(c)：采集队列可能还阻塞在 ReplayKit 里、握着这个指针，
          * 释放后它回来写就是野指针。结构体只有几百字节，一次会话留一个。 */
