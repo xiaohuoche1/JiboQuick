@@ -463,9 +463,31 @@ static BOOL JBSOCRDaemonAlive(void) {
 }
 
 /* SpringBoard 不一定有权力 exec，试一次，日志里记结果 */
+/* 自己这个 dylib 装在哪，就从哪推根目录：
+ *   无根 = /var/jb/Library/MobileSubstrate/DynamicLibraries/JiboQuick.dylib → /var/jb
+ *   隐根 = /.jbroot-xxxx/...                                            → 对应 jbroot
+ * 以前写死 /var/jb，隐根机器上 access 直接 errno=2（文件不存在），白等。 */
+static BOOL JBSToolPath(char *out, size_t cap) {
+    Dl_info info;
+    if (!dladdr((const void *)(const void *)&JBSToolPath, &info) || !info.dli_fname) return NO;
+    char buf[PATH_MAX];
+    strlcpy(buf, info.dli_fname, sizeof(buf));
+    char *cut = strstr(buf, "/Library/MobileSubstrate/");
+    if (!cut) return NO;
+    *cut = 0;
+    snprintf(out, cap, "%s/usr/bin/jqocr", buf);
+    return YES;
+}
+
 static BOOL JBSOCRDaemonSpawn(void) {
-    const char *paths[] = {"/var/jb/usr/bin/jqocr", "/usr/bin/jqocr"};
-    for (int i = 0; i < 2; i++) {
+    char derived[PATH_MAX] = {0};
+    BOOL hasDerived = JBSToolPath(derived, sizeof(derived));
+    const char *paths[3];
+    int n = 0;
+    if (hasDerived) { paths[n++] = derived; JBSQuickLog(@"区域截图：守护进程按自身路径推 %s", derived); }
+    paths[n++] = "/var/jb/usr/bin/jqocr";
+    paths[n++] = "/usr/bin/jqocr";
+    for (int i = 0; i < n; i++) {
         int ax = access(paths[i], X_OK);
         JBSQuickLog(@"区域截图：守护进程路径 %s 可执行=%d errno=%d", paths[i], ax == 0, errno);
         if (ax != 0) continue;
