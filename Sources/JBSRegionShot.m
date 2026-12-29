@@ -393,6 +393,7 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 @implementation JBSRegionShotPanel {
     UIView *_dim;
     UIView *_box;
+    UIView *_dragPad;          /* 框内透明抓手：按住整块平移（专用视图接住手指） */
     UIView *_toolbar;
     UILabel *_sizeLabel;
     UILabel *_hint;
@@ -483,6 +484,19 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
 
     [self buildToolbar];
 
+    /* 框内抓手：一张透明视图盖住选框内部，自己带 pan 接住手指做整块平移。
+     * 直接挂在根视图上时框内偶尔接不住触摸（看得见、按上去没反应），
+     * 用专用视图当手势宿主最稳，四角把手压在它上面。 */
+    _dragPad = [[UIView alloc] initWithFrame:CGRectZero];
+    _dragPad.backgroundColor = UIColor.clearColor;
+    _dragPad.hidden = YES;
+    UIPanGestureRecognizer *padPan = [[UIPanGestureRecognizer alloc]
+                                     initWithTarget:self action:@selector(padPanned:)];
+    padPan.minimumNumberOfTouches = 1;
+    padPan.maximumNumberOfTouches = 1;
+    [_dragPad addGestureRecognizer:padPan];
+    [self.view insertSubview:_dragPad belowSubview:_toolbar];
+
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
                                    initWithTarget:self action:@selector(fingerPanned:)];
     pan.minimumNumberOfTouches = 1;
@@ -566,6 +580,23 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     [self layoutHandles];
     [self layoutSizeLabel];
     [self layoutToolbar];
+    [self layoutDragPad];
+}
+
+- (void)layoutDragPad {
+    if (!_dragPad) return;
+    if (!_selected || CGRectIsEmpty(_boxRect)) { _dragPad.hidden = YES; return; }
+    if (_boxRect.size.width < 20.0 || _boxRect.size.height < 20.0) { _dragPad.hidden = YES; return; }
+    _dragPad.frame = _boxRect;
+    _dragPad.hidden = NO;
+    [self.view bringSubviewToFront:_dragPad];
+    /* 四角把手、尺寸标签、工具条压在抓手上面，角上抓的是改大小 */
+    for (NSInteger i = 0; i < 4; i++) {
+        UIView *h = [self.view viewWithTag:810 + i];
+        if (h && !h.hidden) [self.view bringSubviewToFront:h];
+    }
+    if (_sizeLabel && !_sizeLabel.hidden) [self.view bringSubviewToFront:_sizeLabel];
+    if (_toolbar && !_toolbar.hidden) [self.view bringSubviewToFront:_toolbar];
 }
 
 - (void)layoutHandles {
@@ -669,6 +700,39 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
         pan.state == UIGestureRecognizerStateCancelled) {
         _mode = JBSShotModeNone;
         JBSQuickLog(@"区域截图：抓角结束 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+    }
+}
+
+/* 抓手：框内按住整块平移。专用视图接住这根手指，不再靠根视图猜落点。 */
+- (void)padPanned:(UIPanGestureRecognizer *)pan {
+    if (_finished || _busy) return;
+    CGPoint p = [pan locationInView:self.view];
+    CGSize size = self.view.bounds.size;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        _mode = JBSShotModeMove;
+        _touchStart = p;
+        _startRect = _boxRect;
+        JBSQuickLog(@"区域截图：框内拖动开始 选区=%.0f,%.0f %.0f×%.0f",
+                    _boxRect.origin.x, _boxRect.origin.y,
+                    _boxRect.size.width, _boxRect.size.height);
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGFloat dx = p.x - _touchStart.x, dy = p.y - _touchStart.y;
+        CGRect box = CGRectOffset(_startRect, dx, dy);
+        if (box.origin.x < 0) box.origin.x = 0;
+        if (box.origin.y < 0) box.origin.y = 0;
+        if (CGRectGetMaxX(box) > size.width) box.origin.x = size.width - box.size.width;
+        if (CGRectGetMaxY(box) > size.height) box.origin.y = size.height - box.size.height;
+        [self applyBox:box];
+        return;
+    }
+    if (pan.state == UIGestureRecognizerStateEnded ||
+        pan.state == UIGestureRecognizerStateCancelled) {
+        _mode = JBSShotModeNone;
+        JBSQuickLog(@"区域截图：框内拖动结束 选区=%.0f,%.0f %.0f×%.0f",
                     _boxRect.origin.x, _boxRect.origin.y,
                     _boxRect.size.width, _boxRect.size.height);
     }
