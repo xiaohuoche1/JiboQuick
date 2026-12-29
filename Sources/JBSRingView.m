@@ -184,7 +184,15 @@ static UIColor *JBSThemeRowHighlight(NSInteger t) {
     return [JBSAccentColor() colorWithAlphaComponent:0.22];
 }
 
-static CGFloat JBSThemeRowRadius(NSInteger t) { return (t == 8) ? 3.0 : 11.0; }
+/* B 款行胶囊的底色：常态就压一层很淡的胶囊，不只是高亮才有底。
+ * 浅色主题用淡黑，CF 怀旧款保持原样（只在选中时压红），其余深色用淡白。 */
+static UIColor *JBSThemeRowBase(NSInteger t) {
+    if (t == 3) return JBSRGB(0, 0, 0, 0.05);
+    if (t == 8) return UIColor.clearColor;
+    return JBSRGB(255, 255, 255, 0.05);
+}
+
+static CGFloat JBSThemeRowRadius(NSInteger t) { return (t == 8) ? 3.0 : 13.0; }
 
 static BOOL JBSThemeUsesBlur(NSInteger t) { return (t != 2 && t != 8); }
 
@@ -584,6 +592,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
 
     _activeDot.backgroundColor = (t == 8) ? JBSRGB(41, 182, 232, 1.0) : JBSAccentColor();
     _bubble.layer.cornerRadius = JBSThemeRowRadius(t);
+    _bubble.backgroundColor = JBSThemeRowBase(t);
     /* CF 整行压红，左侧那条竖线就不要了，不然红底上再叠一条青线很脏 */
     _indicator.hidden = (t == 8);
     if (t == 8) {
@@ -632,7 +641,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
                      animations:^{
         self.bubble.backgroundColor = highlighted
             ? JBSThemeRowHighlight(self.themeIndex)
-            : UIColor.clearColor;
+            : JBSThemeRowBase(self.themeIndex);
         self.indicator.alpha = highlighted ? 1.0 : 0.0;
         self.titleLabel.alpha = highlighted ? 1.0 : 0.92;
         self.glyph.transform = iconScale;
@@ -1155,7 +1164,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
     CGFloat rowH = self.itemViews.firstObject.bounds.size.height;
     CGFloat rowW = self.itemViews.firstObject.bounds.size.width;
     CGFloat padY = 8.0;
-    CGFloat gap = 2.0;
+    CGFloat gap = 7.0;   /* B 款：行胶囊之间留缝，分界更清楚 */
 
     /* 有翻页条时顶部多留 30pt（条 22 + 间隙 8），一页时不多占地方 */
     CGFloat topPad = (_pageCount > 1) ? 30.0 : padY;
