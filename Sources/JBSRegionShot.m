@@ -375,7 +375,7 @@ typedef NS_ENUM(NSInteger, JBSToolGlyphKind) {
 
 @end
 
-@interface JBSRegionShotPanel : UIViewController
+@interface JBSRegionShotPanel : UIViewController <UIGestureRecognizerDelegate>
 @end
 
 static UIWindow *gShotWindow = nil;
@@ -412,6 +412,9 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.clearColor;
     CGSize screen = UIScreen.mainScreen.bounds.size;
+    /* 显式给根视图铺满屏幕：容器尺寸没定下来时子视图照样画得出，但 hitTest
+     * 走不进去，表现就是"看得见、按上去没反应"（环面板踩过同一个坑）。 */
+    self.view.frame = CGRectMake(0, 0, screen.width, screen.height);
 
     _dim = [[UIView alloc] initWithFrame:self.view.bounds];
     _dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -484,9 +487,22 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
                                    initWithTarget:self action:@selector(fingerPanned:)];
     pan.minimumNumberOfTouches = 1;
     pan.maximumNumberOfTouches = 1;
+    pan.delegate = self;
     [self.view addGestureRecognizer:pan];
 
     [self updateDimMask:CGRectZero];
+}
+
+#pragma mark - 手势代理
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    /* 根视图 pan（框内平移）和四角把手 pan（改大小）同时挂着，互不掐断 */
+    return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    return YES;
 }
 
 - (void)buildToolbar {
@@ -676,10 +692,12 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
                 /* 记下不动的对角点 */
                 _fixedCorner = CGPointMake(c == 0 || c == 2 ? CGRectGetMaxX(_boxRect) : _boxRect.origin.x,
                                            c < 2 ? CGRectGetMaxY(_boxRect) : _boxRect.origin.y);
+                JBSQuickLog(@"区域截图：按下→拖角改大小 角=%ld", (long)c);
                 return;
             }
             if (CGRectContainsPoint(CGRectInset(_boxRect, -14, -14), p)) {
                 _mode = JBSShotModeMove;
+                JBSQuickLog(@"区域截图：按下→整块平移 (%.0f,%.0f)", p.x, p.y);
                 return;
             }
             /* 框外按下 = 重新划一个 */
@@ -876,7 +894,9 @@ BOOL JBSQuickRegionShotOpen(void) {
                     gShotBackImage.size.width, gShotBackImage.size.height);
         UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
         w.windowLevel = UIWindowLevelAlert + 20;
+        w.frame = UIScreen.mainScreen.bounds;
         JBSRegionShotPanel *vc = [JBSRegionShotPanel new];
+        vc.view.frame = UIScreen.mainScreen.bounds;
         w.rootViewController = vc;
         w.hidden = NO;
         gShotWindow = w;
