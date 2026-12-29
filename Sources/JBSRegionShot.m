@@ -420,7 +420,10 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     _dim = [[UIView alloc] initWithFrame:self.view.bounds];
     _dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.38];
-    _dim.userInteractionEnabled = NO;
+    /* 整块遮罩必须是可交互宿主：和剪贴板面板同一个教训 —— 背景交互关掉/
+     * 透明为 0 时 hitTest 会穿透到底下 App，框内/空白按上去收不到触摸，
+     * 表现就是"看得见、按了拖不动"。整屏触摸先由这层接住，再分发给上层。 */
+    _dim.userInteractionEnabled = YES;
     [self.view addSubview:_dim];
 
     CAShapeLayer *mask = [CAShapeLayer layer];
@@ -488,7 +491,8 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
      * 直接挂在根视图上时框内偶尔接不住触摸（看得见、按上去没反应），
      * 用专用视图当手势宿主最稳，四角把手压在它上面。 */
     _dragPad = [[UIView alloc] initWithFrame:CGRectZero];
-    _dragPad.backgroundColor = UIColor.clearColor;
+    /* 透明不能到 0：alpha 0 的视图在覆盖层里 hitTest 会穿透，抓手就接不住手指 */
+    _dragPad.backgroundColor = [UIColor colorWithWhite:0 alpha:0.001];
     _dragPad.hidden = YES;
     UIPanGestureRecognizer *padPan = [[UIPanGestureRecognizer alloc]
                                      initWithTarget:self action:@selector(padPanned:)];
@@ -502,7 +506,8 @@ typedef NS_ENUM(NSInteger, JBSShotMode) {
     pan.minimumNumberOfTouches = 1;
     pan.maximumNumberOfTouches = 1;
     pan.delegate = self;
-    [self.view addGestureRecognizer:pan];
+    /* 根 pan 挂在整块遮罩宿主上（和剪贴板面板一致），不挂纯透明的根视图 */
+    [_dim addGestureRecognizer:pan];
 
     [self updateDimMask:CGRectZero];
 }
