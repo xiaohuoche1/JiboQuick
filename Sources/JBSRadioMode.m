@@ -1,55 +1,33 @@
 #import "JBSQuick.h"
-#import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
 /* 4G / 5G 两档切换（LTE ↔ NR）。
  *
- * 真机探针（1.3.112/1.3.113）已确认：iOS 16.5 上 CoreTelephonyClient 这个
- * ObjC 类上没有 RAT 偏好读写接口；能用的是老式 C API CTServerConnection，
- * 和现成 NetworkManagerReborn 同一条路：
- *   _CTServerConnectionCreate(allocator, callback, info)
- *   _CTServerConnectionSetRATSelection(conn, selection, 0)
- * 常量 kCTRegistrationRATSelection6=LTE，11=NR。符号运行时 dlsym 解析，
- * 不直接链私有符号，缺接口只记日志、不崩。
+ * iOS 16.5 上真正生效的通道是 CoreTelephonyClient 的 RAT 选择接口（对照
+ * BandLock / iOS16 运行时头）：
+ *   getPreferredDataSubscriptionContextSync:  取当前数据线路上下文
+ *   getRatSelection:completion:               读当前 RAT 选择
+ *   setRatSelection:selection:preferred:completion:  写 RAT 选择
+ * selection 是 kCTRegistrationRATSelection 字符串（6=LTE，11=NR），
+ * preferred 可与 selection 同值。老式 CTServerConnection C API 在本机
+ * 实测下发不生效（1.3.114 状态栏不变），不再使用。
+ * 全部走 NSClassFromString + 运行时选择器，缺接口只记日志、不崩。
  */
 
-typedef void *JBRadioConnRef;
-
-typedef JBRadioConnRef (*JBRadioCreateFn)(CFAllocatorRef, void *, void *);
-typedef void (*JBRadioSetFn)(JBRadioConnRef, CFStringRef, void *);
-
-static void *gRadioHandle = NULL;
-static JBRadioCreateFn gCreate = NULL;
-static JBRadioSetFn gSet = NULL;
+static id gRadioClient = nil;
 static CFStringRef gConstLTE = NULL;
 static CFStringRef gConstNR = NULL;
 
-static void JBRadioNoopCallback(void *a, void *b) {}
-
-/* 同一个 C 符号在 Mach-O 里可能有单/双下划线前缀，逐个试。 */
-static void *JBRadioSym(void *handle, NSString *bare) {
+static CFStringRef JBRadioReadExtern(NSString *bare) {
     NSArray<NSString *> *names = @[
         bare,
         [@"_" stringByAppendingString:bare],
         [@"__" stringByAppendingString:bare]
     ];
     for (NSString *n in names) {
-        void *p = dlsym(handle, [n UTF8String]);
-        if (p) return p;
-    }
-    return NULL;
-}
-
-static CFStringRef JBRadioReadExtern(void *handle, NSString *bare) {
-    NSArray<NSString *> *names = @[
-        bare,
-        [@"_" stringByAppendingString:bare],
-        [@"__" stringByAppendingString:bare]
-    ];
-    for (NSString *n in names) {
-        void *addr = dlsym(handle, [n UTF8String]);
+        void *addr = dlsym(RTLD_DEFAULT, [n UTF8String]);
         if (addr) return *(CFStringRef *)addr;
     }
     return NULL;
@@ -58,21 +36,51 @@ static CFStringRef JBRadioReadExtern(void *handle, NSString *bare) {
 static void JBRadioEnsureLoaded(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        gRadioHandle = dlopen(
-            "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",
-            RTLD_LAZY);
-        if (!gRadioHandle) gRadioHandle = dlopen("CoreTelephony", RTLD_LAZY);
-        if (!gRadioHandle) {
-            JBSQuickLog(@"蜂窝切换: dlopen CoreTelephony 失败: %s", dlerror());
-            return;
-        }
-        gCreate = (JBRadioCreateFn)JBRadioSym(gRadioHandle, @"CTServerConnectionCreate");
-        gSet = (JBRadioSetFn)JBRadioSym(gRadioHandle, @"CTServerConnectionSetRATSelection");
-        gConstLTE = JBRadioReadExtern(gRadioHandle, @"kCTRegistrationRATSelection6");
-        gConstNR = JBRadioReadExtern(gRadioHandle, @"kCTRegistrationRATSelection11");
-        JBSQuickLog(@"蜂窝切换: create=%p set=%p constLTE=%p constNR=%p",
-                    (void *)gCreate, (void *)gSet, gConstLTE, gConstNR);
+        gConstLTE = JBRadioReadExtern(@"kCTRegistrationRATSelection6");
+        gConstNR = JBRadioReadExtern(@"kCTRegistrationRATSelection11");
+        JBSQuickLog(@"蜂窝切换: constLTE=%p constNR=%p", gConstLTE, gConstNR);
     });
+}
+
+static Class JBRadioClientClass(void) {
+    return NSClassFromString(@"CoreTelephonyClient");
+}
+
+static id JBRadioClient(void) {
+    if (gRadioClient) return gRadioClient;
+    Class c = JBRadioClientClass();
+    if (!c) {
+        JBSQuickLog(@"蜂窝切换: 找不到 CoreTelephonyClient 类");
+        return nil;
+    }
+    gRadioClient = ((id (*)(id, SEL))objc_msgSend)(
+        ((id (*)(id, SEL))objc_msgSend)(c, sel_registerName("alloc")),
+        sel_registerName("init"));
+    return gRadioClient;
+}
+
+typedef id (*JBClientErrFn)(id, SEL, NSError **);
+
+/* 当前数据线路上下文；优先同步方法，回退订阅列表第一项。 */
+static id JBRadioContext(id client) {
+    if (!client) return nil;
+    SEL sync = sel_registerName("getPreferredDataSubscriptionContextSync:");
+    if ([client respondsToSelector:sync]) {
+        NSError *err = nil;
+        id ctx = ((JBClientErrFn)objc_msgSend)(client, sync, &err);
+        if (err) JBSQuickLog(@"蜂窝切换: 取线路上下文 err=%@", err);
+        if (ctx) return ctx;
+    }
+    SEL list = sel_registerName("getSubscriptionInfoWithError:");
+    if ([client respondsToSelector:list]) {
+        NSError *err = nil;
+        id listObj = ((JBClientErrFn)objc_msgSend)(client, list, &err);
+        if ([listObj isKindOfClass:NSArray.class] && [(NSArray *)listObj count] > 0) {
+            return [listObj firstObject];
+        }
+    }
+    JBSQuickLog(@"蜂窝切换: 取不到数据线路上下文");
+    return nil;
 }
 
 /* 按当前驻留技术推断：含 NR 算 5G，其余算 4G/LTE。 */
@@ -96,10 +104,34 @@ static JBRadioMode JBRadioInferFromServing(void) {
     return JBRadioModeUnknown;
 }
 
+/* 读 RAT 选择；返回 NR/LTE/Unknown。同步等待 completion，超时 2 秒。 */
+static JBRadioMode JBRadioReadSelection(id client, id ctx) {
+    if (!client || !ctx) return JBRadioModeUnknown;
+    SEL s = sel_registerName("getRatSelection:completion:");
+    if (![client respondsToSelector:s]) {
+        JBSQuickLog(@"蜂窝切换: 无 getRatSelection:completion: 选择器");
+        return JBRadioModeUnknown;
+    }
+    __block NSString *sel = nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    void (^handler)(id, id, id) = ^(id a, id b, id err) {
+        if ([a isKindOfClass:NSString.class]) sel = (NSString *)a;
+        dispatch_semaphore_signal(sem);
+    };
+    ((void (*)(id, SEL, id, id))objc_msgSend)(client, s, ctx, handler);
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+    JBSQuickLog(@"蜂窝切换: 当前 RAT 选择 = %@", sel);
+    if (!sel) return JBRadioModeUnknown;
+    if ([sel containsString:@"NR"]) return JBRadioModeNR;
+    if ([sel containsString:@"LTE"]) return JBRadioModeLTE;
+    return JBRadioModeUnknown;
+}
+
 JBRadioMode JBRadioCurrentMode(void) {
-    NSString *saved = JBSQuickPrefString(@"RadioMode", nil);
-    if ([saved isEqualToString:@"LTE"]) return JBRadioModeLTE;
-    if ([saved isEqualToString:@"NR"]) return JBRadioModeNR;
+    id client = JBRadioClient();
+    id ctx = JBRadioContext(client);
+    JBRadioMode fromClient = JBRadioReadSelection(client, ctx);
+    if (fromClient != JBRadioModeUnknown) return fromClient;
     return JBRadioInferFromServing();
 }
 
@@ -113,25 +145,46 @@ NSString *JBRadioModeLabel(JBRadioMode mode) {
 
 BOOL JBRadioSetMode(JBRadioMode mode) {
     JBRadioEnsureLoaded();
-    CFStringRef sel = (mode == JBRadioModeNR) ? gConstNR : gConstLTE;
-    if (!gCreate || !gSet || !gRadioHandle || !sel) {
-        JBSQuickLog(@"蜂窝切换: 接口不全（create/set/常量缺失），无法切换");
+    id client = JBRadioClient();
+    id ctx = JBRadioContext(client);
+    CFStringRef target = (mode == JBRadioModeNR) ? gConstNR : gConstLTE;
+    if (!client || !ctx || !target) {
+        JBSQuickLog(@"蜂窝切换: 接口不全（client/上下文/常量缺失），无法切换");
         return NO;
     }
+    NSString *targetStr = (__bridge NSString *)target;
+
+    SEL setSel = sel_registerName("setRatSelection:selection:preferred:completion:");
+    if (![client respondsToSelector:setSel]) {
+        JBSQuickLog(@"蜂窝切换: 无 setRatSelection:selection:preferred:completion: 选择器");
+        return NO;
+    }
+
+    __block NSError *err = nil;
+    __block BOOL done = NO;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    void (^completion)(id) = ^(id e) {
+        err = e;
+        done = YES;
+        dispatch_semaphore_signal(sem);
+    };
     @try {
-        JBRadioConnRef conn = gCreate(kCFAllocatorDefault, (void *)JBRadioNoopCallback, NULL);
-        if (!conn) {
-            JBSQuickLog(@"蜂窝切换: 建连接返回空");
-            return NO;
-        }
-        gSet(conn, sel, NULL);
-        JBSQuickSetPref(@"RadioMode", mode == JBRadioModeNR ? @"NR" : @"LTE");
-        JBSQuickLog(@"蜂窝切换: 已下发 %@", mode == JBRadioModeNR ? @"NR(5G)" : @"LTE(4G)");
-        return YES;
+        ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(
+            client, setSel, ctx, targetStr, targetStr, completion);
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
     } @catch (id e) {
         JBSQuickLog(@"蜂窝切换: 下发异常 %@", e);
         return NO;
     }
+
+    if (err) {
+        JBSQuickLog(@"蜂窝切换: 写 RAT 返回错误 %@", err);
+        return NO;
+    }
+    if (!done) JBSQuickLog(@"蜂窝切换: 写 RAT 超时未回包");
+    JBSQuickSetPref(@"RadioMode", mode == JBRadioModeNR ? @"NR" : @"LTE");
+    JBSQuickLog(@"蜂窝切换: 已下发 %@", mode == JBRadioModeNR ? @"NR(5G)" : @"LTE(4G)");
+    return YES;
 }
 
 JBRadioMode JBRadioToggle(void) {
