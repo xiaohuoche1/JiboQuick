@@ -1847,6 +1847,20 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:mute];
     }
 
+    /* 8.5 蜂窝模式只读探针（测试版）：点一下跑只读探测，结果写 quick.log，
+     * 不改任何设置。真机排查 5G/4G 切换接口用，正式版再决定去留。 */
+    {
+        JBSQuickAction *radio = [JBSQuickAction actionWithIdentifier:@"radioProbe"
+                                                              title:@"5G探针"
+                                                             symbol:@"antenna.radiowaves.left.and.right"];
+        radio.fallback = @"5G";
+        radio.handler = ^{
+            JBSCellularProbeRun();
+            JBSAlert(@"5G探针", @"只读探测已跑完，结果写进 quick.log（前缀 [JiBoRadio]）");
+        };
+        [out addObject:radio];
+    }
+
     /* 9. 设置 —— 兜底项。 */
     if (JBSQuickPrefBool(@"ActionSettings", NO)) {
         JBSQuickAction *set = JBSMakeURL(@"settings", @"设置", @"gearshape.fill",
