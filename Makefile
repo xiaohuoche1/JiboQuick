@@ -37,7 +37,7 @@ JiboQuick_FILES = Sources/JBSEntry.m \
                   Sources/JBSNotice.m \
                   Sources/JBSNotifyWatch.m \
                   Sources/JBSSplitBridge.m \
-                  Sources/JBSCellularProbe.m \
+                  Sources/JBSRadioMode.m \
                   Sources/split/Globals.m \
                   Sources/split/GraceSplit01.m \
                   Sources/split/GraceSplit02.m \

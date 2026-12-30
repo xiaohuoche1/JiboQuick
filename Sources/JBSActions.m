@@ -1847,16 +1847,19 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:mute];
     }
 
-    /* 8.5 蜂窝模式只读探针（测试版）：点一下跑只读探测，结果写 quick.log，
-     * 不改任何设置。真机排查 5G/4G 切换接口用，正式版再决定去留。 */
+    /* 8.5 蜂窝 4G/5G 两档切换：点一下 LTE ↔ NR，走 legacy CTServerConnection C API。 */
     {
-        JBSQuickAction *radio = [JBSQuickAction actionWithIdentifier:@"radioProbe"
-                                                              title:@"5G探针"
+        JBSQuickAction *radio = [JBSQuickAction actionWithIdentifier:@"radio"
+                                                              title:@"蜂窝"
                                                              symbol:@"antenna.radiowaves.left.and.right"];
         radio.fallback = @"5G";
         radio.handler = ^{
-            JBSCellularProbeRun();
-            JBSAlert(@"5G探针", @"只读探测已跑完，结果写进 quick.log（前缀 [JiBoRadio]）");
+            JBRadioMode after = JBRadioToggle();
+            if (after == JBRadioModeUnknown) {
+                JBSAlert(@"蜂窝", @"系统没接受切换请求，可能这台机器没有该接口");
+            } else {
+                JBSToastShow([NSString stringWithFormat:@"已切到 %@", JBRadioModeLabel(after)]);
+            }
         };
         [out addObject:radio];
     }
@@ -1973,6 +1976,7 @@ BOOL JBSActionIsOn(NSString *ident) {
     if ([ident isEqualToString:@"record"]) {
         @try { return JBScreenRecorder.shared.isRecording; } @catch (id e) { return NO; }
     }
+    if ([ident isEqualToString:@"radio"]) return JBRadioCurrentMode() == JBRadioModeNR;
     return NO;
 }
 

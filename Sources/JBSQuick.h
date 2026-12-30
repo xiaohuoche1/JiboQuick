@@ -48,8 +48,16 @@ BOOL JBSQuickRegionShotOpen(void);
 /* 取当前整屏画面（区域截屏与长截图共用同一条通道）。取不到返回 nil。 */
 UIImage *JBSQuickCaptureScreen(void);
 
-/* 蜂窝模式只读探针：探测 16.5 上可读的蜂窝类/偏好域，写日志，不改设置。 */
-void JBSCellularProbeRun(void);
+/* 4G / 5G 两档切换（LTE ↔ NR，走 legacy CTServerConnection C API）。 */
+typedef NS_ENUM(NSInteger, JBRadioMode) {
+    JBRadioModeUnknown = 0,
+    JBRadioModeLTE,
+    JBRadioModeNR,
+};
+JBRadioMode JBRadioCurrentMode(void);
+NSString *JBRadioModeLabel(JBRadioMode mode);
+BOOL JBRadioSetMode(JBRadioMode mode);
+JBRadioMode JBRadioToggle(void);
 
 /* 长截图：顶部出条横幅，用户自己往上滑，点完成合成一张长图存相册。
  * 返回 NO 表示连首帧都取不到，功能没法开始。 */

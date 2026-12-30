@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.113"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.114"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -158,6 +158,8 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.96", @"n": @[@"面板点击不再错行：改成按行框认领，点哪行就是哪行（以前按圆心远近算，点行内文字会落到下一行）",
                                   @"识别改走剪贴板通道：文件那条路在 App 沙盒里读不到，一直悄悄退回 Fast 档，所以只认英文；现在桌面把图放剪贴板、App 侧取图跑中文识别再把文字放回来",
                                   @"选区拖动重做：整框铺透明抓手，框里随便按住都能整块挪；四角各自可抓，抓角才改大小"]},
+        @{@"v": @"1.3.114", @"n": @[@"新增「蜂窝」动作：点一下在 4G(LTE) 和 5G(NR) 之间来回切换，走老式 CTServerConnection 接口；切换结果写日志，失败会提示",
+                                  @"原先的只读探针动作已替换成正式切换"]},
         @{@"v": @"1.3.113", @"n": @[@"「5G探针」改探老式 CTServerConnection C 接口：解析建连/读写选择符号与 LTE/自动/NR 常量，只建连接不写设置，结果写 quick.log"]},
         @{@"v": @"1.3.112", @"n": @[@"新增「5G探针」动作（只读测试）：点一下探测当前蜂窝类、接口和偏好键，结果写进 quick.log，不改任何设置；用于验证 5G/4G 点按切换能不能做"]},
         @{@"v": @"1.3.111", @"n": @[@"快捷面板改 B 款行胶囊样式：每行独立淡色胶囊、圆角 13、行与行之间留 7pt 缝，动作多的时候层级更清楚",@"浅色主题与穿越火线怀旧款保持原有配色，不套淡白胶囊"]},
