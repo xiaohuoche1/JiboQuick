@@ -1,17 +1,25 @@
 #import "JBSQuick.h"
 #import <CoreFoundation/CoreFoundation.h>
+#import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 
 /* 蜂窝模式探针（只读，不改任何设置）。
  *
- * 目的：在 SpringBoard 进程里先摸清 iOS 16.5 上能读到哪些蜂窝相关的类、实例、
- * 方法签名和偏好键，判断后面做「5G 自动 / 5G 打开 / LTE」点按切换有没有可读
- * 的当前档、可写的偏好域。本包只读取、写 quick.log，不做任何写入。
+ * 目的：在 SpringBoard 进程里先摸清 iOS 16.5 上能读到哪些蜂窝类、实例、
+ * 私有接口和偏好键，判断后面做「5G 自动 / 5G 打开 / LTE」点按切换有没有
+ * 可读的当前档、可写的通道。本包只读取、写 quick.log，不调用任何写入接口。
  *
- * 所有类名 / 选择器都走动态探测，缺类缺方法只记日志，不抛异常。日志前缀
- * 统一 [JiBoRadio]，真机排障时按这个前缀筛。
+ * 第一版探测的是 CoreTelephonyClient 这个 ObjC 类，结果参考代码里猜的
+ * RAT 偏好选择器全部不存在。这一版改探老式 C API CTServerConnection
+ * （和现成 NetworkManagerReborn 同一条路），只解析符号、读常量、建连接，
+ * 绝不调用 setter。日志前缀 [JiBoRadio]。
  */
+
+typedef void *CTServerConnectionRef;
+
+/* 连接事件回调：探针阶段空实现即可。 */
+static void JBSRadioNoopCallback(void *a, void *b) {}
 
 static BOOL JBSRadioKeyMatches(NSString *key) {
     static NSString *needles[] = {
@@ -54,39 +62,7 @@ static void JBSRadioProbePrefDomain(NSString *domain) {
 
 static void JBSRadioProbeClassExists(NSString *name) {
     Class cls = NSClassFromString(name);
-    if (cls) {
-        JBSQuickLog(@"[JiBoRadio] 类存在: %@", name);
-    } else {
-        JBSQuickLog(@"[JiBoRadio] 类不存在: %@", name);
-    }
-}
-
-/* 把某个实例/类里方法名命中关键字的选择器列出来，方便对接口名。 */
-static void JBSRadioDumpMethods(id target, BOOL isClass) {
-    if (!target) return;
-    @try {
-        unsigned int count = 0;
-        Method *methods = class_copyMethodList(isClass ? (Class)target : [target class], &count);
-        NSMutableArray<NSString *> *hits = [NSMutableArray array];
-        static NSString *kw[] = {
-            @"Radio", @"RAT", @"Preference", @"NR", @"DataMode",
-            @"Subs", @"Context", @"Carrier", @"Preferred", nil
-        };
-        for (unsigned int i = 0; i < count; i++) {
-            SEL sel = method_getName(methods[i]);
-            const char *name = sel_getName(sel);
-            if (!name) continue;
-            NSString *s = [NSString stringWithUTF8String:name];
-            for (NSInteger k = 0; kw[k]; k++) {
-                if ([s containsString:kw[k]]) { [hits addObject:s]; break; }
-            }
-        }
-        free(methods);
-        JBSQuickLog(@"[JiBoRadio] 方法表命中 %@ (%u 个): %@",
-                    [target description], count, [hits componentsJoinedByString:@", "]);
-    } @catch (id e) {
-        JBSQuickLog(@"[JiBoRadio] dump 方法表异常 %@", e);
-    }
+    JBSQuickLog(@"[JiBoRadio] 类%@: %@", cls ? @"存在" : @"不存在", name);
 }
 
 static void JBSRadioProbeNetworkInfo(void) {
@@ -102,8 +78,6 @@ static void JBSRadioProbeNetworkInfo(void) {
         if ([ni respondsToSelector:raSel]) {
             id ra = ((id (*)(id, SEL))objc_msgSend)(ni, raSel);
             JBSQuickLog(@"[JiBoRadio] 当前接入技术 = %@", ra);
-        } else {
-            JBSQuickLog(@"[JiBoRadio] networkInfo 无 currentRadioAccessTechnology");
         }
 
         SEL carrierSel = sel_registerName("subscriberCellularProvider");
@@ -126,8 +100,6 @@ static void JBSRadioProbeNetworkInfo(void) {
                 if ([carrier respondsToSelector:isoSel])
                     JBSQuickLog(@"[JiBoRadio] ISO = %@",
                                 ((id (*)(id, SEL))objc_msgSend)(carrier, isoSel));
-            } else {
-                JBSQuickLog(@"[JiBoRadio] carrier 实例为空");
             }
         }
     } @catch (id e) {
@@ -135,82 +107,73 @@ static void JBSRadioProbeNetworkInfo(void) {
     }
 }
 
-static void JBSRadioProbeCoreTelephonyClient(void) {
-    Class cls = NSClassFromString(@"CoreTelephonyClient");
-    if (!cls) {
-        JBSQuickLog(@"[JiBoRadio] CoreTelephonyClient 不存在");
+/* 同一个 C 符号在 Mach-O 里可能有单下划线 / 双下划线前缀，逐个试。 */
+static void *JBSRadioSym(void *handle, NSString *bare) {
+    NSArray<NSString *> *names = @[
+        bare,
+        [@"_" stringByAppendingString:bare],
+        [@"__" stringByAppendingString:bare]
+    ];
+    for (NSString *n in names) {
+        void *p = dlsym(handle, [n UTF8String]);
+        if (p) {
+            JBSQuickLog(@"[JiBoRadio] 符号 %@ 命中", n);
+            return p;
+        }
+    }
+    JBSQuickLog(@"[JiBoRadio] 符号 %@ 不存在", bare);
+    return NULL;
+}
+
+/* 读导出的 CFStringRef 全局变量（kCTRegistrationRATSelection*）。 */
+static CFStringRef JBSRadioReadExtern(void *handle, NSString *bare) {
+    NSArray<NSString *> *names = @[
+        bare,
+        [@"_" stringByAppendingString:bare],
+        [@"__" stringByAppendingString:bare]
+    ];
+    for (NSString *n in names) {
+        void *addr = dlsym(handle, [n UTF8String]);
+        if (addr) {
+            CFStringRef *ref = (CFStringRef *)addr;
+            JBSQuickLog(@"[JiBoRadio] 常量 %@ = %@", n,
+                        (__bridge id)(*ref ?: CFSTR("<nil>")));
+            return *ref;
+        }
+    }
+    JBSQuickLog(@"[JiBoRadio] 常量 %@ 不存在", bare);
+    return NULL;
+}
+
+static void JBSRadioProbeLegacyCTServer(void) {
+    void *h = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony",
+                     RTLD_LAZY);
+    if (!h) h = dlopen("CoreTelephony", RTLD_LAZY);
+    if (!h) {
+        JBSQuickLog(@"[JiBoRadio] dlopen CoreTelephony 失败: %s", dlerror());
         return;
     }
+    JBSQuickLog(@"[JiBoRadio] CoreTelephony 句柄 = %p", h);
 
-    id client = nil;
-    @try {
-        dispatch_queue_t q = dispatch_queue_create("com.jibo.radio.probe", DISPATCH_QUEUE_SERIAL);
-        id alloc = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("alloc"));
-        SEL initQ = sel_registerName("initWithQueue:");
-        if (alloc && [cls instancesRespondToSelector:initQ]) {
-            client = ((id (*)(id, SEL, dispatch_queue_t))objc_msgSend)(alloc, initQ, q);
-        } else {
-            client = alloc;
-        }
-        JBSQuickLog(@"[JiBoRadio] CoreTelephonyClient 实例 = %@", client);
-    } @catch (id e) {
-        JBSQuickLog(@"[JiBoRadio] 实例化 CoreTelephonyClient 异常 %@", e);
-    }
+    typedef CTServerConnectionRef (*JBSCreateFn)(CFAllocatorRef, void *, void *);
+    JBSCreateFn create = (JBSCreateFn)JBSRadioSym(h, @"CTServerConnectionCreate");
+    void *setSel = JBSRadioSym(h, @"CTServerConnectionSetRATSelection");
+    void *getSel = JBSRadioSym(h, @"CTServerConnectionGetRATSelection");
+    (void)setSel; (void)getSel;
 
-    if (!client) return;
+    /* RAT 选择常量：6=LTE, 7=自动, 9=NR SA, 10=NR NSA, 11=NR(5G)。 */
+    JBSRadioReadExtern(h, @"kCTRegistrationRATSelection6");
+    JBSRadioReadExtern(h, @"kCTRegistrationRATSelection7");
+    JBSRadioReadExtern(h, @"kCTRegistrationRATSelection9");
+    JBSRadioReadExtern(h, @"kCTRegistrationRATSelection10");
+    JBSRadioReadExtern(h, @"kCTRegistrationRATSelection11");
 
-    JBSRadioDumpMethods(client, NO);
-
-    /* 当前数据线路上下文：优先 getCurrentDataSubscriptionContextSync:，
-     * 备选 getCurrentDataSubscriptionContext。只读。 */
-    id context = nil;
-    @try {
-        SEL sync = sel_registerName("getCurrentDataSubscriptionContextSync:");
-        SEL plain = sel_registerName("getCurrentDataSubscriptionContext");
-        if ([client respondsToSelector:sync]) {
-            NSError *err = nil;
-            context = ((id (*)(id, SEL, NSError **))objc_msgSend)(client, sync, &err);
-            JBSQuickLog(@"[JiBoRadio] 数据上下文(getCurrentDataSubscriptionContextSync:) = %@ err=%@",
-                        context, err);
-        } else if ([client respondsToSelector:plain]) {
-            context = ((id (*)(id, SEL))objc_msgSend)(client, plain);
-            JBSQuickLog(@"[JiBoRadio] 数据上下文(getCurrentDataSubscriptionContext) = %@", context);
-        } else {
-            JBSQuickLog(@"[JiBoRadio] client 无取数据上下文的选择器");
-        }
-    } @catch (id e) {
-        JBSQuickLog(@"[JiBoRadio] 取上下文异常 %@", e);
-    }
-
-    if (context) JBSRadioDumpMethods(context, NO);
-
-    /* 候选 RAT 偏好读取接口：只记 respondsToSelector，不拿未初始化参数去调。 */
-    NSArray<NSString *> *getters = @[
-        @"getRadioAccessTechnologyPreference:context:error:",
-        @"copyRadioAccessTechnologyPreference:context:error:",
-        @"getRATPreference:context:error:",
-        @"getRadioAccessTechnologyPreference:error:",
-        @"radioAccessTechnologyPreference",
-        @"preferredDataMode",
-        @"preferredNRMode"
-    ];
-    for (NSString *name in getters) {
-        SEL sel = NSSelectorFromString(name);
-        BOOL ok = [client respondsToSelector:sel];
-        JBSQuickLog(@"[JiBoRadio] getter respondsToSelector %@ = %d", name, ok);
-    }
-
-    /* 候选写入接口同样只记存在性，探针阶段绝不调用。 */
-    NSArray<NSString *> *setters = @[
-        @"setRadioAccessTechnologyPreference:context:error:",
-        @"setRATPreference:context:error:",
-        @"setPreferredRadioAccessTechnology:context:error:",
-        @"setPreferredDataMode:context:error:"
-    ];
-    for (NSString *name in setters) {
-        SEL sel = NSSelectorFromString(name);
-        BOOL ok = [client respondsToSelector:sel];
-        JBSQuickLog(@"[JiBoRadio] setter exists %@ = %d", name, ok);
+    if (create) {
+        CTServerConnectionRef conn = create(kCFAllocatorDefault,
+                                           (void *)JBSRadioNoopCallback, NULL);
+        JBSQuickLog(@"[JiBoRadio] CTServerConnectionCreate 返回 = %p", conn);
+    } else {
+        JBSQuickLog(@"[JiBoRadio] create 符号解析失败，无法建连接");
     }
 }
 
@@ -227,7 +190,7 @@ void JBSCellularProbeRun(void) {
     for (NSInteger i = 0; classNames[i]; i++) JBSRadioProbeClassExists(classNames[i]);
 
     JBSRadioProbeNetworkInfo();
-    JBSRadioProbeCoreTelephonyClient();
+    JBSRadioProbeLegacyCTServer();
 
     NSString *domains[] = {
         @"com.apple.carrier", @"com.apple.coretelephony",
