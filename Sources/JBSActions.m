@@ -1847,8 +1847,8 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:mute];
     }
 
-    /* 8.5 蜂窝 4G/5G 两档切换：点一下 LTE ↔ NR，走 legacy CTServerConnection C API。 */
-    {
+    /* 8.5 蜂窝 4G/5G 两档切换：点一下 LTE ↔ NR，走 CoreTelephonyClient RAT 接口。 */
+    if (JBSQuickPrefBool(@"ActionRadio", YES)) {
         JBSQuickAction *radio = [JBSQuickAction actionWithIdentifier:@"radio"
                                                               title:@"蜂窝"
                                                              symbol:@"antenna.radiowaves.left.and.right"];

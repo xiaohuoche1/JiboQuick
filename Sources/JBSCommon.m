@@ -238,6 +238,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionTorch",        @NO},
         {"ActionRecord",       @YES},
         {"ActionMute",         @YES},
+        {"ActionRadio",        @YES},
         {"ActionSettings",     @NO},
         {"HideInApps",         @"com.apple.camera"},
         {"HideOnScreenshot",   @YES},
@@ -443,7 +444,7 @@ void JBSShowUpdateNotesNow(void) {
 static NSArray<NSString *> *JBSDefaultPanelIdentOrder(void) {
     return @[@"volume", @"brightness", @"scan", @"pay", @"myqr", @"transit",
              @"clipboard", @"screenshot", @"longshot", @"torch", @"record", @"mute",
-             @"respring", @"custom1", @"custom2", @"custom3", @"custom4", @"custom5"];
+             @"radio", @"respring", @"custom1", @"custom2", @"custom3", @"custom4", @"custom5"];
 }
 
 NSArray<NSString *> *JBSPanelAllIdents(void) {
@@ -466,6 +467,7 @@ NSString *JBSPanelTitleForIdent(NSString *ident) {
               @"torch": @"手电",
               @"record": @"录屏",
               @"mute": @"静音",
+              @"radio": @"蜂窝",
               @"respring": @"注销",
               @"custom1": @"自定义 1",
               @"custom2": @"自定义 2",
