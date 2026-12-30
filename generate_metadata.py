@@ -148,6 +148,7 @@ ROOT_ITEMS = [
     b({'label': '手电筒', 'key': 'ActionTorch', 'default': False}),
     b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
+    b({'label': '蜂窝 4G/5G 切换', 'key': 'ActionRadio', 'default': True}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
     b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
     {'cell': 'PSGroupCell', 'label': '收款码图片',

@@ -12,7 +12,7 @@
  * static inline 各自内联一份，两边都能用，不产生跨 TU 符号。 */
 
 /* 出包时这一行的版本必须与 control 的 Version 一致（Tests/test_deployment.py 会查）。 */
-static inline NSString *JBSChangelogVersion(void) { return @"1.3.116"; }
+static inline NSString *JBSChangelogVersion(void) { return @"1.3.117"; }
 
 /* 每出一版在末尾追加一条，顺序即时间顺序。只写用户能感知的变化。 */
 static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
@@ -158,8 +158,8 @@ static inline NSArray<NSDictionary *> *JBSChangelogTable(void) {
         @{@"v": @"1.3.96", @"n": @[@"面板点击不再错行：改成按行框认领，点哪行就是哪行（以前按圆心远近算，点行内文字会落到下一行）",
                                   @"识别改走剪贴板通道：文件那条路在 App 沙盒里读不到，一直悄悄退回 Fast 档，所以只认英文；现在桌面把图放剪贴板、App 侧取图跑中文识别再把文字放回来",
                                   @"选区拖动重做：整框铺透明抓手，框里随便按住都能整块挪；四角各自可抓，抓角才改大小"]},
-        @{@"v": @"1.3.116", @"n": @[@"「蜂窝」动作补进设置页动作目录和排序列表：可在面板按钮顺序里拖到任意位置，也有独立开关可启停",
-                                  @"之前它只在面板里出现，设置页的排序列表里看不到、排不到它"]},
+        @{@"v": @"1.3.117", @"n": @[@"「蜂窝」动作补进设置页动作目录和排序列表：可在面板按钮顺序里拖到任意位置，也有独立开关可启停",
+                                  @"上一版它只在面板里出现，设置页的排序列表里看不到、排不到它"]},
         @{@"v": @"1.3.115", @"n": @[@"「蜂窝」切换改走 CoreTelephonyClient 的 RAT 选择接口：读取当前线路并在 4G(LTE)/5G(NR) 间切换，写结果与错误进日志",
                                   @"上一版老式 CTServerConnection 下发不生效，本版不再使用"]},
         @{@"v": @"1.3.114", @"n": @[@"新增「蜂窝」动作：点一下在 4G(LTE) 和 5G(NR) 之间来回切换，走老式 CTServerConnection 接口；切换结果写日志，失败会提示",
