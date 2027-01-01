@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 253, in <module>
+    sys.exit(verify(*sys.argv[1:]))
+             ~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/runner/work/JiboQuick/JiboQuick/Tests/verify_deb.py", line 150, in verify
+    assert (s['min'], s['max']) == (lo, hi), \
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: rowHeightSlider range (26, 60) != SpringBoard clamp (36, 60)
