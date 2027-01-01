@@ -225,6 +225,7 @@ void JBSQuickSeedDefaults(void) {
         {"RingRadius",         @86},
         {"RingItemDiameter",   @46},
         {"PanelPerPage",       @6},
+        {"PanelTwoColumn",     @NO},   /* 双排：动作一列 + 自定义 App 一列 */
         {"RevealThreshold",    @28},
         {"ActionVolume",       @YES},
         {"ActionBrightness",   @YES},

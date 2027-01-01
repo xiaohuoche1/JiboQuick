@@ -1,3 +1,4 @@
+#import "../JBSSplitPicker.h"
 #import "GraceSplit.h"
 // 0.8.43：这里要用到几个私有方法，声明一下让编译器放行（实现在系统里）。
 @interface NSObject (JBHandoffPrivate)
@@ -1452,6 +1453,16 @@ void jqsSplitButtonTapped(NSString *bundleId) {
         return;
     }
     jqsSetControlsVisible(item, NO);
+    /* 1.3.119：用户口径 ——「点了分屏先出来一个，再在屏幕上选另一个 App，不是直接选两个」。
+     * 所以这里不再自动拿当前前台 App 去拼（那是"直接选两个"），
+     * 也不再走分组卡片（那套要 SpringBoard 图标点击钩子，季伯快捷里没装，卡片出来没人接）。
+     * 统一：当前小窗留在原位当上半，弹出我们自己的 App 网格，选了才拼。 */
+    BOOL shown = JBSSplitPickerShow(bundleId);
+    jqsLog(@"分屏：%@ 弹选 App 面板 %@", bundleId, shown ? @"成功" : @"失败");
+    if (shown) {
+        return;
+    }
+    /* 没有可用 scene 才退到老路径，保证这颗键不会变成死键 */
     if (jqsSplitCardBundleId) {
         jqsLog(@"分屏：%@ 已经在分组卡片状态，走卡片", bundleId);
         jqsShowSplitCard(bundleId, NO);

@@ -114,6 +114,13 @@ ROOT_ITEMS = [
      'key': 'PanelPerPage', 'min': 4, 'max': 20, 'default': 6, 'step': 1,
      'defaults': DOMAIN},
 
+    {'cell': 'PSGroupCell', 'label': '面板双排',
+     'footerText': '打开后：左边一列是动作，右边一列是你自定义的 App（拖进面板的那几个），'
+                   '两列并排显示，翻页只翻左边动作那一列、右边 App 一直留在面板上。'
+                   '关掉就还是老样子——所有行竖着排一列，按上面「每页显示行数」翻页。'
+                   'App 槽位没设（或一个都没打开）时不会双排，免得空半边。'},
+    b({'label': '双排：动作一列、App 另一列', 'key': 'PanelTwoColumn', 'default': False}),
+
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
                    '最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，'

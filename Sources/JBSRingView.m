@@ -658,7 +658,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
 #pragma mark - 环本体
 
 @interface JBSRingView () <UIGestureRecognizerDelegate> {
-    JBSRingPoint _centers[24];   /* 每页行数上限 20，留点余量；原来是 12，设到 13 行就写越界直接注销 */
+    JBSRingPoint _centers[32];   /* 单列每页上限 20、双排列数 + App 槽最多 25，留点余量；
+                                  * 原来是 12，设到 13 行就写越界直接注销 */
     NSInteger _count;
 }
 @property(nonatomic) BOOL edgeRight;
@@ -669,6 +670,12 @@ static void JBSBuildPlateTexture(UIView *plate) {
 /* 分页：全部动作留在 allActions 里，itemViews 只装当前页的行。
  * 一行行往下排，超过 PanelPerPage（默认 6）就翻页，面板顶部有翻页条。 */
 @property(nonatomic, strong) NSArray<JBSQuickAction *> *allActions;
+/* 双排（PanelTwoColumn）：左一列动作、右一列自定义 App 槽位，两列一起翻页；
+ * 关掉时保持旧行为 —— 全部动作排一列、按 PanelPerPage 翻页。 */
+@property(nonatomic) BOOL twoColumn;
+@property(nonatomic, strong) NSArray<JBSQuickAction *> *actionColumn;
+@property(nonatomic, strong) NSArray<JBSQuickAction *> *appColumn;
+@property(nonatomic) NSInteger leftCount;   /* 当前页左列（动作列）行数 */
 @property(nonatomic) NSInteger pageSize;
 @property(nonatomic) NSInteger page;
 @property(nonatomic) NSInteger pageCount;
@@ -815,8 +822,39 @@ static void JBSBuildPlateTexture(UIView *plate) {
             wantRows = fitRows;
         }
         self.pageSize = wantRows;
-        NSInteger total = (NSInteger)usable.count;
+        /* 双排：动作一列、自定义 App 槽位一列。两列都摆得下才双排；
+         * 没有动作或没有 App 槽位时退回单列（摆个空半边没意义）。 */
+        self.twoColumn = JBSPrefBool(@"PanelTwoColumn", NO);
+        if (self.twoColumn) {
+            NSMutableArray<JBSQuickAction *> *acts = [NSMutableArray array];
+            NSMutableArray<JBSQuickAction *> *apps = [NSMutableArray array];
+            for (JBSQuickAction *a in usable) {
+                if ([a.identifier hasPrefix:@"custom"] || a.floatBundleId.length > 0) {
+                    [apps addObject:a];
+                } else {
+                    [acts addObject:a];
+                }
+            }
+            if (acts.count == 0 || apps.count == 0) {
+                self.twoColumn = NO;
+            } else {
+                self.actionColumn = acts;
+                self.appColumn = apps;
+            }
+        }
+        if (!self.twoColumn) {
+            self.actionColumn = usable;
+            self.appColumn = @[];
+        }
+        /* 双排时翻页只看动作列：App 槽位每页都摆出来（最多 PanelPerPage 个，
+         * 槽位本身就只有 5 个，翻页时右边不跟着消失，看着才像"另一排"）。 */
+        NSInteger total = self.twoColumn ? (NSInteger)self.actionColumn.count
+                                         : (NSInteger)usable.count;
         self.pageCount = (NSInteger)((total + self.pageSize - 1) / MAX(self.pageSize, (NSInteger)1));
+        JBSQuickLog(@"面板：%@ 每页 %ld 行（动作 %lu / App 槽 %lu）",
+                    self.twoColumn ? @"双排" : @"单列", (long)self.pageSize,
+                    (unsigned long)self.actionColumn.count,
+                    (unsigned long)self.appColumn.count);
         if (self.pageCount < 1) self.pageCount = 1;
         self.page = 0;
         [self installPageRows];
@@ -885,14 +923,29 @@ static void JBSBuildPlateTexture(UIView *plate) {
     if (d > 60.0) d = 60.0;
 
     NSInteger start = self.page * self.pageSize;
-    NSInteger end = MIN(start + self.pageSize, (NSInteger)self.allActions.count);
+    /* 单列：从 allActions 里切一页；双排：左列切一页动作，右列 App 槽位固定全摆 */
+    NSArray<JBSQuickAction *> *leftSource = self.twoColumn ? self.actionColumn : self.allActions;
+    NSInteger end = MIN(start + self.pageSize, (NSInteger)leftSource.count);
     NSMutableArray<JBSRingItemView *> *views = [NSMutableArray array];
     for (NSInteger i = start; i < end; i++) {
-        JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:self.allActions[(NSUInteger)i]
+        JBSRingItemView *iv = [[JBSRingItemView alloc] initWithAction:leftSource[(NSUInteger)i]
                                                              diameter:d];
         iv.alpha = self.didReveal ? 1.0 : 0.0;
         [_panel addSubview:iv];
         [views addObject:iv];
+    }
+    self.leftCount = (NSInteger)views.count;
+    /* 双排的右列：App 槽位，最多再摆半屏这么多行，超出的部分不显示（槽位本身有限）。
+     * 一页的落点缓存 _centers[24] 两列一起用，所以这里也按上限夹一次。 */
+    if (self.twoColumn) {
+        NSInteger room = MIN((NSInteger)self.appColumn.count, (NSInteger)32 - (NSInteger)views.count);
+        for (NSInteger i = 0; i < room; i++) {
+            JBSRingItemView *iv = [[JBSRingItemView alloc]
+                initWithAction:self.appColumn[(NSUInteger)i] diameter:d];
+            iv.alpha = self.didReveal ? 1.0 : 0.0;
+            [_panel addSubview:iv];
+            [views addObject:iv];
+        }
     }
     self.itemViews = views;
     _count = (NSInteger)views.count;
@@ -907,7 +960,8 @@ static void JBSBuildPlateTexture(UIView *plate) {
  * 只有一页时整个不建，面板顶部不留空白。 */
 - (void)buildPager {
     if (self.pageCount <= 1 || _pager) return;
-    CGFloat rowW = 164.0;
+    /* 双排时翻页条横跨两列（和面板同宽），单列时就是一行宽 */
+    CGFloat rowW = self.twoColumn ? 164.0 * 2.0 + 10.0 : 164.0;
     _pager = [[UIView alloc] initWithFrame:CGRectMake(8.0, 4.0, rowW, 22.0)];
     _pager.userInteractionEnabled = YES;
     [_panel addSubview:_pager];
@@ -1166,10 +1220,18 @@ static void JBSBuildPlateTexture(UIView *plate) {
     CGFloat padY = 8.0;
     CGFloat gap = 7.0;   /* B 款：行胶囊之间留缝，分界更清楚 */
 
+    /* 双排时两列并排：左动作、右 App，列间留 10pt，面板宽度跟着变 */
+    CGFloat colGap = self.twoColumn ? 10.0 : 0.0;
+    NSInteger leftN = self.twoColumn ? MIN(self.leftCount, _count) : _count;
+    NSInteger rightN = _count - leftN;
+    NSInteger rows = MAX(leftN, rightN);
+    if (rows < 1) rows = 1;
+
     /* 有翻页条时顶部多留 30pt（条 22 + 间隙 8），一页时不多占地方 */
     CGFloat topPad = (_pageCount > 1) ? 30.0 : padY;
-    CGFloat panelH = topPad + padY + rowH * _count + gap * (_count - 1);
+    CGFloat panelH = topPad + padY + rowH * rows + gap * (rows - 1);
     CGFloat panelW = rowW + 16.0;                 /* 左右各 8pt 内边距 */
+    if (self.twoColumn) panelW = rowW * 2.0 + colGap + 16.0;
     /* 居中模式：面板水平居中，给横屏和 iPad 用；贴边仍是默认。
      * 居中时不再按边距塞，屏幕上左右留白一样多。 */
     CGFloat x = self.edgeRight ? (self.bounds.size.width - panelW - 5.0) : 5.0;
@@ -1195,11 +1257,16 @@ static void JBSBuildPlateTexture(UIView *plate) {
     self.panel.layer.shadowPath =
         [UIBezierPath bezierPathWithRoundedRect:self.panel.bounds cornerRadius:22].CGPath;
     for (CALayer *l in sheen.layer.sublayers) l.frame = sheen.bounds;
-    _pager.frame = CGRectMake(8.0, 6.0, rowW, 22.0);
-    NSInteger n = MIN(_count, (NSInteger)24);
+    _pager.frame = CGRectMake(8.0, 6.0, self.twoColumn ? panelW - 16.0 : rowW, 22.0);
+    NSInteger n = MIN(_count, (NSInteger)32);
     for (NSInteger i = 0; i < n; i++) {
         JBSRingItemView *iv = self.itemViews[(NSUInteger)i];
-        iv.frame = CGRectMake(8.0, topPad + i * (rowH + gap), rowW, rowH);
+        /* 双排：i < leftN 落在左列第 i 行，其余落在右列第 (i-leftN) 行。
+         * 两列都从顶部对齐，行数不等时短的那列下面空着。 */
+        NSInteger col = (i < leftN) ? 0 : 1;
+        NSInteger row = (i < leftN) ? i : (i - leftN);
+        CGFloat colX = 8.0 + col * (rowW + colGap);
+        iv.frame = CGRectMake(colX, topPad + row * (rowH + gap), rowW, rowH);
         CGRect inSelf = [iv convertRect:iv.bounds toView:self];
         _centers[i] = (JBSRingPoint){CGRectGetMidX(inSelf), CGRectGetMidY(inSelf)};
     }

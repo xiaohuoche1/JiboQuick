@@ -19,6 +19,14 @@ BOOL JBSSplitHasFloat(NSString *bundleId);
 /* 关掉这个 bundle 的小窗（没有就返回 NO） */
 BOOL JBSSplitCloseFloat(NSString *bundleId);
 
+/* 分屏另一半的候选列表：桌面上的 App（[{bid,name}]，已按名字排好序）。
+ * exclude 那个 bundle 不会出现（它就是已经在手里的这一个）。 */
+NSArray<NSDictionary *> *JBSSplitAppChoices(NSString *_Nullable excludeBundleId);
+
+/* 把两个 App 拼成上下分屏：floatBundle 是当前小窗（半个屏），partnerBundle 由选择器挑。
+ * floatOnTop=YES 表示当前小窗在上半。返回 NO 表示没发出去（引擎不在或小窗已关）。 */
+BOOL JBSSplitPairWith(NSString *floatBundle, NSString *partnerBundle, BOOL floatOnTop);
+
 NS_ASSUME_NONNULL_END
 
 #endif

@@ -193,3 +193,111 @@ BOOL JBSSplitCloseFloat(NSString *bundleId) {
     jqsCloseBundle(bundleId);
     return YES;
 }
+
+/* ---------------------------------------------------------------------------
+ * 四、分屏另一半：候选 App 列表 + 配对
+ * 内建引擎原来的「分屏」靠季伯分屏那套图标点击钩子（在桌面上点另一个 App 接住），
+ * 那套钩子没搬到季伯快捷里，所以卡片出来也没人接。这里改成自己给列表、自己配对。
+ * ------------------------------------------------------------------------- */
+
+static NSArray<NSDictionary *> *JBSSplitChoicesCache;
+static NSTimeInterval JBSSplitChoicesCacheAt;
+
+/* 桌面上的 App（按可见性过滤，和引擎里「替换 App」那份列表同一套取法） */
+NSArray<NSDictionary *> *JBSSplitAppChoices(NSString *excludeBundleId) {
+    if (JBSSplitChoicesCache && CACurrentMediaTime() - JBSSplitChoicesCacheAt < 30.0) {
+        NSMutableArray *out = [NSMutableArray array];
+        for (NSDictionary *entry in JBSSplitChoicesCache) {
+            if (excludeBundleId.length && [entry[@"bid"] isEqualToString:excludeBundleId]) continue;
+            [out addObject:entry];
+        }
+        return out;
+    }
+    NSMutableArray *apps = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    @try {
+        Class controllerClass = NSClassFromString(jqsSBIconControllerClassName());
+        id controller = nil;
+        if ([controllerClass respondsToSelector:@selector(sharedInstance)]) {
+            controller = ((id (*)(id, SEL))objc_msgSend)(controllerClass, @selector(sharedInstance));
+        }
+        id model = jqsValueForKeySafe(controller, @"model");
+        if (model == nil) {
+            model = jqsValueForKeySafe(jqsValueForKeySafe(controller, @"iconManager"), @"iconModel");
+        }
+        id leafIcons = jqsValueForKeySafe(model, @"leafIcons");
+        SEL visibleSelector = NSSelectorFromString(jqsIsIconVisibleSelectorName());
+        for (id icon in leafIcons) {
+            id bundleId = jqsValueForKeySafe(icon, @"applicationBundleID");
+            if (![bundleId isKindOfClass:NSString.class] || [bundleId length] == 0) continue;
+            if ([seen containsObject:bundleId]) continue;
+            if ([model respondsToSelector:visibleSelector] &&
+                !((BOOL (*)(id, SEL, id))objc_msgSend)(model, visibleSelector, icon)) {
+                continue;
+            }
+            NSString *name = jqsValueForKeySafe(icon, @"displayName");
+            if (![name isKindOfClass:NSString.class] || name.length == 0) name = bundleId;
+            [seen addObject:bundleId];
+            [apps addObject:@{@"bid": bundleId, @"name": name}];
+        }
+    } @catch (NSException *exception) {
+        JBSQuickLog(@"分屏：枚举桌面 App 出错 %@", exception.reason);
+    }
+    [apps sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [a[@"name"] localizedStandardCompare:b[@"name"]];
+    }];
+    JBSSplitChoicesCache = apps;
+    JBSSplitChoicesCacheAt = CACurrentMediaTime();
+    JBSQuickLog(@"分屏：候选 App 列表 %lu 个", (unsigned long)apps.count);
+
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *entry in apps) {
+        if (excludeBundleId.length && [entry[@"bid"] isEqualToString:excludeBundleId]) continue;
+        [out addObject:entry];
+    }
+    return out;
+}
+
+BOOL JBSSplitPairWith(NSString *floatBundle, NSString *partnerBundle, BOOL floatOnTop) {
+    if (!floatBundle.length || !partnerBundle.length) return NO;
+    if ([floatBundle isEqualToString:partnerBundle]) return NO;
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            JBSSplitPairWith(floatBundle, partnerBundle, floatOnTop);
+        });
+        return YES;
+    }
+    JBSExtOpenFn ext = JBSExtOpen();
+    if (ext) {
+        /* 装了季伯分屏时，小窗和它的 item 表都在它那边，我们不能拿内建引擎去拼 */
+        JBSQuickLog(@"分屏：装了季伯分屏，这次配对不接管（请用分屏自己的分屏）");
+        return NO;
+    }
+    JBSPrepareEngine();
+    _JQS573996df *item = jqsItemsByBundle[floatBundle];
+    if (!item || !item.window) {
+        JBSQuickLog(@"分屏：%@ 没有小窗，先开小窗再配对", floatBundle);
+        return NO;
+    }
+    /* 之前那种"分组卡片"状态会把这个小窗收起来，配对前先收掉卡片，让小窗回到屏幕上 */
+    if (jqsSplitCardBundleId) {
+        JBSQuickLog(@"分屏：先收掉分组卡片 %@", jqsSplitCardBundleId);
+        jqsSplitCardClose();
+        jqsSplitCardBundleId = nil;
+        item.window.hidden = NO;
+        item.window.alpha = 1.0;
+    }
+    /* 已经有一组在拼：先拆，保持"点一次重拼"的直觉 */
+    if (jqsSplitTopBundleId) {
+        JBSQuickLog(@"分屏：先拆掉现有组合 %@+%@", jqsSplitTopBundleId, jqsSplitBottomBundleId ?: @"-");
+        jqsTeardownSplitKeeping([NSSet setWithObjects:floatBundle, partnerBundle, nil]);
+    }
+    JBSQuickLog(@"分屏：手动配对 %@（%@） + %@ 在上=%d",
+                floatBundle, jqsAppDisplayName(floatBundle) ?: @"-", partnerBundle,
+                floatOnTop ? 1 : 0);
+    jqsSwitchSplitTo(floatBundle, partnerBundle, floatOnTop, ^{
+        JBSQuickLog(@"分屏：配对流程结束 top=%@ bottom=%@",
+                    jqsSplitTopBundleId ?: @"无", jqsSplitBottomBundleId ?: @"无");
+    });
+    return YES;
+}
