@@ -1,0 +1,44 @@
+[0;36m==> [1;39mCleaning…[m
+[0;36m==> [1;36mNotice:[m Build may be slow as Theos isn’t using all available CPU cores on this computer. Consider upgrading GNU Make: https://theos.dev/docs/parallel-building
+[1;31m> [1;3;39mMaking all for tweak JiboQuick…[m
+[0;32m==> [1;39mCompiling Sources/JBSEntry.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSQuickController.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSRingView.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSActions.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSCommon.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSClipStore.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSClipPanel.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSRegionShot.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSLongShotV2.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSFrame.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSTrack.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLStitch.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSFlow.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSQueue.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSPng.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSCapture.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/ls/JLSStitchCore.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSLicense.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBScreenRecorder.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBAngel.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSNotice.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSNotifyWatch.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBSSplitBridge.m (arm64)…[m
+[1mSources/JBSSplitBridge.m:231:44: [0m[0;1;35mwarning: [0m[1mcall to undeclared library function 'objc_msgSend' with type 'id (id, SEL, ...)'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration][0m
+  231 |             controller = ((id (*)(id, SEL))objc_msgSend)(controllerClass, @selector(sharedInstance));[0m
+      | [0;1;32m                                           ^
+[0m[1mSources/JBSSplitBridge.m:231:44: [0m[0;1;36mnote: [0minclude the header <objc/message.h> or explicitly provide a declaration for 'objc_msgSend'[0m
+[1mSources/JBSSplitBridge.m:244:19: [0m[0;1;31merror: [0m[1mcast from 'id (*)(id, SEL, ...)' to 'BOOL (*)(__strong id, SEL, __strong id)' (aka '_Bool (*)(__strong id, SEL *, __strong id)') converts to incompatible function type [-Werror,-Wcast-function-type-mismatch][0m
+  244 |                 !((BOOL (*)(id, SEL, id))objc_msgSend)(model, visibleSelector, icon)) {[0m
+      | [0;1;32m                  ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1mSources/JBSSplitBridge.m:337:25: [0m[0;1;31merror: [0m[1mcast from 'id (*)(id, SEL, ...)' to 'int (*)(__strong id, SEL)' converts to incompatible function type [-Werror,-Wcast-function-type-mismatch][0m
+  337 |                 return ((int (*)(id, SEL))objc_msgSend)(ps, @selector(pid));[0m
+      | [0;1;32m                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m[1mSources/JBSSplitBridge.m:366:32: [0m[0;1;31merror: [0m[1mcast from 'id (*)(id, SEL, ...)' to 'int (*)(__strong id, SEL)' converts to incompatible function type [-Werror,-Wcast-function-type-mismatch][0m
+  366 |                 if (ps) pid = ((int (*)(id, SEL))objc_msgSend)(ps, @selector(pid));[0m
+      | [0;1;32m                               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[0m1 warning and 3 errors generated.
+make[3]: *** [/Users/runner/work/JiboQuick/JiboQuick/.theos/obj/arm64/Sources/JBSSplitBridge.m.ebfbacdd.o] Error 1
+make[2]: *** [/Users/runner/work/JiboQuick/JiboQuick/.theos/obj/arm64/JiboQuick.dylib] Error 2
+make[1]: *** [internal-library-all_] Error 2
+make: *** [JiboQuick.all.tweak.variables] Error 2
