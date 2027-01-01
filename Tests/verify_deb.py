@@ -142,8 +142,16 @@ def verify(deb_path, scheme):
                 assert s['min'] <= s['default'] <= s['max'], \
                     f'slider {s["key"]} default outside range'
         by_action = {i.get('action'): i for i in sliders}
+        # 行高的夹取范围直接从 SpringBoard 侧源码里抠出来，别再在测试里写死一份
+        # （1.3.121 把行高下限从 36 放到 26，写死就会跟代码对不上）。
+        ring_src = (Path(__file__).resolve().parent.parent / 'Sources' /
+                    'JBSRingView.m').read_text()
+        m_lo = re.search(r'if \(diameter < ([0-9.]+)\) diameter = ', ring_src)
+        m_hi = re.search(r'if \(diameter > ([0-9.]+)\) diameter = ', ring_src)
+        row_lo = float(m_lo.group(1)) if m_lo else 26.0
+        row_hi = float(m_hi.group(1)) if m_hi else 60.0
         for act, key, lo, hi in [('handleLengthSlider', 'HandleLength', 24, 220),
-                                 ('rowHeightSlider', 'RingItemDiameter', 36, 60)]:
+                                 ('rowHeightSlider', 'RingItemDiameter', row_lo, row_hi)]:
             s = by_action.get(act)
             assert s, f'Root.plist missing slider {act}'
             assert s['key'] == key, f'{act} binds {s["key"]}, expected {key}'
