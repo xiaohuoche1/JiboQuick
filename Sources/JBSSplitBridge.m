@@ -3,6 +3,11 @@
 #import "split/GraceSplit.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
+#import <signal.h>
+#import <unistd.h>
+
+/* 插件自己的提示条 / 通知（JBSRegionShot.m 里实现，同一条 dylib 内互相可见） */
+extern void JBSToastShow(NSString *text);
 
 /* ---------------------------------------------------------------------------
  * 一、外部分屏（可选）
@@ -63,6 +68,8 @@ static JBSExtCloseFn JBSExtClose(void) {
  * 一个 sceneView 呈现，只对自己这层窗口缩放），类名/符号都加了 jqs 前缀。
  * ------------------------------------------------------------------------- */
 static BOOL JBSEngineReady;
+/* 「结束进程」要杀的目标：我们开过小窗的 App 都记在这里（窗口关了也记得，进程可能还活着） */
+static NSMutableSet<NSString *> *JBSOpenedBundles;
 static void JBSPrepareEngine(void) {
     if (JBSEngineReady) return;
     JBSEngineReady = YES;
@@ -165,6 +172,8 @@ BOOL JBSSplitOpenFloat(NSString *bundleId, NSString *title) {
              * 吃掉点击，用户只会看到点不动的框。失败由调用方回退全屏，行为可感知。 */
         } else {
             JBSQuickLog(@"分屏：小窗已打开 %@", bundleId);
+            if (!JBSOpenedBundles) JBSOpenedBundles = [NSMutableSet set];
+            [JBSOpenedBundles addObject:bundleId];
             JBSHapticNotify(YES);
             /* 等它落位动画走完再记一次，记到的才是用户眼前这个点 */
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
@@ -298,6 +307,165 @@ BOOL JBSSplitPairWith(NSString *floatBundle, NSString *partnerBundle, BOOL float
     jqsSwitchSplitTo(floatBundle, partnerBundle, floatOnTop, ^{
         JBSQuickLog(@"分屏：配对流程结束 top=%@ bottom=%@",
                     jqsSplitTopBundleId ?: @"无", jqsSplitBottomBundleId ?: @"无");
+    });
+    return YES;
+}
+
+/* ---------------------------------------------------------------------------
+ * 五、「结束进程」——和季伯分屏面板里那颗「结束」同一套：
+ *   1) 先把我们开过的 App 的窗口全收掉（窗口挂在已死的场景上会黑屏/卡桌面）；
+ *   2) 再按 bundleId 找 pid，SIGKILL，0.35 秒复查一次还活着就再来一遍，最多 4 轮。
+ * pid 先走 applicationWithBundleIdentifier: 直查（后台在跑的应用也在里面），
+ * 查不到再退到 allApplications 全表，最后退引擎记的触摸 pid。
+ * ------------------------------------------------------------------------- */
+
+void JBSEndProcess(NSString *bid, NSInteger attempt, void (^done)(BOOL killed));
+
+static int JBSPidForBundleFast(NSString *bid) {
+    if (!bid.length) return 0;
+    @try {
+        Class c = NSClassFromString(@"SBApplicationController");
+        if (!c) return 0;
+        id ctrl = ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInstance));
+        if (![ctrl respondsToSelector:@selector(applicationWithBundleIdentifier:)]) return 0;
+        id app = ((id (*)(id, SEL, id))objc_msgSend)(
+            ctrl, @selector(applicationWithBundleIdentifier:), bid);
+        if (!app) return 0;
+        if ([app respondsToSelector:@selector(processState)]) {
+            id ps = ((id (*)(id, SEL))objc_msgSend)(app, @selector(processState));
+            if (ps && [ps respondsToSelector:@selector(pid)]) {
+                return ((int (*)(id, SEL))objc_msgSend)(ps, @selector(pid));
+            }
+        }
+        return 1;   /* 对象在就当成进程在 */
+    } @catch (NSException *exception) {
+    }
+    return 0;
+}
+
+static int JBSPidForBundleSlow(NSString *bid) {
+    int pid = 0;
+    @try {
+        Class c = NSClassFromString(@"SBApplicationController");
+        id ctrl = nil;
+        if ([c respondsToSelector:@selector(sharedInstance)]) {
+            ctrl = ((id (*)(id, SEL))objc_msgSend)(c, @selector(sharedInstance));
+        }
+        NSArray *all = nil;
+        if ([ctrl respondsToSelector:@selector(allApplications)]) {
+            all = ((id (*)(id, SEL))objc_msgSend)(ctrl, @selector(allApplications));
+        }
+        for (id app in all) {
+            NSString *b = nil;
+            if ([app respondsToSelector:@selector(bundleIdentifier)]) {
+                b = ((id (*)(id, SEL))objc_msgSend)(app, @selector(bundleIdentifier));
+            }
+            if (![b isEqualToString:bid]) continue;
+            if ([app respondsToSelector:@selector(processState)]) {
+                id ps = ((id (*)(id, SEL))objc_msgSend)(app, @selector(processState));
+                if (ps) pid = ((int (*)(id, SEL))objc_msgSend)(ps, @selector(pid));
+            }
+            break;
+        }
+    } @catch (NSException *exception) {
+        JBSQuickLog(@"结束进程：取 pid 异常 %@", exception.reason);
+    }
+    if (pid <= 0) pid = jqsTouchPidForBundle(bid);
+    return pid;
+}
+
+void JBSEndProcess(NSString *bid, NSInteger attempt, void (^done)(BOOL killed)) {
+    if (!bid.length) {
+        if (done) done(NO);
+        return;
+    }
+    int pid = JBSPidForBundleFast(bid);
+    if (pid <= 1) pid = JBSPidForBundleSlow(bid);
+    if (pid <= 1) {
+        JBSQuickLog(@"结束进程：%@ 没找到在跑的进程（第%ld轮）", bid, (long)attempt);
+        if (attempt >= 4) {
+            if (done) done(YES);   /* 本来就没在跑，也算结束 */
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            JBSEndProcess(bid, attempt + 1, done);
+        });
+        return;
+    }
+    if (pid == getpid()) {
+        JBSQuickLog(@"结束进程：%@ 指向自己，跳过", bid);
+        if (done) done(NO);
+        return;
+    }
+    kill(pid, SIGKILL);
+    JBSQuickLog(@"结束进程：%@ pid=%d（第%ld轮）", bid, pid, (long)attempt);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        int still = JBSPidForBundleSlow(bid);
+        if (still > 1) {
+            JBSQuickLog(@"结束进程：%@ 还在跑 pid=%d，再杀", bid, still);
+            if (attempt >= 4) {
+                if (done) done(NO);
+                return;
+            }
+            JBSEndProcess(bid, attempt + 1, done);
+            return;
+        }
+        if (done) done(YES);
+    });
+}
+
+BOOL JBSEndOpenedApps(void) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ JBSEndOpenedApps(); });
+        return YES;
+    }
+    if (JBSExtOpen()) {
+        JBSQuickLog(@"结束进程：装了季伯分屏，改用分屏面板自己的「结束」");
+        JBSToastShow(@"装了季伯分屏，请用分屏面板的「结束」");
+        return NO;
+    }
+    JBSPrepareEngine();
+
+    NSMutableArray<NSString *> *targets = [NSMutableArray array];
+    void (^add)(NSString *) = ^(NSString *bid) {
+        if (bid.length && ![targets containsObject:bid]) [targets addObject:bid];
+    };
+    for (NSString *bid in [jqsItemsByBundle.allKeys copy]) {
+        _JQS573996df *item = jqsItemsByBundle[bid];
+        if (item && item.window) add(item.bundleId.length ? item.bundleId : bid);
+    }
+    for (NSString *bid in [JBSOpenedBundles copy]) add(bid);
+    add(jqsSplitTopBundleId);
+    add(jqsSplitBottomBundleId);
+
+    JBSQuickLog(@"结束进程：共 %lu 个目标 = %@", (unsigned long)targets.count, targets);
+    if (targets.count == 0) {
+        JBSToastShow(@"当前没有开着的应用，无需结束");
+        return NO;
+    }
+    /* 先把窗口全收掉，再杀进程；否则窗口挂在已死的场景上会黑屏/卡桌面 */
+    if (jqsSplitTopBundleId) {
+        JBSQuickLog(@"结束进程：先拆分屏组合");
+        jqsTeardownSplitKeeping([NSSet set]);
+    }
+    for (NSString *bid in targets) {
+        if (jqsItemsByBundle[bid]) jqsCloseBundle(bid);
+    }
+    [JBSOpenedBundles removeAllObjects];
+    __block NSUInteger failed = 0;
+    NSUInteger total = targets.count;
+    for (NSString *bid in targets) {
+        JBSEndProcess(bid, 1, ^(BOOL ok) {
+            if (!ok) failed++;
+        });
+    }
+    JBSToastShow([NSString stringWithFormat:@"已结束 %lu 个应用", (unsigned long)total]);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        JBSQuickLog(@"结束进程：共 %lu 个，失败 %lu 个", (unsigned long)total,
+                    (unsigned long)failed);
     });
     return YES;
 }

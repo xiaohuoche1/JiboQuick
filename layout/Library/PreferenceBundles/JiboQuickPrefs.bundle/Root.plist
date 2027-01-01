@@ -588,6 +588,22 @@
 		</dict>
 		<dict>
 			<key>label</key>
+			<string>结束进程（收掉小窗并杀掉这些 App）</string>
+			<key>key</key>
+			<string>ActionEndApps</string>
+			<key>default</key>
+			<true/>
+			<key>hint</key>
+			<string>点一下就把季伯快捷开过的 App（悬浮小窗、上下分屏、全屏打开的都算）窗口先收掉，再把它们的进程结束掉，和季伯分屏面板里那颗「结束」是同一套逻辑。不用一个个去后台划掉，也不会留下还在跑、还在耗电的 App。</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.quick</string>
+			<key>PostNotification</key>
+			<string>com.jiboteng.quick/preferences</string>
+		</dict>
+		<dict>
+			<key>label</key>
 			<string>设置</string>
 			<key>key</key>
 			<string>ActionSettings</string>

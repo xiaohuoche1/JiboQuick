@@ -757,6 +757,8 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
         @{@"id": @"mute", @"name": @"静音", @"key": @"ActionMute", @"sym": @"bell.slash.fill"},
         @{@"id": @"radio", @"name": @"蜂窝", @"key": @"ActionRadio",
           @"sym": @"antenna.radiowaves.left.and.right"},
+        @{@"id": @"endapps", @"name": @"结束进程", @"key": @"ActionEndApps",
+          @"sym": @"xmark.octagon.fill"},
         @{@"id": @"respring", @"name": @"注销", @"key": @"ActionRespring",
           @"sym": @"arrow.triangle.2.circlepath"},
         @{@"id": @"custom1", @"name": @"自定义一", @"key": @"ActionCustom1", @"sym": @"star.circle.fill"},
@@ -1392,6 +1394,7 @@ static NSString *JBSSymbolForAction(NSString *action, NSString *key) {
         @"ActionLock": @"lock.fill",
         @"ActionMute": @"bell.slash.fill",
         @"ActionRadio": @"antenna.radiowaves.left.and.right",
+        @"ActionEndApps": @"xmark.octagon.fill",
         @"ActionSettings": @"gearshape.fill",
     };
     NSString *s = key.length ? mk[key] : nil;
@@ -1455,7 +1458,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.119";
+    if (!ver.length) ver = @"1.3.120";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";

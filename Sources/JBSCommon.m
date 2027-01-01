@@ -240,6 +240,7 @@ void JBSQuickSeedDefaults(void) {
         {"ActionRecord",       @YES},
         {"ActionMute",         @YES},
         {"ActionRadio",        @YES},
+        {"ActionEndApps",      @YES},   /* 结束我们开过的 App 进程（同季伯分屏的「结束」） */
         {"ActionSettings",     @NO},
         {"HideInApps",         @"com.apple.camera"},
         {"HideOnScreenshot",   @YES},

@@ -2,6 +2,7 @@
 #import "JBSActions.h"
 #import "JBScreenRecorder.h"
 #import "JBAngel.h"
+#import "JBSSplitBridge.h"
 
 void JBSToastShow(NSString *text);
 #import "JBSQuickController.h"
@@ -1862,6 +1863,17 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
             }
         };
         [out addObject:radio];
+    }
+
+    /* 8.7 结束进程 —— 和季伯分屏面板那颗「结束」同一套：
+     * 先把我们开过的 App（小窗 / 上下分屏 / 全屏）窗口收掉，再 SIGKILL 进程。 */
+    if (JBSQuickPrefBool(@"ActionEndApps", YES)) {
+        JBSQuickAction *end = [JBSQuickAction actionWithIdentifier:@"endapps"
+                                                             title:@"结束进程"
+                                                            symbol:@"xmark.octagon.fill"];
+        end.fallback = @"结";
+        end.handler = ^{ JBSEndOpenedApps(); };
+        [out addObject:end];
     }
 
     /* 9. 设置 —— 兜底项。 */

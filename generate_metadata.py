@@ -156,6 +156,10 @@ ROOT_ITEMS = [
     b({'label': '录屏', 'key': 'ActionRecord', 'default': True}),
     b({'label': '静音 / 响铃切换', 'key': 'ActionMute', 'default': True}),
     b({'label': '蜂窝 4G/5G 切换', 'key': 'ActionRadio', 'default': True}),
+    b({'label': '结束进程（收掉小窗并杀掉这些 App）', 'key': 'ActionEndApps', 'default': True,
+       'hint': '点一下就把季伯快捷开过的 App（悬浮小窗、上下分屏、全屏打开的都算）窗口先收掉，'
+               '再把它们的进程结束掉，和季伯分屏面板里那颗「结束」是同一套逻辑。'
+               '不用一个个去后台划掉，也不会留下还在跑、还在耗电的 App。'}),
     b({'label': '设置', 'key': 'ActionSettings', 'default': False}),
     b({'label': '注销（重载插件，不重启桌面）', 'key': 'ActionRespring', 'default': False}),
     {'cell': 'PSGroupCell', 'label': '收款码图片',

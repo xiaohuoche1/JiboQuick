@@ -27,6 +27,10 @@ NSArray<NSDictionary *> *JBSSplitAppChoices(NSString *_Nullable excludeBundleId)
  * floatOnTop=YES 表示当前小窗在上半。返回 NO 表示没发出去（引擎不在或小窗已关）。 */
 BOOL JBSSplitPairWith(NSString *floatBundle, NSString *partnerBundle, BOOL floatOnTop);
 
+/* 「结束进程」：把我们开过的 App（小窗 / 上下分屏 / 全屏）窗口先收掉，再逐个 SIGKILL，
+ * 和季伯分屏面板里那颗「结束」是同一套做法。返回 NO 表示没有可结束的目标。 */
+BOOL JBSEndOpenedApps(void);
+
 NS_ASSUME_NONNULL_END
 
 #endif
