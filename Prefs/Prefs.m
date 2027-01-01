@@ -223,6 +223,9 @@ static NSBundle *panel;   /* panelBundle() 的缓存，避免每次都走 dladdr
 - (void)checkMyQRImage:(id)sender;
 - (void)pasteMyQRImage:(id)sender;
 - (BOOL)presentLegacyImagePicker;
+/* 1.3.121：槽位网格（一排两个）的点击、以及动作/App 两套排序 */
+- (void)jbsGridTileTapped:(UIControl *)tile;
+- (void)jbsImpl_editSlotOrder:(id)sender;
 @end
 
 static NSArray *gJBSSpecifiers;
@@ -761,19 +764,29 @@ static NSArray<NSDictionary *> *JBSActionCatalog(void) {
           @"sym": @"xmark.octagon.fill"},
         @{@"id": @"respring", @"name": @"注销", @"key": @"ActionRespring",
           @"sym": @"arrow.triangle.2.circlepath"},
-        @{@"id": @"custom1", @"name": @"自定义一", @"key": @"ActionCustom1", @"sym": @"star.circle.fill"},
-        @{@"id": @"custom2", @"name": @"自定义二", @"key": @"ActionCustom2", @"sym": @"star.circle.fill"},
-        @{@"id": @"custom3", @"name": @"自定义三", @"key": @"ActionCustom3", @"sym": @"star.circle.fill"},
-        @{@"id": @"custom4", @"name": @"自定义四", @"key": @"ActionCustom4", @"sym": @"star.circle.fill"},
-        @{@"id": @"custom5", @"name": @"自定义五", @"key": @"ActionCustom5", @"sym": @"star.circle.fill"},
     ];
 }
 
-/* 当前顺序：ActionOrder 里有的按它排，没提到的接在后面。 */
-static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
-    NSArray<NSDictionary *> *cat = JBSActionCatalog();
+/* 自定义槽位目录（10 个）。动作那一套（JBSActionCatalog）和这里彻底分开：
+ * 「动作顺序」只排动作，「App 顺序」只排这里，两套互不干扰。 */
+static NSArray<NSDictionary *> *JBSSlotCatalog(void) {
+    NSArray<NSString *> *cn = @[@"自定义一", @"自定义二", @"自定义三", @"自定义四", @"自定义五",
+                                @"自定义六", @"自定义七", @"自定义八", @"自定义九", @"自定义十"];
     NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
-    id v = JBSPrefValue(@"ActionOrder", nil);
+    for (NSInteger i = 1; i <= 10; i++) {
+        [rows addObject:@{@"id": [NSString stringWithFormat:@"custom%ld", (long)i],
+                          @"name": cn[(NSUInteger)(i - 1)],
+                          @"key": [NSString stringWithFormat:@"ActionCustom%ld", (long)i],
+                          @"sym": @"app.fill"}];
+    }
+    return rows;
+}
+
+/* 当前顺序：orderKey 里有的按它排，没提到的接在后面。 */
+static NSMutableArray<NSDictionary *> *JBSOrderRows(NSArray<NSDictionary *> *cat,
+                                                    NSString *orderKey) {
+    NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
+    id v = JBSPrefValue(orderKey, nil);
     NSString *order = [v isKindOfClass:NSString.class] ? v : @"";
     if (order.length) {
         for (NSString *raw in [order componentsSeparatedByString:@","]) {
@@ -793,6 +806,12 @@ static NSMutableArray<NSDictionary *> *JBSOrderRowsFromPrefs(void) {
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *rows;
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) UILabel *perPageLabel;
+/* 动作和 App 两套顺序共用同一个面板，靠这三个字段区分：
+ * 标题、脚注、以及保存到哪个偏好键（ActionOrder / SlotOrder）。 */
+@property(nonatomic, copy) NSString *titleText;
+@property(nonatomic, copy) NSString *hintText;
+@property(nonatomic, copy) NSString *prefKey;
+@property(nonatomic) BOOL showsPageInfo;
 @property(nonatomic, copy, nullable) void (^onDone)(NSArray<NSString *> *);
 @end
 
@@ -823,13 +842,14 @@ static JBSOrderPickerController *gJBSOrderPicker;
 
     CGFloat pad = 16;
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(pad, 14, cw - pad * 2, 22)];
-    title.text = @"面板按钮顺序";
+    title.text = self.titleText.length ? self.titleText : @"面板按钮顺序";
     title.font = [UIFont boldSystemFontOfSize:17];
     title.textAlignment = NSTextAlignmentCenter;
     [card addSubview:title];
 
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(pad, 38, cw - pad * 2, 16)];
-    hint.text = @"按住右侧 ≡ 上下拖动排序，面板就按这个顺序排";
+    hint.text = self.hintText.length ? self.hintText
+                                     : @"按住右侧 ≡ 上下拖动排序，面板就按这个顺序排";
     hint.font = [UIFont systemFontOfSize:11.5];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.textAlignment = NSTextAlignmentCenter;
@@ -838,8 +858,10 @@ static JBSOrderPickerController *gJBSOrderPicker;
     /* 每页行数已挪到设置页独立分组「面板分页」，这里只管排序。
      * 留一行小字告诉用户去哪儿改，免得以为调不了。 */
     UILabel *perPageLabel = [[UILabel alloc] initWithFrame:CGRectMake(pad, 58, cw - pad * 2, 16)];
-    perPageLabel.text = [NSString stringWithFormat:@"每页 %ld 行（在设置页「面板分页」改）",
-                         (long)JBSPanelPerPage()];
+    perPageLabel.text = self.showsPageInfo
+        ? [NSString stringWithFormat:@"每页 %ld 行（在设置页「面板分页」改）",
+           (long)JBSPanelPerPage()]
+        : @"这一列不受分页影响，面板上一直显示";
     perPageLabel.font = [UIFont systemFontOfSize:11.5];
     perPageLabel.textColor = UIColor.secondaryLabelColor;
     perPageLabel.textAlignment = NSTextAlignmentCenter;
@@ -906,11 +928,16 @@ static JBSOrderPickerController *gJBSOrderPicker;
     NSInteger per = JBSPanelPerPage();
     NSInteger page = (NSInteger)ip.row / MAX(per, (NSInteger)1) + 1;
     NSString *state = on ? @"显示中" : @"已关闭";
-    cell.detailTextLabel.text = [NSString stringWithFormat:@"第 %ld 页 · %@", (long)page, state];
-    /* 每页第一行加一条淡分隔，拖完能立刻看出分页边界落在哪 */
-    if (ip.row > 0 && (NSInteger)ip.row % MAX(per, (NSInteger)1) == 0) {
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"—— 第 %ld 页 ——  %@",
+    if (self.showsPageInfo) {
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"第 %ld 页 · %@",
                                      (long)page, state];
+        /* 每页第一行加一条淡分隔，拖完能立刻看出分页边界落在哪 */
+        if (ip.row > 0 && (NSInteger)ip.row % MAX(per, (NSInteger)1) == 0) {
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"—— 第 %ld 页 ——  %@",
+                                         (long)page, state];
+        }
+    } else {
+        cell.detailTextLabel.text = state;
     }
 
     UIImageSymbolConfiguration *cfg =
@@ -948,13 +975,14 @@ static JBSOrderPickerController *gJBSOrderPicker;
     NSMutableArray<NSString *> *ids = [NSMutableArray array];
     for (NSDictionary *d in self.rows) [ids addObject:d[@"id"]];
     NSString *joined = [ids componentsJoinedByString:@","];
-    CFPreferencesSetAppValue(CFSTR("ActionOrder"),
+    NSString *key = self.prefKey.length ? self.prefKey : @"ActionOrder";
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
                              (__bridge CFPropertyListRef)(joined.length ? joined : nil),
                              (__bridge CFStringRef)kDomain);
     /* 每页行数在设置页独立分组「面板分页」里改，这里不再写它——
      * 写的话会把用户刚调好的值覆盖回 6。 */
     JBSPostChanged();
-    JBSPrefsLog(@"面板按钮顺序 = %@", joined);
+    JBSPrefsLog(@"面板顺序（%@）= %@", key, joined);
     void (^cb)(NSArray<NSString *> *) = self.onDone;
     [self close];
     if (cb) cb(ids);
@@ -968,15 +996,22 @@ static JBSOrderPickerController *gJBSOrderPicker;
 
 @end
 
-static BOOL JBSShowOrderPicker(UIViewController *page, NSArray<NSString *> *selected,
+static BOOL JBSShowOrderPicker(UIViewController *page,
+                               NSMutableArray<NSDictionary *> *rows,
+                               NSString *prefKey, NSString *titleText,
+                               NSString *hintText, BOOL showsPageInfo,
                                void (^onDone)(NSArray<NSString *> *)) {
     UIWindow *w = JBSHostWindow(page);
     if (!w) return NO;
     JBSCloseOverlay();
 
     JBSOrderPickerController *picker = [JBSOrderPickerController new];
-    picker.rows = JBSOrderRowsFromPrefs();
-    JBSPrefsLog(@"排序面板：打开 %lu 项", (unsigned long)picker.rows.count);
+    picker.rows = rows;
+    picker.prefKey = prefKey;
+    picker.titleText = titleText;
+    picker.hintText = hintText;
+    picker.showsPageInfo = showsPageInfo;
+    JBSPrefsLog(@"排序面板（%@）：打开 %lu 项", prefKey, (unsigned long)rows.count);
     picker.onDone = onDone;
     picker.view.frame = w.bounds;
     picker.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -985,7 +1020,6 @@ static BOOL JBSShowOrderPicker(UIViewController *page, NSArray<NSString *> *sele
 
     picker.view.alpha = 0;
     [UIView animateWithDuration:0.18 animations:^{ picker.view.alpha = 1; }];
-    (void)selected;
     return YES;
 }
 
@@ -1207,6 +1241,306 @@ static NSString *JBSHexFromColor(UIColor *c) {
             (int)lround(MAX(0.0, MIN(1.0, b)) * 255.0)];
 }
 
+/* ---- 自定义槽位：一排两个的网格（1.3.121）----
+ * 以前 10 个槽位 × 4 行（启用 / 名称 / 从列表选 / 打开什么）= 40 行，一屏都翻不完。
+ * 现在一个格子代表一个槽位：点一下弹菜单（选 App / 改名 / 开或关），
+ * 「打开什么（也可手填）」那一行按用户要求删掉 —— 选 App 就写 bundle id。 */
+static NSString *JBSSlotDefaultName(NSInteger i) {
+    NSArray<NSString *> *cn = @[@"自定义一", @"自定义二", @"自定义三", @"自定义四", @"自定义五",
+                                @"自定义六", @"自定义七", @"自定义八", @"自定义九", @"自定义十"];
+    if (i < 1 || i > (NSInteger)cn.count) return @"自定义";
+    return cn[(NSUInteger)(i - 1)];
+}
+
+static NSString *JBSSlotTitleFor(NSInteger i) {
+    id v = JBSPrefValue([NSString stringWithFormat:@"Custom%ldTitle", (long)i], nil);
+    NSString *t = [v isKindOfClass:NSString.class] ? v : @"";
+    t = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return t.length ? t : JBSSlotDefaultName(i);
+}
+
+static NSString *JBSSlotTargetFor(NSInteger i) {
+    id v = JBSPrefValue([NSString stringWithFormat:@"Custom%ldTarget", (long)i], nil);
+    NSString *t = [v isKindOfClass:NSString.class] ? v : @"";
+    return [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+static BOOL JBSSlotEnabledFor(NSInteger i) {
+    return JBSPanelPrefBool([NSString stringWithFormat:@"ActionCustom%ld", (long)i], NO);
+}
+
+static void JBSSlotSetEnabled(NSInteger i, BOOL on) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)[NSString stringWithFormat:@"ActionCustom%ld", (long)i],
+                             (__bridge CFPropertyListRef)@(on),
+                             (__bridge CFStringRef)kDomain);
+    JBSPostChanged();
+}
+
+/* bundle id → App 显示名（Preferences 里没有 SpringBoard 那套缓存，自己查一遍，
+ * 30 秒内复用，免得每次刷格子都枚举全机应用）。 */
+static NSString *JBSSlotAppNameFor(NSString *bid) {
+    if (!bid.length || [bid containsString:@"://"]) return nil;
+    if (![bid containsString:@"."]) return bid;      /* 手填的显示名，直接用 */
+    static NSDictionary<NSString *, NSString *> *map = nil;
+    static NSTimeInterval mapAt = 0;
+    NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
+    if (!map || now - mapAt > 30.0) {
+        NSMutableDictionary<NSString *, NSString *> *m = [NSMutableDictionary dictionary];
+        for (NSDictionary *d in JBSInstalledAllApps()) {
+            NSString *b = d[@"bid"], *n = d[@"name"];
+            if (b.length && n.length) m[b] = n;
+        }
+        map = m;
+        mapAt = now;
+    }
+    return map[bid];
+}
+
+/* 格子里的图标：拿系统给 App 图标的那条私有入口，拿不到就退回编号圆点。
+ * 全部包在 @try 里 —— Preferences 进程里这条入口不一定可用，不能因此崩设置页。 */
+static UIImage *JBSSlotIconFor(NSString *bid) {
+    if (!bid.length || !([bid containsString:@"."] && ![bid containsString:@"://"])) return nil;
+    static UIImage *(*iconFn)(id, SEL, NSString *, int, double) = NULL;
+    static BOOL probed = NO;
+    if (!probed) {
+        probed = YES;
+        SEL sel = sel_registerName("_applicationIconImageForBundleIdentifier:format:scale:");
+        if ([UIImage respondsToSelector:sel]) {
+            IMP imp = [UIImage methodForSelector:sel];
+            iconFn = (UIImage *(*)(id, SEL, NSString *, int, double))imp;
+        }
+    }
+    if (!iconFn) return nil;
+    UIImage *img = nil;
+    @try {
+        img = iconFn(UIImage.class,
+                     sel_registerName("_applicationIconImageForBundleIdentifier:format:scale:"),
+                     bid, 2, 2.0);
+    } @catch (__unused id e) {
+        img = nil;
+    }
+    return img;
+}
+
+static void JBSPickSlotApp(UIViewController *page, NSInteger i);
+static UITableView *gJBSTable;   /* 网格改完偏好要整表刷一次，先声明 */
+
+/* 点一个格子：选 App / 改名 / 开或关 */
+static void JBSSlotOpenMenu(UIViewController *page, NSInteger i) {
+    BOOL on = JBSSlotEnabledFor(i);
+    NSString *title = JBSSlotTitleFor(i);
+    NSString *target = JBSSlotTargetFor(i);
+    NSString *appName = JBSSlotAppNameFor(target);
+
+    NSString *body;
+    if (!target.length) {
+        body = [NSString stringWithFormat:@"第 %ld 个槽位还没选 App。\n"
+                @"选一个应用，它就会出现在面板里（选完自动打开）。", (long)i];
+    } else {
+        body = [NSString stringWithFormat:@"第 %ld 个槽位\n\n打开：%@\n目标：%@\n状态：%@",
+                (long)i, appName ?: title, target, on ? @"已在面板显示" : @"已关闭，面板里不显示"];
+    }
+
+    NSString *toggle = on ? @"从面板关掉" : @"放到面板上";
+    JBSShowCard(page, [NSString stringWithFormat:@"%@（%ld / %d）", title, (long)i, JBS_SLOT_COUNT],
+                body, @[@"选 App", @"改名", toggle], ^(NSInteger index) {
+        if (index == 0) {
+            JBSPickSlotApp(page, i);
+            return;
+        }
+        if (index == 1) {
+            JBSPrefsLog(@"槽位%ld：点改名", (long)i);
+            JBSShowInput(page, @"给这个槽位改名",
+                         @"面板上显示的字，留空就回到「自定义一」这种默认名。",
+                         [title isEqualToString:JBSSlotDefaultName(i)] ? @"" : title,
+                         JBSSlotDefaultName(i),
+                         ^(NSString *text) {
+                NSString *clean = [text stringByTrimmingCharactersInSet:
+                                   NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                CFPreferencesSetAppValue(
+                    (__bridge CFStringRef)[NSString stringWithFormat:@"Custom%ldTitle", (long)i],
+                    (__bridge CFPropertyListRef)(clean.length ? clean : nil),
+                    (__bridge CFStringRef)kDomain);
+                JBSPostChanged();
+                if (gJBSTable) [gJBSTable reloadData];
+            });
+            return;
+        }
+        if (index == 2) {
+            BOOL now = !JBSSlotEnabledFor(i);
+            JBSSlotSetEnabled(i, now);
+            JBSPrefsLog(@"槽位%ld：%@", (long)i, now ? @"打开" : @"关掉");
+            if (gJBSTable) [gJBSTable reloadData];
+        }
+    });
+}
+
+/* 一个格子：左边 App 图标（没有就编号圆点），中间「自定义N / App 名」，右边状态点。 */
+static UIControl *JBSSlotMakeTile(UIViewController *page, NSInteger i, CGSize size) {
+    UIControl *tile = [[UIControl alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
+    tile.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    tile.layer.cornerRadius = 12;
+    tile.layer.cornerCurve = kCACornerCurveContinuous;
+    tile.layer.borderWidth = 0.5;
+    tile.layer.borderColor = UIColor.separatorColor.CGColor;
+    tile.clipsToBounds = YES;
+
+    BOOL on = JBSSlotEnabledFor(i);
+    NSString *target = JBSSlotTargetFor(i);
+    NSString *title = JBSSlotTitleFor(i);
+    NSString *appName = JBSSlotAppNameFor(target);
+
+    CGFloat iconS = 30;
+    UIImage *icon = JBSSlotIconFor(target);
+    UIView *iconBox = nil;
+    if (icon) {
+        UIImageView *iv = [[UIImageView alloc] initWithImage:icon];
+        iv.frame = CGRectMake(10, (size.height - iconS) / 2, iconS, iconS);
+        iv.contentMode = UIViewContentModeScaleAspectFit;
+        iv.layer.cornerRadius = 7;
+        iv.clipsToBounds = YES;
+        [tile addSubview:iv];
+        iconBox = iv;
+    } else {
+        UILabel *num = [[UILabel alloc] initWithFrame:CGRectMake(10, (size.height - iconS) / 2,
+                                                                iconS, iconS)];
+        num.text = [NSString stringWithFormat:@"%ld", (long)i];
+        num.textAlignment = NSTextAlignmentCenter;
+        num.font = [UIFont boldSystemFontOfSize:14];
+        num.textColor = on ? UIColor.whiteColor : UIColor.secondaryLabelColor;
+        num.backgroundColor = on ? JBSPanelAccent()
+                                 : [UIColor colorWithWhite:0.5 alpha:0.14];
+        num.layer.cornerRadius = iconS / 2;
+        num.clipsToBounds = YES;
+        [tile addSubview:num];
+        iconBox = num;
+    }
+
+    CGFloat tx = CGRectGetMaxX(iconBox.frame) + 8;
+    CGFloat tw = size.width - tx - 22;
+    UILabel *line1 = [[UILabel alloc] initWithFrame:CGRectMake(tx, 11, tw, 14)];
+    line1.text = JBSSlotDefaultName(i);
+    line1.font = [UIFont systemFontOfSize:11];
+    line1.textColor = UIColor.secondaryLabelColor;
+    [tile addSubview:line1];
+
+    UILabel *line2 = [[UILabel alloc] initWithFrame:CGRectMake(tx, 26, tw, 19)];
+    line2.text = appName ?: (target.length ? title : @"未选 App");
+    line2.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
+    line2.textColor = on ? UIColor.labelColor : UIColor.secondaryLabelColor;
+    line2.adjustsFontSizeToFitWidth = YES;
+    line2.minimumScaleFactor = 0.75;
+    [tile addSubview:line2];
+
+    UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(size.width - 17, 15, 8, 8)];
+    dot.backgroundColor = on ? JBSPanelAccent() : [UIColor colorWithWhite:0.6 alpha:0.35];
+    dot.layer.cornerRadius = 4;
+    [tile addSubview:dot];
+
+    [tile addTarget:page action:@selector(jbsGridTileTapped:)
+    forControlEvents:UIControlEventTouchUpInside];
+    tile.tag = i;
+    return tile;
+}
+
+/* 网格整体：2 列 × 5 行，一行两个，省掉一多半竖向空间。 */
+static const CGFloat kJBSSlotTileH = 62.0;
+static const CGFloat kJBSSlotTileGap = 8.0;
+static const CGFloat kJBSSlotGridPad = 8.0;
+
+static CGFloat JBSSlotGridHeight(void) {
+    NSInteger rows = (JBS_SLOT_COUNT + 1) / 2;
+    return kJBSSlotGridPad * 2 + rows * kJBSSlotTileH + (rows - 1) * kJBSSlotTileGap;
+}
+
+static void JBSFillSlotGrid(UIViewController *page, UIView *host, CGFloat width) {
+    for (UIView *v in host.subviews) [v removeFromSuperview];
+    CGFloat pad = kJBSSlotGridPad;
+    CGFloat avail = width - pad * 2;
+    CGFloat tileW = floor((avail - kJBSSlotTileGap) / 2.0);
+    NSInteger rows = (JBS_SLOT_COUNT + 1) / 2;
+    for (NSInteger i = 1; i <= JBS_SLOT_COUNT; i++) {
+        NSInteger idx = i - 1;
+        NSInteger col = idx % 2, row = idx / 2;
+        UIControl *tile = JBSSlotMakeTile(page, i, CGSizeMake(tileW, kJBSSlotTileH));
+        tile.frame = CGRectMake(pad + col * (tileW + kJBSSlotTileGap),
+                                pad + row * (kJBSSlotTileH + kJBSSlotTileGap),
+                                tileW, kJBSSlotTileH);
+        [host addSubview:tile];
+    }
+    (void)rows;
+}
+
+static void JBSPickSlotApp(UIViewController *page, NSInteger i) {
+    NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
+    NSString *nKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
+    NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
+    NSString *cur = JBSSlotTargetFor(i);
+
+    NSArray<NSDictionary *> *apps = JBSInstalledAllApps();
+    if (!apps.count) {
+        JBSShowInput(page, @"手填 Bundle ID",
+                     @"这台机器上枚举不到应用列表，直接填 bundle id（如 com.tencent.xin）。",
+                     cur, @"com.tencent.xin", ^(NSString *text) {
+            NSString *clean = [text stringByTrimmingCharactersInSet:
+                               NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            CFPreferencesSetAppValue((__bridge CFStringRef)tKey,
+                                     (__bridge CFPropertyListRef)(clean.length ? clean : nil),
+                                     (__bridge CFStringRef)kDomain);
+            CFPreferencesSetAppValue((__bridge CFStringRef)onKey,
+                                     (__bridge CFPropertyListRef)@YES,
+                                     (__bridge CFStringRef)kDomain);
+            JBSPostChanged();
+            if (gJBSTable) [gJBSTable reloadData];
+        });
+        return;
+    }
+
+    NSMutableSet<NSString *> *sel = [NSMutableSet set];
+    if (cur.length && [cur containsString:@"."] && ![cur containsString:@"://"]) [sel addObject:cur];
+
+    void (^apply)(NSSet<NSString *> *) = ^(NSSet<NSString *> *picked) {
+        NSString *bid = picked.anyObject;
+        if (!bid.length) return;
+        NSString *name = nil;
+        for (NSDictionary *d in apps) {
+            if ([(NSString *)d[@"bid"] isEqualToString:bid]) { name = d[@"name"]; break; }
+        }
+        CFPreferencesSetAppValue((__bridge CFStringRef)tKey,
+                                 (__bridge CFPropertyListRef)bid,
+                                 (__bridge CFStringRef)kDomain);
+        /* 名称还是空 / 还是默认名，就顺手填成 App 名（面板那一行显示的字） */
+        id oldv = JBSPrefValue(nKey, nil);
+        NSString *oldTitle = [oldv isKindOfClass:NSString.class] ? oldv : @"";
+        if (name.length && (!oldTitle.length || [oldTitle isEqualToString:JBSSlotDefaultName(i)])) {
+            CFPreferencesSetAppValue((__bridge CFStringRef)nKey,
+                                     (__bridge CFPropertyListRef)name,
+                                     (__bridge CFStringRef)kDomain);
+        }
+        /* 选完就打开：用户点「选 App」的意图就是要它在面板上出现 */
+        CFPreferencesSetAppValue((__bridge CFStringRef)onKey,
+                                 (__bridge CFPropertyListRef)@YES,
+                                 (__bridge CFStringRef)kDomain);
+        JBSPostChanged();
+        JBSPrefsLog(@"自定义槽%ld 选定 %@（%@）", (long)i, name ?: bid, bid);
+        if (gJBSTable) [gJBSTable reloadData];
+        message(page, [NSString stringWithFormat:
+                       @"%@ 已设成「%@」，并且放到面板上了。", JBSSlotDefaultName(i), name ?: bid]);
+    };
+
+    if (JBSShowAppPicker(page, apps, sel, apply)) return;
+    JBSShowInput(page, @"手填 Bundle ID", @"应用列表打不开，直接填 bundle id。",
+                 cur, @"com.tencent.xin", ^(NSString *text) {
+        NSString *clean = [text stringByTrimmingCharactersInSet:
+                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        CFPreferencesSetAppValue((__bridge CFStringRef)tKey,
+                                 (__bridge CFPropertyListRef)(clean.length ? clean : nil),
+                                 (__bridge CFStringRef)kDomain);
+        JBSPostChanged();
+        if (gJBSTable) [gJBSTable reloadData];
+    });
+}
+
 @implementation JBSQuickPrefsController
 
 /* ------------------------------------------------------------------
@@ -1226,7 +1560,7 @@ static NSString *JBSHexFromColor(UIColor *c) {
 /* 类里不放 ivar（父类只有编译期桩，见 experience/
  * prefs-no-ivars-with-stubbed-superclass.md），数据放静态变量。 */
 static NSArray *gJBSSections;
-static UITableView *gJBSTable;
+/* gJBSTable 在网格代码里就要用，所以前置声明挪到了上面 */
 
 static void JBSBuildSections(void) {
     NSMutableArray *out = [NSMutableArray array];
@@ -1458,7 +1792,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.120";
+    if (!ver.length) ver = @"1.3.121";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -1503,12 +1837,14 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
 - (CGFloat)tableView:(UITableView *)tv heightForRowAtIndexPath:(NSIndexPath *)ip {
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    if ([it[@"cell"] isEqualToString:@"JBSSlotGridCell"]) return JBSSlotGridHeight();
     if (JBSSliderSpec(it[@"action"])) return 92.0;
     return 52.0;
 }
 
 - (CGFloat)tableView:(UITableView *)tv estimatedHeightForRowAtIndexPath:(NSIndexPath *)ip {
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    if ([it[@"cell"] isEqualToString:@"JBSSlotGridCell"]) return JBSSlotGridHeight();
     if (JBSSliderSpec(it[@"action"])) return 92.0;
     return 52.0;
 }
@@ -1533,6 +1869,20 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     NSDictionary *it = gJBSSections[(NSUInteger)ip.section][@"rows"][(NSUInteger)ip.row];
+    if ([it[@"cell"] isEqualToString:@"JBSSlotGridCell"]) {
+        /* 10 个槽位一格一格摆：2 列 × 5 行，点格子弹「选 App / 改名 / 开或关」 */
+        static NSString *gridReuse = @"jbs_slot_grid";
+        UITableViewCell *g = [tv dequeueReusableCellWithIdentifier:gridReuse];
+        if (!g) {
+            g = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                       reuseIdentifier:gridReuse];
+            g.selectionStyle = UITableViewCellSelectionStyleNone;
+            g.backgroundColor = UIColor.clearColor;
+            g.contentView.backgroundColor = UIColor.clearColor;
+        }
+        JBSFillSlotGrid(self, g.contentView, CGRectGetWidth(tv.bounds));
+        return g;
+    }
     NSDictionary *sliderSpec = JBSSliderSpec(it[@"action"]);
     if (sliderSpec) return [self jbsSliderCellInTable:tv item:it spec:sliderSpec];
     BOOL isSwitch = [it[@"cell"] isEqualToString:@"PSSwitchCell"];
@@ -1843,7 +2193,7 @@ static NSDictionary *JBSSliderSpec(NSString *action) {
     if ([action isEqualToString:@"handleHotWidthSlider"])
         return @{@"key": @"HandleHotWidth", @"min": @12, @"max": @96, @"step": @4, @"def": @24};
     if ([action isEqualToString:@"rowHeightSlider"])
-        return @{@"key": @"RingItemDiameter", @"min": @36, @"max": @60, @"step": @1, @"def": @46};
+        return @{@"key": @"RingItemDiameter", @"min": @26, @"max": @60, @"step": @1, @"def": @46};
     if ([action isEqualToString:@"panelPerPageSlider"])
         return @{@"key": @"PanelPerPage", @"min": @4, @"max": @20, @"step": @1, @"def": @6};
     if ([action isEqualToString:@"ballSizeSlider"])
@@ -2410,49 +2760,12 @@ static NSString *gJBSLightPrefKey;
 /* 自定义槽「从应用列表选」：点一条就把 bundle id 写进槽里，
  * 名字行空着（或是"自定义一/二"）就顺手填成 App 名，
  * 面板那边靠 bundle id 取真实图标。 */
+- (void)jbsGridTileTapped:(UIControl *)tile {
+    JBSSlotOpenMenu(self, tile.tag);
+}
+
 - (void)jbsImpl_pickCustomAppForIndex:(NSInteger)i {
-    NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
-    NSString *nKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
-    id curv = JBSPrefValue(tKey, nil);
-    NSString *cur = [curv isKindOfClass:NSString.class] ? curv : @"";
-
-    NSArray<NSDictionary *> *apps = JBSInstalledAllApps();
-    if (!apps.count) {
-        message(self, @"这台机器上枚举不到应用列表，请用上面的文本框手填 bundle id。");
-        return;
-    }
-
-    NSMutableSet<NSString *> *sel = [NSMutableSet set];
-    if (cur.length && [cur containsString:@"."] && ![cur containsString:@"://"]) [sel addObject:cur];
-
-    __weak typeof(self) weakSelf = self;
-    void (^apply)(NSSet<NSString *> *) = ^(NSSet<NSString *> *picked) {
-        NSString *bid = picked.anyObject;
-        if (!bid.length) return;
-        NSString *name = nil;
-        for (NSDictionary *d in apps) {
-            if ([(NSString *)d[@"bid"] isEqualToString:bid]) { name = d[@"name"]; break; }
-        }
-        CFPreferencesSetAppValue((__bridge CFStringRef)tKey,
-                                 (__bridge CFPropertyListRef)bid,
-                                 (__bridge CFStringRef)kDomain);
-        id oldv = JBSPrefValue(nKey, nil);
-        NSString *oldTitle = [oldv isKindOfClass:NSString.class] ? oldv : @"";
-        NSString *defName = (i == 1) ? @"自定义一" : @"自定义二";
-        if (name.length && (!oldTitle.length || [oldTitle isEqualToString:defName])) {
-            CFPreferencesSetAppValue((__bridge CFStringRef)nKey,
-                                     (__bridge CFPropertyListRef)name,
-                                     (__bridge CFStringRef)kDomain);
-        }
-        JBSPostChanged();
-        JBSPrefsLog(@"自定义槽%ld 选定 %@（%@）", (long)i, name ?: bid, bid);
-        if (gJBSTable) [gJBSTable reloadData];
-        message(weakSelf, [NSString stringWithFormat:
-                           @"自定义%ld 已设为「%@」，面板里会直接显示它的图标。", (long)i, name ?: bid]);
-    };
-
-    if (JBSShowAppPicker(self, apps, sel, apply)) return;
-    message(self, @"应用列表打不开，请用上面的文本框手填。");
+    JBSPickSlotApp(self, i);
 }
 
 - (void)jbsImpl_editHideApps:(id)sender {
@@ -2529,11 +2842,32 @@ static NSString *gJBSLightPrefKey;
     }
 }
 
-/* 面板按钮顺序：上下移 + 保存到 ActionOrder，SpringBoard 侧下次构建动作集时生效。 */
+/* 动作顺序 → ActionOrder；App 顺序 → SlotOrder。两套分开存，
+ * SpringBoard 侧下次构建动作集时各自按自己那套排。 */
 - (void)jbsImpl_editOrder:(id)sender {
     __weak typeof(self) weakSelf = self;
-    BOOL ok = JBSShowOrderPicker(self, nil, ^(NSArray<NSString *> *ids) {
-        message(weakSelf, [NSString stringWithFormat:@"已保存 %lu 个按钮的顺序，回桌面点短柄就能看到。",
+    BOOL ok = JBSShowOrderPicker(self,
+                                JBSOrderRows(JBSActionCatalog(), @"ActionOrder"),
+                                @"ActionOrder", @"动作顺序",
+                                @"按住右侧 ≡ 上下拖，只排动作那一列",
+                                YES,
+                                ^(NSArray<NSString *> *ids) {
+        message(weakSelf, [NSString stringWithFormat:@"已保存 %lu 个动作的顺序，回桌面点短柄就能看到。",
+                           (unsigned long)ids.count]);
+    });
+    if (!ok) message(self, @"打不开排序面板，已记进运行日志。");
+}
+
+- (void)jbsImpl_editSlotOrder:(id)sender {
+    __weak typeof(self) weakSelf = self;
+    BOOL ok = JBSShowOrderPicker(self,
+                                JBSOrderRows(JBSSlotCatalog(), @"SlotOrder"),
+                                @"SlotOrder", @"App 顺序",
+                                @"按住右侧 ≡ 上下拖，只排 App 那一列",
+                                NO,
+                                ^(NSArray<NSString *> *ids) {
+        message(weakSelf, [NSString stringWithFormat:
+                           @"已保存 %lu 个 App 槽位的顺序（和动作那套互不影响）。",
                            (unsigned long)ids.count]);
     });
     if (!ok) message(self, @"打不开排序面板，已记进运行日志。");

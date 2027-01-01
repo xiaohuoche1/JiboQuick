@@ -236,7 +236,7 @@
 			<key>key</key>
 			<string>RingItemDiameter</string>
 			<key>min</key>
-			<integer>36</integer>
+			<integer>26</integer>
 			<key>max</key>
 			<integer>60</integer>
 			<key>default</key>
@@ -322,14 +322,6 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>面板顺序（拖动排序）</string>
-			<key>action</key>
-			<string>editOrder</string>
-		</dict>
-		<dict>
-			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>面板分页</string>
@@ -382,9 +374,33 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>面板顺序（动作 / App 各排一套）</string>
+			<key>footerText</key>
+			<string>动作和 App 分两套顺序，各排各的、不会挤在一起：「动作顺序」只排左边动作那一列，「App 顺序」只排自定义槽位那一列。按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>动作顺序（拖动排序）</string>
+			<key>action</key>
+			<string>editOrder</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>App 顺序（拖动排序）</string>
+			<key>action</key>
+			<string>editSlotOrder</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>面板里的动作</string>
 			<key>footerText</key>
-			<string>关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，轨道正中间显示百分比；点一下不会跳到头，只有拖动才改。音量改的是媒体音量（和控制中心那根一样），不影响铃声和静音开关。扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。三个双入口动作：扫一扫、付款码、收款码——点=主用那家，长按=支付宝，行尾的「长按支付宝」是常显的，不然没人知道还有长按。面板一行行往下排，超过「每页行数」就分成第 2 页：点面板顶部的翻页条左右两角，或者直接在面板里左右一划都能翻。顶上那条分段指示就是现在的页码。「面板顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。另外两个长按：剪贴板长按清空历史、截屏长按框选区域；这两行的行尾小字默认不显示，想让它出现就打开下面这一项。</string>
+			<string>关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，轨道正中间显示百分比；点一下不会跳到头，只有拖动才改。音量改的是媒体音量（和控制中心那根一样），不影响铃声和静音开关。扫码/付款/乘车都走各应用自己的 URL scheme，对应应用没装就没反应，属正常。三个双入口动作：扫一扫、付款码、收款码——点=主用那家，长按=支付宝，行尾的「长按支付宝」是常显的，不然没人知道还有长按。面板一行行往下排，超过「每页行数」就分成第 2 页：点面板顶部的翻页条左右两角，或者直接在面板里左右一划都能翻。顶上那条分段指示就是现在的页码。「动作顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。另外两个长按：剪贴板长按清空历史、截屏长按框选区域；这两行的行尾小字默认不显示，想让它出现就打开下面这一项。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -690,9 +706,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>自定义槽位</string>
+			<string>自定义槽位（10 个，一排两个）</string>
 			<key>footerText</key>
-			<string>面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），也可以手填 App 的显示名（如「微信」）、bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令（如 shortcuts://run-shortcut?name=上班打卡）。名称留空就显示「自定义一」到「自定义五」。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。槽位还能两段式：点一下全屏打开，长按浮成小窗（小窗直接浮在桌面上，再长按同一个槽位就关掉）。小窗引擎是本插件自带的，不需要装别的插件；如果同时装了季伯分屏，会优先用它的那一套。</string>
+			<string>一共 10 个槽位，一排两个摆：点一个槽位就能「选 App / 改名 / 开或关」，选完自动打开。名称留空就显示「自定义一」到「自定义十」。面板双排时这些槽位走右边那一列，关掉双排就接在动作后面翻页。上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。槽位还能两段式：点一下全屏打开，长按浮成小窗（小窗直接浮在桌面上，再长按同一个槽位就关掉）。小窗引擎是本插件自带的，不需要装别的插件；如果同时装了季伯分屏，会优先用它的那一套。</string>
 		</dict>
 		<dict>
 			<key>label</key>
@@ -731,234 +747,14 @@
 			<string>com.jiboteng.quick/preferences</string>
 		</dict>
 		<dict>
-			<key>label</key>
-			<string>启用自定义槽一</string>
-			<key>key</key>
-			<string>ActionCustom1</string>
-			<key>default</key>
-			<false/>
 			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
+			<string>JBSSlotGridCell</string>
 			<key>label</key>
-			<string>自定义一 · 名称</string>
+			<string>槽位编辑区</string>
 			<key>key</key>
-			<string>Custom1Title</string>
-			<key>placeholder</key>
-			<string>自定义一</string>
+			<string>SlotGrid</string>
 			<key>hint</key>
-			<string>面板那一行显示的字，留空就是「自定义一」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>自定义一 · 从应用列表选</string>
-			<key>action</key>
-			<string>pickCustom1App</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义一 · 打开什么（也可手填）</string>
-			<key>key</key>
-			<string>Custom1Target</string>
-			<key>placeholder</key>
-			<string>微信 / com.tencent.xin / https://…</string>
-			<key>hint</key>
-			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>启用自定义槽二</string>
-			<key>key</key>
-			<string>ActionCustom2</string>
-			<key>default</key>
-			<false/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义二 · 名称</string>
-			<key>key</key>
-			<string>Custom2Title</string>
-			<key>placeholder</key>
-			<string>自定义二</string>
-			<key>hint</key>
-			<string>面板那一行显示的字，留空就是「自定义二」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>自定义二 · 从应用列表选</string>
-			<key>action</key>
-			<string>pickCustom2App</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义二 · 打开什么（也可手填）</string>
-			<key>key</key>
-			<string>Custom2Target</string>
-			<key>placeholder</key>
-			<string>支付宝 / com.eg.android.AlipayGphone</string>
-			<key>hint</key>
-			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>启用自定义槽三</string>
-			<key>key</key>
-			<string>ActionCustom3</string>
-			<key>default</key>
-			<false/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义三 · 名称</string>
-			<key>key</key>
-			<string>Custom3Title</string>
-			<key>placeholder</key>
-			<string>自定义三</string>
-			<key>hint</key>
-			<string>面板那一行显示的字，留空就是「自定义三」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>自定义三 · 从应用列表选</string>
-			<key>action</key>
-			<string>pickCustom3App</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义三 · 打开什么（也可手填）</string>
-			<key>key</key>
-			<string>Custom3Target</string>
-			<key>placeholder</key>
-			<string>支付宝 / com.eg.android.AlipayGphone</string>
-			<key>hint</key>
-			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>启用自定义槽四</string>
-			<key>key</key>
-			<string>ActionCustom4</string>
-			<key>default</key>
-			<false/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义四 · 名称</string>
-			<key>key</key>
-			<string>Custom4Title</string>
-			<key>placeholder</key>
-			<string>自定义四</string>
-			<key>hint</key>
-			<string>面板那一行显示的字，留空就是「自定义四」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>自定义四 · 从应用列表选</string>
-			<key>action</key>
-			<string>pickCustom4App</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义四 · 打开什么（也可手填）</string>
-			<key>key</key>
-			<string>Custom4Target</string>
-			<key>placeholder</key>
-			<string>App 名字 / com.xxx.yyy / https://…</string>
-			<key>hint</key>
-			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
-		</dict>
-		<dict>
-			<key>label</key>
-			<string>启用自定义槽五</string>
-			<key>key</key>
-			<string>ActionCustom5</string>
-			<key>default</key>
-			<false/>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.quick</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.quick/preferences</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义五 · 名称</string>
-			<key>key</key>
-			<string>Custom5Title</string>
-			<key>placeholder</key>
-			<string>自定义五</string>
-			<key>hint</key>
-			<string>面板那一行显示的字，留空就是「自定义五」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>自定义五 · 从应用列表选</string>
-			<key>action</key>
-			<string>pickCustom5App</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSEditTextCell</string>
-			<key>label</key>
-			<string>自定义五 · 打开什么（也可手填）</string>
-			<key>key</key>
-			<string>Custom5Target</string>
-			<key>placeholder</key>
-			<string>App 名字 / com.xxx.yyy / https://…</string>
-			<key>hint</key>
-			<string>App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。</string>
+			<string>一排两个：点一下槽位 = 选 App / 改名 / 开或关。</string>
 		</dict>
 		<dict>
 			<key>cell</key>

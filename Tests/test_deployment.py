@@ -114,7 +114,9 @@ def main():
     # ---- 6) cell 类型白名单
     known = {'PSGroupCell', 'PSSwitchCell', 'PSButtonCell', 'PSLinkCell',
              'PSSliderCell', 'PSSegmentCell', 'PSListGroup', 'PSStaticTextCell',
-             'PSEditTextCell'}
+             'PSEditTextCell',
+             # 自家渲染的类型：Prefs.m 里手工画，不交给 Preferences 默认 cell
+             'JBSSlotGridCell'}
     root = plistlib.loads((BUNDLE / 'Root.plist').read_bytes())
     for it in root['items']:
         c = it.get('cell')

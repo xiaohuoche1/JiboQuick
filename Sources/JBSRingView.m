@@ -736,12 +736,12 @@ static void JBSBuildPlateTexture(UIView *plate) {
             }
             [usable addObject:a];
         }
-        /* 分页之后一屏最多 8 行，_centers[12] 只装当前页，所以总数上限可以放到
-         * 全部动作表那么长（17 个：12 个内置 + 5 个自定义槽）。 */
-        if (usable.count > 20) [usable removeObjectsInRange:NSMakeRange(20, usable.count - 20)];
+        /* 分页之后一屏最多 8 行，_centers[] 只装当前页；但双排时右列要一次摆下
+         * 全部 10 个槽位，所以总数上限放到 _centers 的容量 32（动作最多 20 + 槽位 10）。 */
+        if (usable.count > 32) [usable removeObjectsInRange:NSMakeRange(32, usable.count - 32)];
 
         CGFloat diameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
-        if (diameter < 36.0) diameter = 36.0;
+        if (diameter < 26.0) diameter = 26.0;
         if (diameter > 60.0) diameter = 60.0;
         self.radius = JBSRingRadius(frame.size.width, frame.size.height,
                                     JBSPrefDouble(@"RingRadius", 86.0));
@@ -810,7 +810,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
          * 设置页填 20 时实际一页放得下多少就多少。 */
         NSInteger wantRows = JBSPanelPerPage();
         CGFloat rowDiameter = JBSPrefDouble(@"RingItemDiameter", 46.0);
-        if (rowDiameter < 36.0) rowDiameter = 36.0;
+        if (rowDiameter < 26.0) rowDiameter = 26.0;
         if (rowDiameter > 60.0) rowDiameter = 60.0;
         CGFloat availH = self.bounds.size.height - 100.0;
         NSInteger fitRows = (NSInteger)floor((availH - 30.0 - 8.0 + 2.0) / (rowDiameter + 2.0));
@@ -919,7 +919,7 @@ static void JBSBuildPlateTexture(UIView *plate) {
     for (JBSRingItemView *iv in self.itemViews) [iv removeFromSuperview];
 
     CGFloat d = JBSPrefDouble(@"RingItemDiameter", 46.0);
-    if (d < 36.0) d = 36.0;
+    if (d < 26.0) d = 26.0;
     if (d > 60.0) d = 60.0;
 
     NSInteger start = self.page * self.pageSize;

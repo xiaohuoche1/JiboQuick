@@ -1192,7 +1192,7 @@ void JBSWarmCustomTargets(void) {
     if (JBSQuickPrefBool(@"PrewarmCustom", YES)) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            for (NSInteger i = 1; i <= 5; i++) {
+            for (NSInteger i = 1; i <= JBS_SLOT_COUNT; i++) {
                 NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
                 if (!JBSQuickPrefBool(onKey, NO)) continue;
                 NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
@@ -1208,7 +1208,7 @@ void JBSWarmCustomTargets(void) {
 
     if (gJBSWarmed || gJBSWarming) return;
     NSMutableArray<NSString *> *need = [NSMutableArray array];
-    for (NSInteger i = 1; i <= 5; i++) {
+    for (NSInteger i = 1; i <= JBS_SLOT_COUNT; i++) {
         NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
         if (!JBSQuickPrefBool(onKey, NO)) continue;
         NSString *tKey = [NSString stringWithFormat:@"Custom%ldTarget", (long)i];
@@ -1895,9 +1895,10 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         [out addObject:rs];
     }
 
-    /* 10–14. 自定义槽位（五个）：填 App 名/bundle id/URL 都行。 */
-    NSArray *slotCNNames = @[@"自定义一", @"自定义二", @"自定义三", @"自定义四", @"自定义五"];
-    for (NSInteger i = 1; i <= 5; i++) {
+    /* 10–19. 自定义槽位（十个）：填 App 名/bundle id/URL 都行。 */
+    NSArray *slotCNNames = @[@"自定义一", @"自定义二", @"自定义三", @"自定义四", @"自定义五",
+                             @"自定义六", @"自定义七", @"自定义八", @"自定义九", @"自定义十"];
+    for (NSInteger i = 1; i <= JBS_SLOT_COUNT; i++) {
         NSString *onKey = [NSString stringWithFormat:@"ActionCustom%ld", (long)i];
         if (!JBSQuickPrefBool(onKey, NO)) continue;
         NSString *tKey = [NSString stringWithFormat:@"Custom%ldTitle", (long)i];
@@ -1923,31 +1924,55 @@ NSArray<JBSQuickAction *> *JBSDefaultQuickActions(void) {
         JBSQuickLog(@"自定义槽%ld：%@ -> %@", (long)i, ctitle, ctarget.length ? ctarget : @"(空)");
     }
 
-    /* 用户自定义顺序：ActionOrder 里列出的按它的先后排，没列到的接在后面。
-     * 空字符串 = 用默认顺序。设置页「面板按钮顺序」写这个键。 */
-    NSString *order = JBSQuickPrefString(@"ActionOrder", @"");
-    if (order.length) {
-        NSMutableArray<NSString *> *ids = [NSMutableArray array];
-        for (NSString *raw in [order componentsSeparatedByString:@","]) {
-            NSString *t = [raw stringByTrimmingCharactersInSet:
-                           NSCharacterSet.whitespaceAndNewlineCharacterSet];
-            if (t.length) [ids addObject:t];
+    /* 两套顺序，各排各的（1.3.121 起）：
+     *   ActionOrder 只排动作那一列；
+     *   SlotOrder   只排自定义 App 槽位那一列（面板双排的右列 / 单列时接在动作后面）。
+     * 之前是把槽位混进 ActionOrder 一起排，用户反馈「动作和 App 挤在一起」，所以拆开。
+     * 面板双排时右列就是这里的顺序，左列是 ActionOrder 的顺序，两边互不影响。 */
+    {
+        NSMutableArray<JBSQuickAction *> *acts = [NSMutableArray array];
+        NSMutableArray<JBSQuickAction *> *slots = [NSMutableArray array];
+        for (JBSQuickAction *act in out) {
+            if ([act.identifier hasPrefix:@"custom"]) [slots addObject:act];
+            else [acts addObject:act];
         }
-        if (ids.count) {
+
+        NSArray<JBSQuickAction *> *(^sortBy)(NSArray<JBSQuickAction *> *, NSString *) =
+            ^NSArray<JBSQuickAction *> *(NSArray<JBSQuickAction *> *list, NSString *order) {
+            if (!order.length || !list.count) return list;
+            NSMutableArray<NSString *> *ids = [NSMutableArray array];
+            for (NSString *raw in [order componentsSeparatedByString:@","]) {
+                NSString *t = [raw stringByTrimmingCharactersInSet:
+                               NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                if (t.length) [ids addObject:t];
+            }
+            if (!ids.count) return list;
             NSMutableArray<JBSQuickAction *> *sorted = [NSMutableArray array];
             for (NSString *ident in ids) {
-                for (JBSQuickAction *act in out) {
+                for (JBSQuickAction *act in list) {
                     if ([act.identifier isEqualToString:ident] && ![sorted containsObject:act]) {
                         [sorted addObject:act];
                         break;
                     }
                 }
             }
-            for (JBSQuickAction *act in out) {
+            for (JBSQuickAction *act in list) {
                 if (![sorted containsObject:act]) [sorted addObject:act];
             }
-            out = sorted;
-            JBSQuickLog(@"动作顺序：按自定义排序 %lu 项", (unsigned long)sorted.count);
+            return sorted;
+        };
+
+        acts = [[sortBy(acts, JBSQuickPrefString(@"ActionOrder", @""))
+                 mutableCopy] mutableCopy];
+        slots = [[sortBy(slots, JBSQuickPrefString(@"SlotOrder", @""))
+                  mutableCopy] mutableCopy];
+        if (acts.count || slots.count) {
+            NSMutableArray<JBSQuickAction *> *merged = [NSMutableArray array];
+            [merged addObjectsFromArray:acts];
+            [merged addObjectsFromArray:slots];
+            out = merged;
+            JBSQuickLog(@"动作顺序：动作 %lu 项、App 槽位 %lu 项（两套顺序分开排）",
+                        (unsigned long)acts.count, (unsigned long)slots.count);
         }
     }
 

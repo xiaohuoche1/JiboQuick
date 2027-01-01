@@ -9,6 +9,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/* 自定义 App 槽位数量：设置页、运行时动作、面板共用同一个数，
+ * 别在各处手写 5 / 10，改一次就全跟着走。 */
+#define JBS_SLOT_COUNT 10
+
 /* 偏好域：所有组件共用一份，设置页写这里，运行时读这里。 */
 extern NSString *const kJBSQuickDomain;
 

@@ -95,7 +95,7 @@ ROOT_ITEMS = [
                    '「面板彩色边框跑马灯」就是围着这张卡片四周的光：跑马灯光是四分之一圈沿边框转，'
                    '爆闪是整条一亮一灭；配色可选七彩色循环，也可以点「边框自定义颜色」用系统取色器自己挑。'},
     {'cell': 'PSSliderCell', 'label': '行高', 'action': 'rowHeightSlider',
-     'key': 'RingItemDiameter', 'min': 36, 'max': 60, 'default': 46, 'step': 1,
+     'key': 'RingItemDiameter', 'min': 26, 'max': 60, 'default': 46, 'step': 1,
      'defaults': DOMAIN},
     b({'label': '震动反馈', 'key': 'HapticEnabled', 'default': True}),
     b({'label': '面板居中显示（横屏 / iPad 用）', 'key': 'PanelCentered', 'default': False}),
@@ -104,7 +104,6 @@ ROOT_ITEMS = [
     {'cell': 'PSButtonCell', 'label': '边框动画样式（跑马灯光 / 爆闪）', 'action': 'pickBorderLightStyle'},
     {'cell': 'PSButtonCell', 'label': '边框配色方式（七彩色 / 自选）', 'action': 'pickBorderLightColorMode'},
     {'cell': 'PSButtonCell', 'label': '边框自定义颜色（取色器自选）', 'action': 'pickBorderLightColor'},
-    {'cell': 'PSButtonCell', 'label': '面板顺序（拖动排序）', 'action': 'editOrder'},
 
     {'cell': 'PSGroupCell', 'label': '面板分页',
      'footerText': '一条贴边面板最多竖着排几行，超了就分成第 2 页、第 3 页，'
@@ -121,6 +120,13 @@ ROOT_ITEMS = [
                    'App 槽位没设（或一个都没打开）时不会双排，免得空半边。'},
     b({'label': '双排：动作一列、App 另一列', 'key': 'PanelTwoColumn', 'default': False}),
 
+    {'cell': 'PSGroupCell', 'label': '面板顺序（动作 / App 各排一套）',
+     'footerText': '动作和 App 分两套顺序，各排各的、不会挤在一起：'
+                   '「动作顺序」只排左边动作那一列，「App 顺序」只排自定义槽位那一列。'
+                   '按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。'},
+    {'cell': 'PSButtonCell', 'label': '动作顺序（拖动排序）', 'action': 'editOrder'},
+    {'cell': 'PSButtonCell', 'label': 'App 顺序（拖动排序）', 'action': 'editSlotOrder'},
+
     {'cell': 'PSGroupCell', 'label': '面板里的动作',
      'footerText': '关掉不需要的，关掉的面板里就不出现——这一组开关是真管用的。'
                    '最上面两条是滑条：音量、亮度，直接在胶囊轨道上左右拖，'
@@ -131,7 +137,7 @@ ROOT_ITEMS = [
                    '行尾的「长按支付宝」是常显的，不然没人知道还有长按。'
                    '面板一行行往下排，超过「每页行数」就分成第 2 页：点面板顶部的翻页条左右两角，'
                    '或者直接在面板里左右一划都能翻。顶上那条分段指示就是现在的页码。'
-                   '「面板顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。'
+                   '「动作顺序（拖动排序）」里按住右侧 ≡ 上下拖，排完点保存，回桌面点短柄立刻生效。'
                    '另外两个长按：剪贴板长按清空历史、截屏长按框选区域；'
                    '这两行的行尾小字默认不显示，想让它出现就打开下面这一项。'},
     b({'label': '面板行尾显示长按提示', 'key': 'ShowHoldHint', 'default': True}),
@@ -180,12 +186,10 @@ ROOT_ITEMS = [
                    'ldrestart：用户空间整体重启，最彻底也最慢（10–25 秒）。'},
     {'cell': 'PSButtonCell', 'label': '注销方式', 'action': 'pickRespringMode'},
 
-    {'cell': 'PSGroupCell', 'label': '自定义槽位',
-     'footerText': '面板最下面多两行，填什么都行：点「从应用列表选」直接挑 App（会自动带上图标），'
-                   '也可以手填 App 的显示名（如「微信」）、'
-                   'bundle id（如 com.tencent.xin），或者一段 URL / 快捷指令'
-                   '（如 shortcuts://run-shortcut?name=上班打卡）。'
-                   '名称留空就显示「自定义一」到「自定义五」。'
+    {'cell': 'PSGroupCell', 'label': '自定义槽位（10 个，一排两个）',
+     'footerText': '一共 10 个槽位，一排两个摆：点一个槽位就能「选 App / 改名 / 开或关」，'
+                   '选完自动打开。名称留空就显示「自定义一」到「自定义十」。'
+                   '面板双排时这些槽位走右边那一列，关掉双排就接在动作后面翻页。'
                    '上面那个「预启动」打开后，面板一展开就在后台把 App 冷启动好（不上屏），'
                    '点的时候基本是秒开；介意占内存或耗电可以关掉，关掉就是点下去才启动。'
                    '槽位还能两段式：点一下全屏打开，长按浮成小窗（小窗直接浮在桌面上，再长按同一个槽位就关掉）。'
@@ -193,47 +197,8 @@ ROOT_ITEMS = [
     b({'label': '长按槽位用悬浮小窗（再长按关闭）', 'key': 'SlotLongPressFloat', 'default': True}),
     {'cell': 'PSButtonCell', 'label': '小窗打开位置', 'action': 'pickFloatSpotMode'},
     b({'label': '面板展开时预启动（更快）', 'key': 'PrewarmCustom', 'default': True}),
-    b({'label': '启用自定义槽一', 'key': 'ActionCustom1', 'default': False}),
-    {'cell': 'PSEditTextCell', 'label': '自定义一 · 名称', 'key': 'Custom1Title',
-     'placeholder': '自定义一',
-     'hint': '面板那一行显示的字，留空就是「自定义一」。'},
-    {'cell': 'PSButtonCell', 'label': '自定义一 · 从应用列表选', 'action': 'pickCustom1App'},
-    {'cell': 'PSEditTextCell', 'label': '自定义一 · 打开什么（也可手填）', 'key': 'Custom1Target',
-     'placeholder': '微信 / com.tencent.xin / https://…',
-     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
-    b({'label': '启用自定义槽二', 'key': 'ActionCustom2', 'default': False}),
-    {'cell': 'PSEditTextCell', 'label': '自定义二 · 名称', 'key': 'Custom2Title',
-     'placeholder': '自定义二',
-     'hint': '面板那一行显示的字，留空就是「自定义二」。'},
-    {'cell': 'PSButtonCell', 'label': '自定义二 · 从应用列表选', 'action': 'pickCustom2App'},
-    {'cell': 'PSEditTextCell', 'label': '自定义二 · 打开什么（也可手填）', 'key': 'Custom2Target',
-     'placeholder': '支付宝 / com.eg.android.AlipayGphone',
-     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
-    b({'label': '启用自定义槽三', 'key': 'ActionCustom3', 'default': False}),
-    {'cell': 'PSEditTextCell', 'label': '自定义三 · 名称', 'key': 'Custom3Title',
-     'placeholder': '自定义三',
-     'hint': '面板那一行显示的字，留空就是「自定义三」。'},
-    {'cell': 'PSButtonCell', 'label': '自定义三 · 从应用列表选', 'action': 'pickCustom3App'},
-    {'cell': 'PSEditTextCell', 'label': '自定义三 · 打开什么（也可手填）', 'key': 'Custom3Target',
-     'placeholder': '支付宝 / com.eg.android.AlipayGphone',
-     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
-    b({'label': '启用自定义槽四', 'key': 'ActionCustom4', 'default': False}),
-    {'cell': 'PSEditTextCell', 'label': '自定义四 · 名称', 'key': 'Custom4Title',
-     'placeholder': '自定义四',
-     'hint': '面板那一行显示的字，留空就是「自定义四」。'},
-    {'cell': 'PSButtonCell', 'label': '自定义四 · 从应用列表选', 'action': 'pickCustom4App'},
-    {'cell': 'PSEditTextCell', 'label': '自定义四 · 打开什么（也可手填）', 'key': 'Custom4Target',
-     'placeholder': 'App 名字 / com.xxx.yyy / https://…',
-     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
-    b({'label': '启用自定义槽五', 'key': 'ActionCustom5', 'default': False}),
-    {'cell': 'PSEditTextCell', 'label': '自定义五 · 名称', 'key': 'Custom5Title',
-     'placeholder': '自定义五',
-     'hint': '面板那一行显示的字，留空就是「自定义五」。'},
-    {'cell': 'PSButtonCell', 'label': '自定义五 · 从应用列表选', 'action': 'pickCustom5App'},
-    {'cell': 'PSEditTextCell', 'label': '自定义五 · 打开什么（也可手填）', 'key': 'Custom5Target',
-     'placeholder': 'App 名字 / com.xxx.yyy / https://…',
-     'hint': 'App 显示名、bundle id，或一段 URL / shortcuts://run-shortcut?name=名字。'},
-
+    {'cell': 'JBSSlotGridCell', 'label': '槽位编辑区', 'key': 'SlotGrid',
+     'hint': '一排两个：点一下槽位 = 选 App / 改名 / 开或关。'},
     {'cell': 'PSGroupCell', 'label': '剪贴板历史',
      'footerText': '只记录纯文本和链接。图片、文件、密码管理器标记的敏感内容、'
                    '验证码形态的短数字都不记录。上限 200 条 / 2MB，超出自动淘汰最老的。'},
