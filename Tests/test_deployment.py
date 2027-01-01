@@ -122,6 +122,18 @@ def main():
         c = it.get('cell')
         check(c in known, f'unknown cell type {c!r} — Preferences will render it as an empty row')
 
+    # ---- 6.4) 插件详情（control Description）必须以赞助说明打头，
+    # 并且功能说明是新版的分条写法 —— generate_metadata.py 里另存了一份
+    # CONTROL 模板，会覆盖仓库里的 control，两边不一起改就会被打回旧文案。
+    ctl = (ROOT / 'control').read_text()
+    desc = ctl.split('Description: ', 1)[1].split('Maintainer:', 1)[0]
+    check(desc.startswith('此为赞助插件'), 'control Description must start with the sponsor line')
+    check('2026-12-25 起定价五块' in desc, 'control Description lost the pricing line')
+    check('【面板动作】' in desc and '【10 个自定义槽】' in desc,
+          'control Description is still the old flat copy (no 【…】 sections)')
+    gen = (ROOT / 'generate_metadata.py').read_text()
+    check('【面板动作】' in gen, 'generate_metadata.py CONTROL template still has the old description')
+
     # ---- 6.5) 每个按钮 action 都要有真实可点的入口
     # 分发器拼的选择器是「action + :」（不带 jbsImpl_ 前缀），所以每加一个
     # PSButtonCell 动作，Prefs.m 里必须有一层 `- (void)xxx:(id)sender`，
