@@ -5,6 +5,7 @@
 #import <dlfcn.h>
 #import <signal.h>
 #import <unistd.h>
+#import <objc/message.h>
 
 /* 插件自己的提示条 / 通知（JBSRegionShot.m 里实现，同一条 dylib 内互相可见） */
 extern void JBSToastShow(NSString *text);
