@@ -312,12 +312,19 @@ BOOL JBSSplitPickerShow(NSString *bundleId) {
     gJBSPickerScroll = scroll;
     gJBSPickerField = field;
     gJBSPickerCountLabel = count;
-    gJBSPickerApps = JBSSplitAppChoices(bundleId);
+    gJBSPickerApps = nil;
+    count.text = @"正在读取 App 列表…";
 
-    JBSPickerRebuildList(nil);
     w.hidden = NO;
-    JBSQuickLog(@"分屏选 App：给 %@ 弹选择器，候选 %lu 个", bundleId,
-                (unsigned long)gJBSPickerApps.count);
     JBSHapticImpact(1);
+    /* 列表放到下一帧再读：枚举桌面图标 + 取图标在主线程是实打实的活，
+     * 先让面板出来（手指点下去就有反应），列表随后填满。 */
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gJBSPickerWindow) return;
+        gJBSPickerApps = JBSSplitAppChoices(bundleId);
+        JBSPickerRebuildList(nil);
+        JBSQuickLog(@"分屏选 App：给 %@ 弹选择器，候选 %lu 个", bundleId,
+                    (unsigned long)gJBSPickerApps.count);
+    });
     return YES;
 }
