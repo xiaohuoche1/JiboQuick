@@ -122,6 +122,24 @@ def main():
         c = it.get('cell')
         check(c in known, f'unknown cell type {c!r} — Preferences will render it as an empty row')
 
+    # ---- 6.5) 每个按钮 action 都要有真实可点的入口
+    # 分发器拼的选择器是「action + :」（不带 jbsImpl_ 前缀），所以每加一个
+    # PSButtonCell 动作，Prefs.m 里必须有一层 `- (void)xxx:(id)sender`，
+    # 或者它属于档位表（JBSCycleTable 里 `@"xxx": @{`）／滑块。
+    # 1.3.121 的「App 顺序」就是只写了 jbsImpl_ 一层，真机点了弹「还没接上」。
+    prefs_src = (ROOT / 'Prefs' / 'Prefs.m').read_text()
+    wrappers = set(re.findall(r'- \(void\)([A-Za-z0-9_]+):\(id\)sender', prefs_src))
+    cycles = set(re.findall(r'@"([A-Za-z0-9_]+)": @\{[^}]*@"key"', prefs_src))
+    missing = []
+    for it in root['items']:
+        a = it.get('action')
+        if not a or it.get('cell') == 'PSSliderCell':
+            continue
+        if a in wrappers or a in cycles:
+            continue
+        missing.append(a)
+    check(not missing, f'button actions without a -xxx:(id)sender entry: {missing}')
+
     # ---- 7) 所有 switch 的 PostNotification 必须带斜杠域名格式
     for it in root['items']:
         pn = it.get('PostNotification')

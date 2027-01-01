@@ -677,6 +677,9 @@ static void JBSBuildPlateTexture(UIView *plate) {
 @property(nonatomic, strong) NSArray<JBSQuickAction *> *appColumn;
 @property(nonatomic) NSInteger leftCount;   /* 当前页左列（动作列）行数 */
 @property(nonatomic) NSInteger pageSize;
+/* 双排时右列（App 槽）每页最多摆几行：两列共用同一个高度预算，
+ * App 槽一多也得跟着翻页，否则面板比屏幕还长、底部的行点不到。 */
+@property(nonatomic) NSInteger appPageSize;
 @property(nonatomic) NSInteger page;
 @property(nonatomic) NSInteger pageCount;
 @property(nonatomic, strong) UIView *pager;
@@ -846,15 +849,38 @@ static void JBSBuildPlateTexture(UIView *plate) {
             self.actionColumn = usable;
             self.appColumn = @[];
         }
-        /* 双排时翻页只看动作列：App 槽位每页都摆出来（最多 PanelPerPage 个，
-         * 槽位本身就只有 5 个，翻页时右边不跟着消失，看着才像"另一排"）。 */
-        NSInteger total = self.twoColumn ? (NSInteger)self.actionColumn.count
-                                         : (NSInteger)usable.count;
-        self.pageCount = (NSInteger)((total + self.pageSize - 1) / MAX(self.pageSize, (NSInteger)1));
-        JBSQuickLog(@"面板：%@ 每页 %ld 行（动作 %lu / App 槽 %lu）",
+        /* 双排时两列共用一个高度预算：一页的高度 = max(左列行数, 右列行数)，
+         * 所以两列都必须按「屏幕放得下几行」夹一次。之前右列是"全部摆出来"，
+         * 15 行动作 + 7～10 个 App 拼起来直接比屏幕还高，面板被顶出屏幕、
+         * 下半截的行点不到（真机日志：命中=空白）。 */
+        self.appPageSize = self.pageSize;
+        if (self.twoColumn) {
+            CGFloat dualGap = 7.0;
+            CGFloat dualAvail = self.bounds.size.height - 100.0;
+            /* 双排基本都会出翻页条，顶部按有翻页条（30pt）算，宁可少一行也不出屏 */
+            NSInteger rowFit = (NSInteger)floor((dualAvail - 30.0 - 8.0 + dualGap) /
+                                               (rowDiameter + dualGap));
+            if (rowFit < 4) rowFit = 4;
+            if (rowFit < self.pageSize) self.pageSize = rowFit;
+            self.appPageSize = rowFit;
+            JBSQuickLog(@"面板：双排每列最多 %ld 行（屏幕高度限制），动作每页 %ld 行",
+                        (long)rowFit, (long)self.pageSize);
+        }
+        /* 页数取两列里更多的那个：动作翻完了，App 还有没摆下的就继续翻 */
+        NSInteger actPages = (NSInteger)self.actionColumn.count;
+        NSInteger appPages = (NSInteger)self.appColumn.count;
+        NSInteger pagesA = (actPages + MAX(self.pageSize, (NSInteger)1) - 1) /
+                           MAX(self.pageSize, (NSInteger)1);
+        NSInteger pagesB = self.twoColumn
+            ? (appPages + MAX(self.appPageSize, (NSInteger)1) - 1) /
+              MAX(self.appPageSize, (NSInteger)1)
+            : 0;
+        self.pageCount = MAX(MAX(pagesA, pagesB), (NSInteger)1);
+        JBSQuickLog(@"面板：%@ 每页 %ld 行（动作 %lu / App 槽 %lu，App 每页 %ld 个，共 %ld 页）",
                     self.twoColumn ? @"双排" : @"单列", (long)self.pageSize,
                     (unsigned long)self.actionColumn.count,
-                    (unsigned long)self.appColumn.count);
+                    (unsigned long)self.appColumn.count,
+                    (long)self.appPageSize, (long)self.pageCount);
         if (self.pageCount < 1) self.pageCount = 1;
         self.page = 0;
         [self installPageRows];
@@ -935,11 +961,13 @@ static void JBSBuildPlateTexture(UIView *plate) {
         [views addObject:iv];
     }
     self.leftCount = (NSInteger)views.count;
-    /* 双排的右列：App 槽位，最多再摆半屏这么多行，超出的部分不显示（槽位本身有限）。
-     * 一页的落点缓存 _centers[24] 两列一起用，所以这里也按上限夹一次。 */
+    /* 双排的右列：App 槽位按 appPageSize 分页（两列共用一个高度预算），
+     * 页面跟左列同一个页码翻，翻到底也不会把整块面板撑出屏幕。 */
     if (self.twoColumn) {
-        NSInteger room = MIN((NSInteger)self.appColumn.count, (NSInteger)32 - (NSInteger)views.count);
-        for (NSInteger i = 0; i < room; i++) {
+        NSInteger per = MAX(self.appPageSize, (NSInteger)1);
+        NSInteger aStart = self.page * per;
+        NSInteger aEnd = MIN(aStart + per, (NSInteger)self.appColumn.count);
+        for (NSInteger i = aStart; i < aEnd; i++) {
             JBSRingItemView *iv = [[JBSRingItemView alloc]
                 initWithAction:self.appColumn[(NSUInteger)i] diameter:d];
             iv.alpha = self.didReveal ? 1.0 : 0.0;

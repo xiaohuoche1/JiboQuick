@@ -1792,7 +1792,7 @@ static UIView *JBSHeaderViewFor(CGFloat width) {
 
     NSString *ver = [[NSBundle bundleForClass:NSClassFromString(@"JBSQuickPrefsController")]
                      objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    if (!ver.length) ver = @"1.3.121";
+    if (!ver.length) ver = @"1.3.122";
 
     UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(78, 22, cardW - 96, 24)];
     t.text = @"季伯快捷";
@@ -3618,6 +3618,20 @@ static NSString *const kJBSConfigPrefix = @"JQCFG1:";
         [self jbsImpl_editOrder:sender];
     } @catch (NSException *e) {
         JBSPrefsLog(@"动作 editOrder 抛异常：%@ %@", e.name, e.reason);
+        message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
+                       e.reason ?: @"未知原因"]);
+    }
+}
+
+/* 分发器拼的选择器是「action + :」（不带 jbsImpl_ 前缀），
+ * 1.3.121 只写了 jbsImpl_editSlotOrder:，结果点「App 顺序」弹
+ * 「还没接上」——补上这层薄封装。 */
+- (void)editSlotOrder:(id)sender {
+    JBSPrefsLog(@"动作 editSlotOrder 开始");
+    @try {
+        [self jbsImpl_editSlotOrder:sender];
+    } @catch (NSException *e) {
+        JBSPrefsLog(@"动作 editSlotOrder 抛异常：%@ %@", e.name, e.reason);
         message(self, [NSString stringWithFormat:@"这个操作出错了：%@\n（已写进运行日志）",
                        e.reason ?: @"未知原因"]);
     }
