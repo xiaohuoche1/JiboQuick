@@ -65,6 +65,7 @@ void jqsSplitSwitchCompletion(NSString *from, NSString *to, BOOL swap, BOOL clos
 void jqsSwitchSplitTo(NSString *from, NSString *to, BOOL flag, void (^done)(void)) {
     _JQS573996df *fromItem = jqsItemsByBundle[from];
     if (!fromItem.window || [from isEqualToString:to]) {
+        jqsLog(@"分屏：起手条件不满足 from=%@(窗%d) to=%@", from, fromItem.window ? 1 : 0, to);
         if (done) {
             done();
         }
@@ -96,6 +97,8 @@ void jqsSwitchSplitTo(NSString *from, NSString *to, BOOL flag, void (^done)(void
             if (islandShown) {
                 jqsSplitStarting = NO;
             }
+            jqsLog(@"分屏：%@ %@ %@ → 上下拼起来%@", flag ? from : to, @"在上", flag ? to : from,
+                  pair ? @"成功" : @"失败");
             if (pair) {
                 jqsShowToast(pair, 0, 2);
             }
@@ -103,6 +106,7 @@ void jqsSwitchSplitTo(NSString *from, NSString *to, BOOL flag, void (^done)(void
                 done();
             }
         } else {
+            jqsLog(@"分屏：另一半 %@ 的小窗没打开：%@", to, error);
             jqsShowToast(error, 0, 2);
             if (done) {
                 done();

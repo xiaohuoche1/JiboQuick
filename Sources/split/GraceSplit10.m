@@ -286,6 +286,9 @@ UIView *jqsMakeSceneView(_JQS573996df *item) {
 void jqsTouchDownItem(_JQS573996df *item) {
     if (item) {
         jqsRaiseItem(item);
+        // 1.0.1：手指一按下（还没松开）就把这个 App 的上次截图读盘 + 解码进缓存。
+        // 等真点到「全屏」时，盖布当帧就铺满 —— 用户感觉是「点了就有画面」。
+        if (item.bundleId.length) jqsPreloadCover(item.bundleId);
     }
 }
 
@@ -554,25 +557,41 @@ static BOOL jqsChannelA(NSString *bid) {
 }
 
 // 通道 B：SpringBoardServices 的 C 接口（jailbreak 圈最常用），只提交不等上屏。
+// 1.0.1 同步：真机上 B 对微信/高德会返回 11 失败，失败一次本次注销内就整档跳过，
+// 不再每次全屏都白试一档（补发顺序自动少一档）。
+static BOOL jqsChannelBUnavailable = NO;
 static BOOL jqsChannelB(NSString *bid) {
+    if (jqsChannelBUnavailable) {
+        jqsLog(@"全屏 %@ 通道B 不可用（本次注销内已失败过，跳过）", bid);
+        return NO;
+    }
     typedef int (*JQSSBSLaunchFn)(CFStringRef, Boolean);
     static JQSSBSLaunchFn fn = NULL;
     static BOOL probed = NO;
     if (!probed) {
         probed = YES;
         fn = (JQSSBSLaunchFn)dlsym(RTLD_DEFAULT, "SBSLaunchApplicationWithIdentifier");
-        if (!fn) jqsLog(@"通道B 不可用（符号没导出）");
+        if (!fn) {
+            jqsChannelBUnavailable = YES;
+            jqsLog(@"通道B 不可用（符号没导出，本次注销内跳过）");
+        }
     }
     if (!fn || !bid.length) return NO;
     int result = -1;
     @try {
         result = fn((__bridge CFStringRef)bid, false);
     } @catch (NSException *e) {
-        jqsLog(@"全屏 %@ 通道B 异常 %@", bid, e.reason);
+        jqsChannelBUnavailable = YES;
+        jqsLog(@"全屏 %@ 通道B 不可用（异常 %@，本次注销内跳过）", bid, e.reason);
         return NO;
     }
-    jqsLog(@"全屏 %@ 通道B 返回=%d", bid, result);
-    return result == 0;
+    if (result != 0) {
+        jqsChannelBUnavailable = YES;
+        jqsLog(@"全屏 %@ 通道B 不可用（返回=%d，本次注销内跳过）", bid, result);
+        return NO;
+    }
+    jqsLog(@"全屏 %@ 通道B 返回=0", bid);
+    return YES;
 }
 
 // 通道 C：FrontBoard 前台打开（预启动走的是同一条路，只是这里不挂起）。
@@ -587,11 +606,21 @@ static BOOL jqsChannelC(NSString *bid) {
         @"FBSOpenApplicationOptionKeyLaunchOrigin": @"com.apple.springboard",
     }];
     SEL openSel = NSSelectorFromString(@"openApplication:withOptions:completion:");
-    if (!service || !options || ![service respondsToSelector:openSel]) return NO;
-    ((void (*)(id, SEL, id, id, id))objc_msgSend)(service, openSel, bid, options,
-                                                 ^(id result, NSError *error) {
-        jqsLog(@"全屏 %@ 通道C 结果 %@", bid, error ? error.localizedDescription : @"已受理");
-    });
+    if (!service || !options || ![service respondsToSelector:openSel]) {
+        jqsLog(@"全屏 %@ 通道C 不可用（service/options/open 方法缺失）", bid);
+        return NO;
+    }
+    void (^send)(void) = ^{
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(service, openSel, bid, options,
+                                                     ^(id result, NSError *error) {
+            jqsLog(@"全屏 %@ 通道C 结果 %@", bid, error ? error.localizedDescription : @"已受理");
+        });
+    };
+    // 1.0.1：发送挪到后台队列之后 C 可能不在主线程被调。FrontBoard service 线程安全没把握，
+    // 不在主线程就异步提交回主线程（不阻塞发送队列）；返回 YES = 已提交，
+    // 真失败靠 0.8 秒后轮询发现进程没起来再补发 B。
+    if ([NSThread isMainThread]) send();
+    else dispatch_async(dispatch_get_main_queue(), send);
     return YES;
 }
 
@@ -665,66 +694,235 @@ static BOOL jqsChannelE(NSString *bid) {
     return YES;
 }
 
-static void jqsHandoffTry(NSString *bid, NSInteger step);
+// 盖布（实现在本文件后面，先声明）
+static void jqsShowLaunchCoverSnap(NSString *bundleId, UIView *snap);
 
-// 0.8.45：四通道阶梯 + 每一步都校验“是不是真的到前台了”。
-// 之前每版都只发一次请求就结束，成了成了、败了也无声无息，只能靠猜。
-static NSInteger jqsHandoffFgStreak = 0;
+/* ---------------------------------------------------------------------------
+ * 全屏打开：对齐季伯分屏 1.0.8 修好的那条通道
+ *
+ * 旧版是「每 0.45 秒轮流发一个通道，每步弹一句 toast」：冷启动本来就要一秒上下，
+ * 期间反复发启动请求会让系统反复重启动画 —— 用户看到的就是点了之后停一会才跳，
+ * 中间还夹一条 toast。
+ *
+ * 新版：
+ *   1) 手指按下那一刻盖布（上次关窗时的截图，预解码好）就铺满整屏，当帧满屏、无动画；
+ *   2) 启动请求丢到后台串行队列发出，主线程立刻返回，一帧都不断；
+ *   3) 只发一个通道（优先上次成功过的），0.15 秒轮询一次前台；进程没起来才补发别的，
+ *      最多补发两次；进程已经起来就只等上屏，绝不重发；
+ *   4) 真到前台就立即撤布（不淡出，避免重影），全程只保留最后失败时的那一句提示。
+ * 通道 A 不参与自动顺序：真机同步堵 10 秒（见上面 jqsChannelA 的注释）。
+ * ------------------------------------------------------------------------- */
 
-static void jqsHandoffTry(NSString *bid, NSInteger step) {
-    if (!bid.length) return;
-    // 0.8.47：前台判定会偶发假阳性（日志里出现过 pid=0 却“前台=1”），
-    // 所以要求连续两次都判定在前台才收工，否则继续往上试下一个通道。
+// lastFsChannel 存哪：不用 CFString 字面量（SpringBoard 侧这块一直踩坑），
+// 直接落到插件自己的目录，和 floatspots.plist 放一起。
+static NSString *jqsFsLastChannelPath(void) {
+    return @"/var/mobile/Library/JiboQuick/lastfschannel.txt";
+}
+
+static NSString *jqsFsLastChannel(void) {
+    NSString *name = [NSString stringWithContentsOfFile:jqsFsLastChannelPath()
+                                               encoding:NSUTF8StringEncoding error:NULL];
+    name = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (name.length && [@[@"C", @"B", @"E", @"D"] containsObject:name]) return name;
+    return nil;
+}
+
+static void jqsFsSaveLastChannel(NSString *name) {
+    if (!name.length) return;
+    NSString *n = [name copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSString *path = jqsFsLastChannelPath();
+        [[NSFileManager defaultManager] createDirectoryAtPath:
+            [path stringByDeletingLastPathComponent] withIntermediateDirectories:YES
+                                            attributes:nil error:NULL];
+        NSError *error = nil;
+        if (![n writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error]) {
+            jqsLog(@"全屏 记录通道 %@ 失败 %@", n, error.localizedDescription);
+        }
+    });
+}
+
+static BOOL jqsFsChannelSend(NSString *name, NSString *bid) {
+    // 注意：这里故意没有 A —— A 真机同步堵 10 秒，永不自动选中。
+    if ([name isEqualToString:@"B"]) return jqsChannelB(bid);
+    if ([name isEqualToString:@"C"]) return jqsChannelC(bid);
+    if ([name isEqualToString:@"E"]) return jqsChannelE(bid);
+    if ([name isEqualToString:@"D"]) return jqsChannelD(bid);
+    return NO;
+}
+
+// 通道顺序：上次成功的排第一，其余按 C→B→E→D 跟上（去重）。
+// B 本次注销内已失败过就整档去掉，补发顺序自动少一档。
+static NSArray *jqsFsChannelOrder(void) {
+    NSMutableArray *order = [NSMutableArray array];
+    NSString *last = jqsFsLastChannel();
+    if (last && !([last isEqualToString:@"B"] && jqsChannelBUnavailable)) {
+        [order addObject:last];
+    }
+    for (NSString *name in @[@"C", @"B", @"E", @"D"]) {
+        if ([name isEqualToString:@"B"] && jqsChannelBUnavailable) continue;
+        if (![order containsObject:name]) [order addObject:name];
+    }
+    return order;
+}
+
+// 从 order 的 idx 起找第一个「发得出去」的通道（返回 NO 的算不可用，立刻试下一个）
+static NSString *jqsFsSendNext(NSArray *order, NSUInteger *nextIdx, NSString *bid) {
+    while (*nextIdx < order.count) {
+        NSString *name = order[*nextIdx];
+        (*nextIdx)++;
+        if (jqsFsChannelSend(name, bid)) {
+            return name;
+        }
+    }
+    return nil;
+}
+
+// 启动发送专用串行后台队列：通道 B 会等启动受理才返回（冷启动几百毫秒），
+// 以前在主线程同步发，面板动画一帧都跑不了 —— 就是「面板停住一会才跳」。
+static dispatch_queue_t jqsFsLaunchQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        q = dispatch_queue_create("local.jibo.quick.fslaunch",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,
+                                                    QOS_CLASS_USER_INITIATED, 0));
+    });
+    return q;
+}
+
+static void jqsFsSendNextAsync(NSArray *order, NSUInteger idx, NSString *bid,
+                               void (^done)(NSString *channel, NSUInteger nextIdx)) {
+    dispatch_async(jqsFsLaunchQueue(), ^{
+        NSUInteger i = idx;
+        NSString *channel = jqsFsSendNext(order, &i, bid);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (done) done(channel, i);
+        });
+    });
+}
+
+// 每点一次全屏就 +1，旧一轮的轮询发现代数不对立刻作废，不再补发
+static NSInteger jqsHandoffGeneration = 0;
+
+static void jqsHandoffPoll(NSString *bid, NSArray *order, NSUInteger nextIdx,
+                           NSInteger sends, NSString *channel,
+                           CFTimeInterval startAt, CFTimeInterval lastSendAt,
+                           NSInteger fgStreak, NSInteger generation) {
+    if (generation != jqsHandoffGeneration) return;   // 已有更新的一次全屏打开
+    CFTimeInterval now = CACurrentMediaTime();
     BOOL fg = jqsAppIsForeground(bid);
-    jqsHandoffFgStreak = fg ? (jqsHandoffFgStreak + 1) : 0;
-    if (jqsHandoffFgStreak >= 2) {
-        jqsLog(@"全屏 %@ 已到前台（第 %ld 步）", bid, (long)step);
-        jqsHandoffToast(@"已切到前台");
+    fgStreak = fg ? fgStreak + 1 : 0;
+    if (fgStreak >= 2) {
+        jqsFsSaveLastChannel(channel);
+        // 真画面已在下面，盖布直接撤（不淡出，避免一两帧重影）
+        jqsHideLaunchCover(bid);
+        jqsLog(@"全屏 %@ 通道%@ 已到前台 总耗时=%.0fms 发送=%ld次",
+              bid, channel, (now - startAt) * 1000.0, (long)sends);
         return;
     }
-    NSArray *names = @[@"A", @"B", @"C", @"E", @"D"];
-    if (step >= (NSInteger)names.count) {
-        jqsLog(@"全屏 %@ 五个通道都没把 App 顶到前台", bid);
-        jqsHandoffToast(@"没顶到前台，请把 trace.log 发我");
+    BOOL running = jqsAppIsRunning(bid);
+    // C 是异步提交、失败当时不知道，等 0.8 秒就补发 B；其余通道 1.2 秒。
+    CFTimeInterval retryAfter = [channel isEqualToString:@"C"] ? 0.8 : 1.2;
+    if (!fg && !running && now - lastSendAt >= retryAfter) {
+        if (sends <= 2) {
+            jqsFsSendNextAsync(order, nextIdx, bid, ^(NSString *next, NSUInteger ni) {
+                if (generation != jqsHandoffGeneration) return;
+                if (next) {
+                    jqsLog(@"全屏 %@ %.1f秒未起进程，补发通道%@（第%ld次发送）",
+                          bid, retryAfter, next, (long)(sends + 1));
+                    jqsHandoffPoll(bid, order, ni, sends + 1, next,
+                                   startAt, CACurrentMediaTime(), 0, generation);
+                } else {
+                    jqsLog(@"全屏 %@ 通道%@ 失败：没有可用通道可补发 总耗时=%.0fms",
+                          bid, channel, (CACurrentMediaTime() - startAt) * 1000.0);
+                    jqsHideLaunchCover(bid);   // 起不来就别留着盖布挡视线
+                    jqsHandoffToast(@"没顶到前台，请把 quick.log 发我");
+                }
+            });
+            return;
+        } else {
+            jqsLog(@"全屏 %@ 通道%@ 补发2次仍未起进程，放弃 总耗时=%.0fms",
+                  bid, channel, (now - startAt) * 1000.0);
+            jqsHideLaunchCover(bid);
+            jqsHandoffToast(@"没顶到前台，请把 quick.log 发我");
+            return;
+        }
+    }
+    if (now - startAt >= 6.0) {
+        // 进程起来了但一直不上屏（或前台判定一直假阴性）：到这里为止，别无限轮询。
+        jqsLog(@"全屏 %@ 通道%@ 等待前台超时（进程%@）总耗时=%.0fms",
+              bid, channel, running ? @"已起" : @"未起", (now - startAt) * 1000.0);
+        jqsHideLaunchCover(bid);
+        jqsHandoffToast(@"没顶到前台，请把 quick.log 发我");
         return;
     }
-    NSString *name = names[(NSUInteger)step];
-    BOOL sent = NO;
-    switch (step) {
-        case 0: sent = jqsChannelA(bid); break;
-        case 1: sent = jqsChannelB(bid); break;
-        case 2: sent = jqsChannelC(bid); break;
-        case 3: sent = jqsChannelE(bid); break;
-        default: sent = jqsChannelD(bid); break;
-    }
-    jqsLog(@"全屏 %@ 第 %ld 步 通道%@ %@", bid, (long)step + 1, name, sent ? @"已发出" : @"不可用");
-    jqsHandoffToast([NSString stringWithFormat:@"通道%@%@，等系统接手…", name, sent ? @"已发出" : @"不可用"]);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        jqsHandoffTry(bid, step + 1);
+        jqsHandoffPoll(bid, order, nextIdx, sends, channel,
+                       startAt, lastSendAt, fgStreak, generation);
     });
 }
 
 void jqsOpenNativeFullscreen(NSString *bundleId) {
     if (!bundleId.length) return;
+    // 托管场景交回涉及 UIKit/scene，必须主线程；不在主线程就整单转回主线程。
+    if (![NSThread isMainThread]) {
+        NSString *b = [bundleId copy];
+        dispatch_async(dispatch_get_main_queue(), ^{ jqsOpenNativeFullscreen(b); });
+        return;
+    }
     CFTimeInterval t0 = CACurrentMediaTime();
     if (jqsIsDirectFullscreen(bundleId)) jqsExitDirectFullscreen();
 
     _JQS573996df *item = jqsItemsByBundle[bundleId];
+
+    // ① 先把盖布铺上：这一刻开始用户眼里就已经「开了」，后面启动在布后面跑。
+    // 浮窗还在显示时优先用它的活画面（就是这个 App 的实时一帧）等比放大，
+    // 比上次关窗留的截图更准 —— 用户看到的是「同一个画面一下变大占满屏幕」。
+    UIView *liveSnap = nil;
+    if (item.window && !item.window.isHidden && item.sceneView &&
+        item.sceneView.bounds.size.width > 1.0) {
+        @try {
+            liveSnap = [item.sceneView snapshotViewAfterScreenUpdates:NO];
+        } @catch (NSException *e) {
+            liveSnap = nil;
+        }
+    }
+    jqsShowLaunchCoverSnap(bundleId, liveSnap);
+
     if (item) {
-        double t1 = CACurrentMediaTime();
+        // 顺序不能变：托管场景先交回系统（退后台 + 收窗），再发启动请求；
+        // 场景还被我们窗口占着时任何前台请求都是空转。
+        CFTimeInterval t1 = CACurrentMediaTime();
         jqsDetachHostedForHandoff(item);
         jqsLog(@"全屏 %@ 托管场景已交回后台并收窗 %.1fms", bundleId,
               (CACurrentMediaTime() - t1) * 1000.0);
     }
     NSString *bid = [bundleId copy];
-    jqsHandoffFgStreak = 0;
-    jqsHandoffToast(@"全屏打开：正在交给系统…");
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        jqsHandoffTry(bid, 0);
+    NSInteger generation = ++jqsHandoffGeneration;
+    NSArray *order = jqsFsChannelOrder();
+    // ② 启动请求后台发，主线程立刻返回。
+    // 这里不做预启动：能点「全屏」说明小窗正开着，App 进程本来就是活的，
+    // 再发一条 __ActivateSuspended 只会多一次启动请求、反而拖慢前台切换。
+    // （预启动留给「面板里直接点一个没开过的 App」那种冷启动场景。）
+    jqsFsSendNextAsync(order, 0, bid, ^(NSString *channel, NSUInteger nextIdx) {
+        if (generation != jqsHandoffGeneration) return;
+        if (!channel) {
+            jqsLog(@"全屏 %@ 没有可用启动通道", bid);
+            jqsHideLaunchCover(bid);
+            jqsHandoffToast(@"没顶到前台，请把 quick.log 发我");
+            return;
+        }
+        CFTimeInterval sentAt = CACurrentMediaTime();
+        jqsLog(@"全屏 %@ 通道%@ 已发出（提交到发出=%.1fms）只轮询不再重发",
+              bid, channel, (sentAt - t0) * 1000.0);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            jqsHandoffPoll(bid, order, nextIdx, 1, channel, t0, sentAt, 0, generation);
+        });
     });
-    jqsLog(@"全屏 %@ 已交还系统前台（原生全屏）调用返回 %.1fms", bundleId,
+    jqsLog(@"全屏 %@ 入口返回 %.1fms（盖布已上、启动在后台）", bundleId,
           (CACurrentMediaTime() - t0) * 1000.0);
 }
 
@@ -748,12 +946,10 @@ void jqsHideLaunchCover(NSString *bundleId) {
     UIWindow *window = jqsCoverWindow;
     jqsCoverWindow = nil;
     jqsCoverBundle = nil;
-    [UIView animateWithDuration:0.12 animations:^{
-        window.alpha = 0;
-    } completion:^(BOOL finished) {
-        window.hidden = YES;
-        window.rootViewController = nil;
-    }];
+    // 1.0.1：直接隐藏不淡出 —— 盖布下面已经是真画面，淡出反而多一层重影；
+    // 切走 / 超时撤也越干脆越不像卡住。
+    window.hidden = YES;
+    window.rootViewController = nil;
     jqsLog(@"启动盖布 %@ 撤掉", bundleId ?: @"?");
 }
 
@@ -836,91 +1032,224 @@ static UIImage *jqsCoverSnapshotForBundle(NSString *bundleId) {
     return [UIImage imageWithContentsOfFile:best];
 }
 
-void jqsShowLaunchCover(NSString *bundleId) {
+/* ---------------------------------------------------------------------------
+ * 盖布秒开的预解码缓存（对齐季伯分屏 1.0.1）
+ *
+ * 以前是点了才「后台读盘 → 解码 → 回主线程贴图」，慢半拍；而且贴上去之前盖布上
+ * 只有图标 + 名字，那就是一张加载页的样子，用户一看就知道在等。
+ * 现在：手指按住浮窗（还没松开）就把截图读盘 + 解码好放进内存缓存，点下去当帧铺满，
+ * 有截图就干脆不显示图标/名字。上限 8 张（整屏图一张几 MB），超了清最旧的。
+ * ------------------------------------------------------------------------- */
+static NSMutableDictionary *jqsCoverCache = nil;
+static NSMutableArray *jqsCoverCacheOrder = nil;
+static NSMutableSet *jqsCoverPreloading = nil;
+static NSLock *jqsCoverCacheLock = nil;
+
+static void jqsCoverCacheInit(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        jqsCoverCache = [NSMutableDictionary dictionary];
+        jqsCoverCacheOrder = [NSMutableArray array];
+        jqsCoverPreloading = [NSMutableSet set];
+        jqsCoverCacheLock = [[NSLock alloc] init];
+    });
+}
+
+static UIImage *jqsDecodeCoverImage(UIImage *shot) {
+    if (!shot) return nil;
+    UIGraphicsBeginImageContextWithOptions(shot.size, YES, 1.0);   // 在这里把解码做掉
+    [shot drawAtPoint:CGPointZero];
+    UIImage *decoded = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return decoded ?: shot;
+}
+
+static void jqsCoverCacheStore(NSString *bundleId, UIImage *image) {
+    if (!bundleId.length || !image) return;
+    jqsCoverCacheInit();
+    [jqsCoverCacheLock lock];
+    [jqsCoverCacheOrder removeObject:bundleId];
+    [jqsCoverCacheOrder addObject:bundleId];
+    jqsCoverCache[bundleId] = image;
+    while (jqsCoverCacheOrder.count > 8) {
+        NSString *oldest = jqsCoverCacheOrder.firstObject;
+        [jqsCoverCacheOrder removeObjectAtIndex:0];
+        [jqsCoverCache removeObjectForKey:oldest];
+    }
+    [jqsCoverCacheLock unlock];
+}
+
+static UIImage *jqsCoverCacheTake(NSString *bundleId) {
+    if (!bundleId.length) return nil;
+    jqsCoverCacheInit();
+    [jqsCoverCacheLock lock];
+    UIImage *image = jqsCoverCache[bundleId];
+    if (image) {   // 命中刷新新旧顺序，常用的不会被挤掉
+        [jqsCoverCacheOrder removeObject:bundleId];
+        [jqsCoverCacheOrder addObject:bundleId];
+    }
+    [jqsCoverCacheLock unlock];
+    return image;
+}
+
+void jqsPreloadCover(NSString *bundleId) {
+    if (!bundleId.length) return;
+    jqsCoverCacheInit();
+    [jqsCoverCacheLock lock];
+    BOOL busy = jqsCoverCache[bundleId] != nil || [jqsCoverPreloading containsObject:bundleId];
+    if (!busy) [jqsCoverPreloading addObject:bundleId];
+    [jqsCoverCacheLock unlock];
+    if (busy) return;
+    NSString *bid = [bundleId copy];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        UIImage *decoded = jqsDecodeCoverImage(jqsCoverSnapshotForBundle(bid));
+        if (decoded) jqsCoverCacheStore(bid, decoded);
+        [jqsCoverCacheLock lock];
+        [jqsCoverPreloading removeObject:bid];
+        [jqsCoverCacheLock unlock];
+    });
+}
+
+// snap 传得进来时用它（浮窗里正在显示的那一帧，等比放大铺满整屏）；
+// 传 nil 就退回「预解码缓存截图 → 图标占位」那条老路。
+static void jqsShowLaunchCoverSnap(NSString *bundleId, UIView *snap) {
     if (!bundleId.length) return;
     if (jqsCoverWindow && [jqsCoverBundle isEqualToString:bundleId]) return;
     jqsHideLaunchCover(nil);
-    UIWindow *window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+
+    // 1.0.1：挂主场景（跟浮窗同一条路）。没挂 scene 的窗口在 iOS 16 上可能根本不显示；
+    // 拿不到 scene 才退回旧式。触摸穿透：盖布纯显示，上滑回桌面 / 切 App 全走系统手势。
+    UIWindow *window = nil;
+    @try {
+        UIWindowScene *scene = (UIWindowScene *)[jqsSceneManager() windowScene];
+        window = jqsWindowWithScene([UIWindow class], scene);
+    } @catch (NSException *e) {
+        window = nil;
+    }
+    if (!window) window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    window.frame = [UIScreen mainScreen].bounds;
     window.windowLevel = UIWindowLevelStatusBar + 2;
+    window.userInteractionEnabled = NO;
     window.backgroundColor = [UIColor systemBackgroundColor];
     UIViewController *host = [UIViewController new];
     window.rootViewController = host;
     UIView *root = host.view;
     root.backgroundColor = [UIColor systemBackgroundColor];
+    root.userInteractionEnabled = NO;
 
-    // 0.8.40：截图改成后台读盘+解码，缓存图到位再贴上。
-    // 以前这里是同步 imageWithContentsOfFile:（懒解码，真正解码发生在首帧绘制时），
-    // 点了全屏先卡二三十毫秒在解码上，正是用户能感觉到的那一下。
+    // 1.3.118：手指点下去那一刻浮窗里显示的就是这个 App 的活画面 —— 直接拿它的
+    // 快照视图等比放大铺满整屏（snapshotView 是 GPU 层拷贝，不做位图渲染，当帧就好）。
+    // 观感就是「点一下，画面立刻占满屏幕」，真画面到了再无缝换掉，中间不黑不转圈。
+    if (snap) {
+        CGRect sb = [UIScreen mainScreen].bounds;
+        CGSize size = snap.bounds.size;
+        if (size.width > 1.0 && size.height > 1.0) {
+            CGFloat scale = MAX(sb.size.width / size.width, sb.size.height / size.height);
+            snap.transform = CGAffineTransformMakeScale(scale, scale);
+            snap.center = CGPointMake(CGRectGetMidX(sb), CGRectGetMidY(sb));
+        }
+        snap.userInteractionEnabled = NO;
+        [root addSubview:snap];
+    }
+
+    // 秒开：优先用预解码缓存，当帧铺满上次画面，看着就是 App 已经开了
+    UIImage *cached = snap ? nil : jqsCoverCacheTake(bundleId);
     UIImageView *shotView = [[UIImageView alloc] init];
     shotView.contentMode = UIViewContentModeScaleAspectFill;
     shotView.clipsToBounds = YES;
     shotView.frame = root.bounds;
     shotView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    shotView.hidden = YES;
+    shotView.userInteractionEnabled = NO;
+    shotView.image = cached;
+    shotView.hidden = (cached == nil);
     [root addSubview:shotView];
-    NSString *coverBid = [bundleId copy];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        UIImage *shot = jqsCoverSnapshotForBundle(coverBid);
-        if (!shot) return;
-        UIGraphicsBeginImageContextWithOptions(shot.size, YES, 1.0);   // 在这里把解码做掉
-        [shot drawAtPoint:CGPointZero];
-        UIImage *decoded = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        if (!decoded) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!jqsCoverWindow || !jqsCoverBundle || ![jqsCoverBundle isEqualToString:coverBid]) return;
-            shotView.image = decoded;
-            shotView.hidden = NO;
+
+    UIImageView *iconView = nil;
+    UILabel *label = nil;
+    if (!cached) {
+        // 缓存没命中：先铺背景，后台把截图解码好贴上，顺手进缓存下次就秒开。
+        // 同时只显示「图标 + 名字」兜底，绝不在点击路径同步读盘 / 现生成图标。
+        NSString *coverBid = [bundleId copy];
+        __weak UIImageView *weakShot = shotView;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            UIImage *decoded = jqsDecodeCoverImage(jqsCoverSnapshotForBundle(coverBid));
+            if (!decoded) return;
+            jqsCoverCacheStore(coverBid, decoded);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!jqsCoverWindow || !jqsCoverBundle || ![jqsCoverBundle isEqualToString:coverBid]) return;
+                UIImageView *sv = weakShot;
+                if (!sv) return;
+                sv.image = decoded;
+                sv.hidden = NO;
+                for (UIView *v in sv.superview.subviews) {
+                    if (v != sv) v.hidden = YES;   // 截图到了，图标 / 名字撤掉
+                }
+            });
         });
-    });
 
-    UIImage *icon = jqsAppIcon(bundleId);
-    UIImageView *iconView = [[UIImageView alloc] initWithImage:icon];
-    iconView.contentMode = UIViewContentModeScaleAspectFit;
-    iconView.layer.cornerRadius = 22;
-    iconView.layer.cornerCurve = kCACornerCurveContinuous;
-    iconView.clipsToBounds = YES;
-    CGFloat side = 96.0;
-    CGRect bounds = root.bounds;
-    iconView.frame = CGRectMake(round((bounds.size.width - side) * 0.5),
-                                round(bounds.size.height * 0.5 - side * 0.85), side, side);
-    iconView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
-                                UIViewAutoresizingFlexibleRightMargin |
-                                UIViewAutoresizingFlexibleTopMargin |
-                                UIViewAutoresizingFlexibleBottomMargin;
-    iconView.hidden = NO;
-    [root addSubview:iconView];
+        CGRect bounds = root.bounds;
+        CGFloat side = 96.0;
+        // 只读缓存，绝不在点击路径现生成图标
+        UIImage *cachedIcon = jqsAppIconCache ? [jqsAppIconCache objectForKey:bundleId] : nil;
+        iconView = [[UIImageView alloc] initWithImage:cachedIcon];
+        iconView.contentMode = UIViewContentModeScaleAspectFit;
+        iconView.layer.cornerRadius = 22;
+        iconView.layer.cornerCurve = kCACornerCurveContinuous;
+        iconView.clipsToBounds = YES;
+        iconView.frame = CGRectMake(round((bounds.size.width - side) * 0.5),
+                                    round(bounds.size.height * 0.5 - side * 0.85), side, side);
+        iconView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
+                                    UIViewAutoresizingFlexibleRightMargin |
+                                    UIViewAutoresizingFlexibleTopMargin |
+                                    UIViewAutoresizingFlexibleBottomMargin;
+        iconView.userInteractionEnabled = NO;
+        [root addSubview:iconView];
 
-    NSString *name = nil;
-    @try {
-        Class cls = NSClassFromString(@"SBApplicationController");
-        id ctrl = [cls sharedInstance];
-        id app = [ctrl applicationWithBundleIdentifier:bundleId];
-        if ([app respondsToSelector:@selector(displayName)]) {
-            name = [app displayName];
-        }
-    } @catch (NSException *e) {
+        label = [UILabel new];
+        label.text = @"";
+        label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+        label.textColor = [UIColor secondaryLabelColor];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.frame = CGRectMake(20, CGRectGetMaxY(iconView.frame) + 14, bounds.size.width - 40, 22);
+        label.autoresizingMask = UIViewAutoresizingFlexibleWidth |
+                                 UIViewAutoresizingFlexibleTopMargin |
+                                 UIViewAutoresizingFlexibleBottomMargin;
+        label.userInteractionEnabled = NO;
+        [root addSubview:label];
+
+        // 图标 / 名字后台补齐（没缓存先空着，背景已铺满，不占点击那一帧）
+        __weak UIImageView *weakIcon = iconView;
+        __weak UILabel *weakLabel = label;
+        NSString *fillBid = [bundleId copy];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            UIImage *icon = jqsAppIcon(fillBid);
+            NSString *name = nil;
+            @try {
+                Class cls = NSClassFromString(@"SBApplicationController");
+                id ctrl = [cls sharedInstance];
+                id app = [ctrl applicationWithBundleIdentifier:fillBid];
+                if ([app respondsToSelector:@selector(displayName)]) name = [app displayName];
+            } @catch (NSException *e) {
+            }
+            NSString *shown = name.length ? name : fillBid;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!jqsCoverWindow || ![jqsCoverBundle isEqualToString:fillBid]) return;
+                if (icon && weakIcon && !weakIcon.image) weakIcon.image = icon;
+                if (weakLabel && !weakLabel.text.length) weakLabel.text = shown;
+            });
+        });
     }
-    UILabel *label = [UILabel new];
-    label.text = name.length ? name : bundleId;
-    label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    label.textColor = [UIColor secondaryLabelColor];
-    label.textAlignment = NSTextAlignmentCenter;
-    label.frame = CGRectMake(20, CGRectGetMaxY(iconView.frame) + 14, bounds.size.width - 40, 22);
-    label.autoresizingMask = UIViewAutoresizingFlexibleWidth |
-                             UIViewAutoresizingFlexibleTopMargin |
-                             UIViewAutoresizingFlexibleBottomMargin;
-    label.hidden = NO;
-    [root addSubview:label];
 
-    window.alpha = 0;
+    window.alpha = 1;        // 1.0.1：无淡入，当帧就满屏
     window.hidden = NO;      // 只要显示，不抢 key（抢 key 会打断正在起前台的 App）
-    [UIView animateWithDuration:0.1 animations:^{
-        window.alpha = 1;
-    }];
     jqsCoverWindow = window;
     jqsCoverBundle = [bundleId copy];
-    jqsLog(@"启动盖布 %@ 已盖上", bundleId);
+    jqsLog(@"启动盖布 %@ 已盖上（%@）", bundleId,
+          snap ? @"浮窗活画面放大" : (cached ? @"缓存截图秒开" : @"图标占位"));
+}
+
+void jqsShowLaunchCover(NSString *bundleId) {
+    jqsShowLaunchCoverSnap(bundleId, nil);
 }
 
 // 老入口继续保留，内部改走直接全屏
@@ -1119,21 +1448,30 @@ void jqsLongPressDrag(_JQS573996df *item, UIGestureRecognizer *gesture) {
 void jqsSplitButtonTapped(NSString *bundleId) {
     _JQS573996df *item = jqsItemsByBundle[bundleId];
     if (!item.window) {
+        jqsLog(@"分屏：%@ 没有小窗，不处理", bundleId);
         return;
     }
     jqsSetControlsVisible(item, NO);
     if (jqsSplitCardBundleId) {
+        jqsLog(@"分屏：%@ 已经在分组卡片状态，走卡片", bundleId);
         jqsShowSplitCard(bundleId, NO);
         return;
     }
     JQSWindowLayout layout = jqsWindowGeom(item.window);
     double coordinate = layout.size.width <= layout.size.height ? item.spot.y : item.spot.x;
     NSString *foreground = jqsForegroundBundleId();
+    jqsLog(@"分屏：小窗=%@ 前台=%@ 位置=%.2f 手势态=%d 网页型=%d",
+          bundleId, foreground ?: @"无", coordinate,
+          jqsSplitGestureArmed ? 1 : 0, jqsIsWebAppSplit(foreground) ? 1 : 0);
     if (!jqsSplitGestureArmed && jqsIsWebAppSplit(foreground)) {
+        // 前台是网页型 App：它已经占了上面一半，这颗键就是把小窗换到另一半
         jqsSwapSplitRole(coordinate < 0.5 ? 1 : 2, bundleId);
     } else if (!foreground || jqsIsWebAppSplit(foreground)) {
+        // 没有可用的前台 App：退到「选一个 App 拼」的卡片
         jqsShowSplitCard(bundleId, NO);
     } else {
+        // 常规：小窗在上半就拼成「小窗在上、前台在下」，小窗在下半则反过来
+        jqsLog(@"分屏：%@ %@ %@", bundleId, coordinate < 0.5 ? @"在上" : @"在下", foreground);
         jqsSwitchSplitTo(bundleId, foreground, coordinate < 0.5, nil);
     }
 }

@@ -333,6 +333,9 @@ void jqsPrewarmApp(NSString *bundleId);
 void jqsSaveAppShot(NSString *bundleId, UIImage *shot);
 void jqsShowLaunchCover(NSString *bundleId);
 void jqsHideLaunchCover(NSString *bundleId);
+// 1.0.1：盖布截图预解码——手指按住浮窗 / 面板停住时先把上次画面读盘解码进缓存，
+// 之后点「全屏」当帧就铺满，不再现场读盘解码（那二三十毫秒就是用户感觉到的「卡一下」）
+void jqsPreloadCover(NSString *bundleId);
 void jqsCloseItem(_JQS573996df *item, BOOL background);
 void jqsCloseItemEx(_JQS573996df *item, BOOL background, BOOL saveShot);
 void jqsCloseItemForBundle(NSString *bundleId);
