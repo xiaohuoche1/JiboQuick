@@ -1,0 +1,4 @@
+CI package checks passed. EXPERIMENTAL.
+No installation, ring interaction, edge-gesture coexistence, clipboard
+capture, or paste-prompt behaviour tested on a device.
+iOS 15.0-17.3.1 is a target, NOT validated compatibility.
